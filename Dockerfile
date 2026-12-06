@@ -1,11 +1,13 @@
 # Node 22.23.4 alpine — digest pin from cicd-deployment-standard.
 FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS builder
 WORKDIR /app
-RUN apk add --no-cache git
+# git for tooling; python3/make/g++ for optional sqlite3 (connect-sqlite3 / Rodit sessions)
+RUN apk add --no-cache git python3 make g++
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY config ./config
+COPY api-docs ./api-docs
 COPY src ./src
 COPY scripts ./scripts
 RUN npm run build && npm prune --omit=dev
@@ -25,6 +27,7 @@ COPY --from=builder --chown=nodeuser:nodeuser /app/package.json ./
 COPY --from=builder --chown=nodeuser:nodeuser /app/node_modules ./node_modules
 COPY --from=builder --chown=nodeuser:nodeuser /app/dist ./dist
 COPY --from=builder --chown=nodeuser:nodeuser /app/config ./config
+COPY --from=builder --chown=nodeuser:nodeuser /app/api-docs ./api-docs
 COPY --from=builder --chown=nodeuser:nodeuser /app/scripts ./scripts
 USER nodeuser
 ENV NODE_ENV=main

@@ -3,17 +3,28 @@ import express, {
   type Response,
   type NextFunction,
 } from "express";
-import { type AuthConfig, authenticate } from "../auth/users.js";
+import type { RoditRuntime } from "../auth/rodit.js";
+import {
+  type AuthConfig,
+  actorFromRoditUser,
+  authenticateSync,
+} from "../auth/users.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicDoc } from "../service.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
+import { createLoginRouter } from "./login-routes.js";
 import { openApiSpec } from "./openapi.js";
 
 type Authed = Request & {
   actor: string;
   breakglass: boolean;
   requestId: string;
+  user?: Record<string, unknown>;
+};
+
+export type CreateAppOptions = {
+  rodit?: RoditRuntime | null;
 };
 
 function idemKey(req: Request): string | undefined {
@@ -24,8 +35,18 @@ function idemKey(req: Request): string | undefined {
   return h ? String(h) : undefined;
 }
 
-export function createApp(service: AtelierService, auth: AuthConfig) {
+export function createApp(
+  service: AtelierService,
+  auth: AuthConfig,
+  options: CreateAppOptions = {},
+) {
   const app = express();
+  let roditRuntime: RoditRuntime | null = options.rodit ?? null;
+  app.locals.getRoditRuntime = () => roditRuntime;
+  app.locals.setRoditRuntime = (runtime: RoditRuntime | null) => {
+    roditRuntime = runtime;
+  };
+
   app.use(express.json({ limit: "1mb" }));
 
   app.use((req, res, next) => {
@@ -57,20 +78,74 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
     res.json(openApiSpec);
   });
 
+  // Peer layout: api-docs/swagger.json is the repo contract; also served over HTTP.
+  app.get("/api-docs/swagger.json", (_req, res) => {
+    res.json(openApiSpec);
+  });
+
+  // Public federated login (before Bearer gate).
+  app.use(
+    "/api",
+    createLoginRouter(() => roditRuntime),
+  );
+
+  const publicPaths = new Set([
+    "/health",
+    "/v1/openapi.json",
+    "/api-docs/swagger.json",
+    "/api/login",
+    "/api/login/timestamp",
+  ]);
+
   app.use((req, res, next) => {
-    if (req.path === "/health" || req.path === "/v1/openapi.json")
-      return next();
+    if (publicPaths.has(req.path)) return next();
+    // POST /api/logout requires Bearer but is handled by login router after auth.
+    if (req.path === "/api/logout") return next();
+
+    const runSync = () => {
+      const result = authenticateSync(auth, req.header("authorization"));
+      if (result === "try_rodit") return "try_rodit" as const;
+      (req as Authed).actor = result.actor;
+      (req as Authed).breakglass = result.breakglass;
+      return null;
+    };
+
     try {
-      const { actor, breakglass } = authenticate(
-        auth,
-        req.header("authorization"),
-      );
-      (req as Authed).actor = actor;
-      (req as Authed).breakglass = breakglass;
-      next();
+      const pending = runSync();
+      if (pending !== "try_rodit") {
+        next();
+        return;
+      }
     } catch (e) {
       next(e);
+      return;
     }
+
+    const runtime = roditRuntime;
+    if (!runtime) {
+      next(new GateError("unauthorized", "invalid api key", 401));
+      return;
+    }
+
+    runtime.client.authenticate(req, res, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      if (res.headersSent) return;
+      try {
+        const user = (req as Authed).user;
+        if (!user || typeof user !== "object") {
+          throw new GateError("unauthorized", "rodit auth missing user", 401);
+        }
+        const mapped = actorFromRoditUser(auth, user);
+        (req as Authed).actor = mapped.actor;
+        (req as Authed).breakglass = false;
+        next();
+      } catch (e) {
+        next(e);
+      }
+    });
   });
 
   const actorOf = (req: Request) => (req as Authed).actor;

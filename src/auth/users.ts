@@ -2,13 +2,19 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import type { AtelierConfig } from "../config.js";
 import { GateError } from "../types.js";
+import { roditIdFromUser } from "./rodit-id.js";
 
 export type AuthConfig = {
   users: string[];
+  /** tokenId → readable actor name */
+  roditToActor: Map<string, string>;
+  /** actor name → tokenId */
+  actorToRodit: Map<string, string>;
   apiKeys: Map<string, string>;
   apiKeyHashes: Map<string, string>;
   breakglassKey?: string;
   passport?: PassportConfig;
+  roditAuthEnabled: boolean;
 };
 
 export type PassportConfig = {
@@ -24,7 +30,9 @@ export type PassportConfig = {
 export type AuthResult = {
   actor: string;
   breakglass: boolean;
-  via: "api_key" | "breakglass" | "passport";
+  via: "api_key" | "breakglass" | "passport" | "rodit";
+  /** Federated peer tokenId when via=rodit */
+  tokenId?: string;
 };
 
 function sha256Hex(value: string): string {
@@ -65,6 +73,47 @@ function parseKeyPairs(raw: string): {
   return { plaintext, hashes };
 }
 
+/** Parse `alice=AbCdEfGhIjKl,bob=XyZaBcDeFgHi` into bidirectional maps. */
+export function parseUserRodits(raw: string): {
+  roditToActor: Map<string, string>;
+  actorToRodit: Map<string, string>;
+} {
+  const roditToActor = new Map<string, string>();
+  const actorToRodit = new Map<string, string>();
+  for (const part of raw.split(/[,\n]/)) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const actor = trimmed.slice(0, eq).trim();
+    const tokenId = trimmed.slice(eq + 1).trim();
+    if (!actor || !tokenId) continue;
+    actorToRodit.set(actor, tokenId);
+    roditToActor.set(tokenId, actor);
+  }
+  return { roditToActor, actorToRodit };
+}
+
+/**
+ * Map a federated peer tokenId to an atelier actor.
+ * Prefer readable name from ATELIER_USER_RODITS; else allow bare tokenId in ATELIER_USERS.
+ */
+export function resolveRoditActor(
+  cfg: AuthConfig,
+  tokenId: string,
+): string | undefined {
+  if (!tokenId) return undefined;
+  const mapped = cfg.roditToActor.get(tokenId);
+  if (mapped) {
+    if (!cfg.users.includes(mapped) && !cfg.users.includes(tokenId)) {
+      return undefined;
+    }
+    return mapped;
+  }
+  if (cfg.users.includes(tokenId)) return tokenId;
+  return undefined;
+}
+
 export function loadAuthFromConfig(cfg: AtelierConfig): AuthConfig {
   const users = cfg.users
     .split(",")
@@ -78,9 +127,12 @@ export function loadAuthFromConfig(cfg: AtelierConfig): AuthConfig {
   }
 
   const { plaintext, hashes } = parseKeyPairs(rawKeys);
+  const { roditToActor, actorToRodit } = parseUserRodits(cfg.userRodits);
 
   return {
     users,
+    roditToActor,
+    actorToRodit,
     apiKeys: plaintext,
     apiKeyHashes: hashes,
     breakglassKey: cfg.breakglassKey,
@@ -93,19 +145,27 @@ export function loadAuthFromConfig(cfg: AtelierConfig): AuthConfig {
       dev: cfg.passport.dev,
       trustUnverified: cfg.passport.trustUnverified,
     },
+    roditAuthEnabled: cfg.roditAuthEnabled,
   };
 }
 
 /** Build AuthConfig from raw pieces (tests / one-offs). */
 export function authConfigFromParts(input: {
   users: string[];
+  userRoditsRaw?: string;
   apiKeysRaw?: string;
   breakglassKey?: string;
   passport?: Partial<PassportConfig>;
+  roditAuthEnabled?: boolean;
 }): AuthConfig {
   const { plaintext, hashes } = parseKeyPairs(input.apiKeysRaw || "");
+  const { roditToActor, actorToRodit } = parseUserRodits(
+    input.userRoditsRaw || "",
+  );
   return {
     users: input.users,
+    roditToActor,
+    actorToRodit,
     apiKeys: plaintext,
     apiKeyHashes: hashes,
     breakglassKey: input.breakglassKey,
@@ -116,6 +176,7 @@ export function authConfigFromParts(input: {
       trustUnverified: false,
       ...input.passport,
     },
+    roditAuthEnabled: Boolean(input.roditAuthEnabled),
   };
 }
 
@@ -141,10 +202,14 @@ export function assertKnownActor(cfg: AuthConfig, actor: string): void {
   }
 }
 
-export function authenticate(
+/**
+ * Sync auth: break-glass → API key → legacy passport stub.
+ * Returns null when the token looks like a JWT and Rodit auth should try next.
+ */
+export function authenticateSync(
   cfg: AuthConfig,
   authorizationHeader: string | undefined,
-): AuthResult {
+): AuthResult | "try_rodit" {
   if (!authorizationHeader?.startsWith("Bearer ")) {
     throw new GateError("unauthorized", "Bearer token required", 401);
   }
@@ -163,11 +228,56 @@ export function authenticate(
     return { actor, breakglass: false, via: "api_key" };
   }
 
-  if (cfg.passport?.enabled && token.split(".").length === 3) {
+  const looksLikeJwt = token.split(".").length === 3;
+  if (cfg.roditAuthEnabled && looksLikeJwt) {
+    return "try_rodit";
+  }
+
+  if (cfg.passport?.enabled && looksLikeJwt) {
     return authenticatePassport(cfg, token);
   }
 
   throw new GateError("unauthorized", "invalid api key", 401);
+}
+
+/** Sync-only authenticate (API key / break-glass / legacy passport). */
+export function authenticate(
+  cfg: AuthConfig,
+  authorizationHeader: string | undefined,
+): AuthResult {
+  const result = authenticateSync(cfg, authorizationHeader);
+  if (result === "try_rodit") {
+    throw new GateError(
+      "unauthorized",
+      "rodit JWT requires async authenticate middleware",
+      401,
+    );
+  }
+  return result;
+}
+
+/** Resolve atelier actor from a Rodit-validated JWT payload (`req.user`). */
+export function actorFromRoditUser(
+  cfg: AuthConfig,
+  user: Record<string, unknown>,
+): AuthResult {
+  const tokenId = roditIdFromUser(user);
+  if (!tokenId) {
+    throw new GateError(
+      "unauthorized",
+      "rodit token missing peer subject",
+      401,
+    );
+  }
+  const actor = resolveRoditActor(cfg, tokenId);
+  if (!actor) {
+    throw new GateError(
+      "forbidden",
+      "rodit identity not in ATELIER_USERS / ATELIER_USER_RODITS",
+      403,
+    );
+  }
+  return { actor, breakglass: false, via: "rodit", tokenId };
 }
 
 export function authenticatePassport(

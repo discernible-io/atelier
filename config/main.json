@@ -8,5 +8,15 @@
   "ATELIER_PASSPORT_ACTOR_CLAIM": "actor_id",
   "ATELIER_PASSPORT_DEV": "false",
   "ATELIER_PASSPORT_TRUST_UNVERIFIED": "false",
+  "ATELIER_RODIT_AUTH_ENABLED": "false",
+  "NEAR_CONTRACT_ID": "genaaaa-identyclaw-com.near",
+  "NEAR_RPC_URL": "https://rpc.mainnet.fastnear.com",
+  "RODIT_NEAR_CREDENTIALS_SOURCE": "env",
+  "SECURITY_OPTIONS": {
+    "LOGIN_MODE": "partner",
+    "SESSION_TTL_SECONDS": 5200,
+    "SILENT_LOGIN_FAILURES": "false",
+    "SESSION_SECRET": "HMAC-session-secret-is-not-set"
+  },
   "LOG_LEVEL": "info"
 }

@@ -183,4 +183,10 @@ test("health and openapi", async () => {
   assert.equal(spec.openapi, "3.0.3");
   assert.equal(spec.paths["/health"].get["x-access-level"], "public");
   assert.equal(spec.paths["/v1/tip"].get["x-access-level"], "authenticated");
+
+  const s = await fetch(`${base}/api-docs/swagger.json`);
+  assert.equal(s.status, 200);
+  const swagger = await s.json();
+  assert.equal(swagger.info.title, "atelier");
+  assert.deepEqual(swagger.paths["/health"], spec.paths["/health"]);
 });

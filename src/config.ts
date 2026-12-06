@@ -31,6 +31,8 @@ export type AtelierConfig = {
   requireBaseSha: boolean;
   gitBackend: GitBackendKind;
   users: string;
+  /** name=tokenId pairs mapping readable actors to Passport token ids */
+  userRodits: string;
   apiKeys: string;
   apiKeysFile?: string;
   breakglassKey?: string;
@@ -54,6 +56,8 @@ export type AtelierConfig = {
     dev: boolean;
     trustUnverified: boolean;
   };
+  /** Federated peer login via @rodit/rodit-auth-be (lastcradle-style). */
+  roditAuthEnabled: boolean;
   mcp: {
     actor?: string;
     apiKey?: string;
@@ -204,6 +208,7 @@ export function loadConfig(
     ),
     gitBackend: backend,
     users: asString(reader.get("ATELIER_USERS", "")),
+    userRodits: asString(reader.get("ATELIER_USER_RODITS", "")),
     apiKeys: asString(reader.get("ATELIER_API_KEYS", "")),
     apiKeysFile: asString(reader.get("ATELIER_API_KEYS_FILE", "")) || undefined,
     breakglassKey:
@@ -235,6 +240,10 @@ export function loadConfig(
         false,
       ),
     },
+    roditAuthEnabled: truthy(
+      reader.get("ATELIER_RODIT_AUTH_ENABLED", "false"),
+      false,
+    ),
     mcp: {
       actor: asString(reader.get("ATELIER_MCP_ACTOR", "")) || undefined,
       apiKey: asString(reader.get("ATELIER_MCP_API_KEY", "")) || undefined,

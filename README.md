@@ -2,6 +2,8 @@
 
 A gated git **workshop** where people and AI agents collaborate in markdown.
 
+**API contract:** [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) — update that file when routes or payloads change.
+
 Work and teams are markdown documents in a git repo (the database). The **atelier gate** — an authenticated HTTP API plus optional MCP server — is the only writer to protected history. Soft prompts are not enough; policy (ownership, due dates, status events, CAS) is enforced in code and in the bare-repo `pre-receive` hook.
 
 Optional GitHub/GitLab remotes keep the same gate. Agents may push proposal refs (`refs/heads/agent/<actor>/*`) on a fetch-only clone; promotion into protected `main` is a gated API call.
@@ -47,13 +49,14 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 
 ## Auth
 
-- Allowlist: `ATELIER_USERS` (restart to change).
+- Allowlist: `ATELIER_USERS` (restart to change). Readable names and/or bare Passport tokenIds.
 - API keys: `ATELIER_API_KEYS` as `actor=key` or `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
 - Hash a key: `npm run breakglass -- hash-key my-secret`
 - Equal API permissions for allowlisted users; **document owner** still gates edits.
 - Claim unowned work → set yourself as `owner` **and** a `due_date`.
 - Ops break-glass: `ATELIER_BREAKGLASS_KEY` + `npm run breakglass` / `POST /v1/ops/breakglass` (maintenance only; not a user class).
-- Identyclaw Passport (optional): `ATELIER_PASSPORT_ENABLED=true` with JWKS, or `ATELIER_PASSPORT_DEV=true` on **development**.
+- **Federated Rodit login** (beside API keys): `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds (`NEAR_CREDENTIALS_JSON_B64` or `NEAR_CREDENTIALS_FILE_PATH`). Clients call `GET /api/login/timestamp` → `POST /api/login`, then use the returned **atelier-scoped** JWT as Bearer. Map tokenIds to names with `ATELIER_USER_RODITS=alice=AbCdEfGhIjKl`.
+- Legacy Identyclaw Passport stub (optional): `ATELIER_PASSPORT_ENABLED=true` with JWKS, or `ATELIER_PASSPORT_DEV=true` on **development** — prefer Rodit login for production peers.
 
 ## HTTP API (Bearer token)
 
@@ -61,6 +64,10 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 | --- | --- | --- |
 | GET | `/health` | `{ status, timestamp }` |
 | GET | `/v1/openapi.json` | OpenAPI 3 (`x-access-level` on operations) |
+| GET | `/api-docs/swagger.json` | same contract (peer layout; source file `api-docs/swagger.json`) |
+| GET | `/api/login/timestamp` | public login challenge |
+| POST | `/api/login` | federated peer login → `jwt_token` |
+| POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/docs` | list (with warnings) |
 | GET | `/v1/docs/:id` | get (with warnings) |

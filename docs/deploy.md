@@ -50,13 +50,17 @@ Provision `secrets/secrets.env` and TLS PEMs on the host before the first Action
 | --- | --- |
 | `NODE_ENV` | **development** \| **main** only |
 | `ATELIER_PORT` | Pod-local API listen (default **8080**) |
-| `ATELIER_USERS` | Allowlisted actor ids |
+| `ATELIER_USERS` | Allowlisted actor ids (names and/or tokenIds) |
+| `ATELIER_USER_RODITS` | `name=tokenId` map for federated login readability |
 | `ATELIER_API_KEYS` | `actor=key` or `actor=sha256:<hex>` |
 | `ATELIER_API_KEYS_FILE` | Secrets file on the data mount |
 | `ATELIER_BREAKGLASS_KEY` | Ops maintenance (not a user class) |
 | `ATELIER_REQUIRE_BASE_SHA` | Default `true` on **main**; empty skip on **development** only |
 | `ATELIER_GIT_BACKEND` | `local` \| `github` \| `gitlab` |
-| `ATELIER_PASSPORT_*` | Identyclaw Passport beside API keys |
+| `ATELIER_RODIT_AUTH_ENABLED` | `true` to enable federated `/api/login*` |
+| `NEAR_CREDENTIALS_JSON_B64` / `NEAR_CREDENTIALS_FILE_PATH` | Server Passport for Rodit JWT minting |
+| `NEAR_RPC_URL` / `NEAR_CONTRACT_ID` | Chain lookup (defaults in `config/*.json`) |
+| `ATELIER_PASSPORT_*` | Legacy Passport JWT stub (prefer Rodit) |
 | `LOG_LEVEL` | `error` \| `warn` \| `info` \| `debug` |
 
 Non-secret tier defaults: `config/development.json`, `config/main.json`. Env map: `config/custom-environment-variables.json`.

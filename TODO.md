@@ -12,7 +12,7 @@ Open standards / product gaps only. Completed work lives in git history; do not 
 | --- | --- | --- | --- |
 | S10 | **Deploy topology (host)** | cicd | Nginx TLS sidecar + dual images done (API `:8080` in-pod, nginx `:8787`). Host secrets + LE PEMs provisioned on dedalo43. Actions SSH/GHCR secrets still needed for remote deploy. **Trivy deferred** |
 | S12 | **Docs submodule pin** | documentation | Optional upgrade from reference-only to pinned submodule |
-| S13 | **Passport JWKS crypto** | coding | Full async JWKS verify without trusted-ingress / development shortcuts |
+| S13 | **Passport JWKS crypto** | coding | Deferred — federated peers use Rodit `/api/login` (atelier-scoped JWT) instead of home JWKS |
 
 ## Explicitly out of scope (for now)
 

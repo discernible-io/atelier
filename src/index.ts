@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { initRoditAuth } from "./auth/rodit.js";
 import { loadAuthFromConfig } from "./auth/users.js";
 import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
 import { createRepoStore } from "./git/forge.js";
@@ -9,142 +10,144 @@ import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
 import { AtelierService } from "./service.js";
 
-const cfg = loadConfig();
-fs.mkdirSync(cfg.idempotencyDir, { recursive: true });
+async function main(): Promise<void> {
+  const cfg = loadConfig();
+  fs.mkdirSync(cfg.idempotencyDir, { recursive: true });
 
-const store = createRepoStore(cfg);
-store.initIfNeeded();
+  const store = createRepoStore(cfg);
+  store.initIfNeeded();
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const distCli = path.join(here, "git/pre-receive-cli.js");
-const srcCli = path.resolve(here, "../src/git/pre-receive-cli.ts");
-const useDist = fs.existsSync(distCli);
-const cliPath = useDist ? distCli : srcCli;
-const runner = useDist
-  ? "node"
-  : path.resolve(here, "../node_modules/.bin/tsx");
-try {
-  store.installPreReceiveHook(cliPath, runner);
-} catch (e) {
-  logger.warn("pre-receive install failed", {
-    component: "git",
-    operation: "startup.installHook",
-    sourceId: "index",
-    result: "failure",
-    resultText: e instanceof Error ? e.message : String(e),
-  });
-}
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const distCli = path.join(here, "git/pre-receive-cli.js");
+  const srcCli = path.resolve(here, "../src/git/pre-receive-cli.ts");
+  const useDist = fs.existsSync(distCli);
+  const cliPath = useDist ? distCli : srcCli;
+  const runner = useDist
+    ? "node"
+    : path.resolve(here, "../node_modules/.bin/tsx");
+  try {
+    store.installPreReceiveHook(cliPath, runner);
+  } catch (e) {
+    logger.warn("pre-receive install failed", {
+      component: "git",
+      operation: "startup.installHook",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
 
-const auth = loadAuthFromConfig(cfg);
-const service = new AtelierService(store, {
-  requireBaseSha: cfg.requireBaseSha,
-  auth,
-  allowMissingTeamBootstrap: false,
-  idempotencyDir: cfg.idempotencyDir,
-});
-
-if (auth.users.length === 0) {
-  logger.warn("ATELIER_USERS is empty", {
-    component: "auth",
-    operation: "startup.validateConfig",
-    sourceId: "index",
-    result: "failure",
-    resultText: "no API keys will authenticate until configured",
-  });
-}
-
-try {
-  service.ensureWorkflowMirror("atelier", service.tip() || "");
-} catch (e) {
-  logger.warn("workflow seed failed", {
-    component: "workflow",
-    operation: "startup.seedWorkflow",
-    sourceId: "index",
-    result: "failure",
-    resultText: e instanceof Error ? e.message : String(e),
-  });
-}
-
-const drift = service.checkWorkflowDrift();
-if (drift.some((d) => d.severity === "error")) {
-  logger.warn("workflow drift detected", {
-    component: "workflow",
-    operation: "startup.driftCheck",
-    sourceId: "index",
-    result: "failure",
-    resultText: drift.map((d) => d.message).join("; "),
-  });
-}
-
-logger.info("Configuration validation passed", {
-  component: "config",
-  operation: "startup.validateConfig",
-  result: "success",
-});
-
-const app = createApp(service, auth);
-let shuttingDown = false;
-
-const server: Server = app.listen(cfg.port, () => {
-  logger.info("Server started", {
-    component: "API",
-    operation: "startup.listen",
-    result: "success",
-    port: cfg.port,
-    tier: cfg.tier,
-    gitBackend: cfg.gitBackend,
-    bareDir: cfg.bareDir,
+  const auth = loadAuthFromConfig(cfg);
+  const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
-    passportEnabled: Boolean(auth.passport?.enabled),
-    users: auth.users,
+    auth,
+    allowMissingTeamBootstrap: false,
+    idempotencyDir: cfg.idempotencyDir,
   });
-  setTimeout(() => {
-    try {
-      logResolvedStartupSnapshot();
-    } catch (e) {
-      logger.error(
-        "startup snapshot failed",
-        {
-          component: "config",
-          operation: "startup.snapshot",
-          sourceId: "index",
-          result: "error",
-          resultText: e instanceof Error ? e.message : String(e),
-        },
-        e,
-      );
-    }
-  }, 100);
-});
 
-function shutdown(signal: string): void {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info("Shutting down gracefully", {
-    component: "API",
-    operation: "shutdown",
+  if (auth.users.length === 0) {
+    logger.warn("ATELIER_USERS is empty", {
+      component: "auth",
+      operation: "startup.validateConfig",
+      sourceId: "index",
+      result: "failure",
+      resultText: "no API keys will authenticate until configured",
+    });
+  }
+
+  try {
+    service.ensureWorkflowMirror("atelier", service.tip() || "");
+  } catch (e) {
+    logger.warn("workflow seed failed", {
+      component: "workflow",
+      operation: "startup.seedWorkflow",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
+
+  const drift = service.checkWorkflowDrift();
+  if (drift.some((d) => d.severity === "error")) {
+    logger.warn("workflow drift detected", {
+      component: "workflow",
+      operation: "startup.driftCheck",
+      sourceId: "index",
+      result: "failure",
+      resultText: drift.map((d) => d.message).join("; "),
+    });
+  }
+
+  logger.info("Configuration validation passed", {
+    component: "config",
+    operation: "startup.validateConfig",
     result: "success",
-    signal,
   });
-  server.close((err) => {
-    if (err) {
-      logger.error(
-        "Shutdown error",
-        {
-          component: "API",
-          operation: "shutdown",
-          sourceId: "index",
-          result: "error",
-          resultText: err.message,
-        },
-        err,
-      );
-      process.exit(1);
-    }
-    process.exit(0);
+
+  const rodit = await initRoditAuth(cfg);
+  const app = createApp(service, auth, { rodit });
+  let shuttingDown = false;
+
+  const server: Server = app.listen(cfg.port, () => {
+    logger.info("Server started", {
+      component: "API",
+      operation: "startup.listen",
+      result: "success",
+      port: cfg.port,
+      tier: cfg.tier,
+      gitBackend: cfg.gitBackend,
+      bareDir: cfg.bareDir,
+      requireBaseSha: cfg.requireBaseSha,
+      passportEnabled: Boolean(auth.passport?.enabled),
+      roditAuthEnabled: Boolean(rodit),
+      users: auth.users,
+    });
+    setTimeout(() => {
+      try {
+        logResolvedStartupSnapshot();
+      } catch (e) {
+        logger.error(
+          "startup snapshot failed",
+          {
+            component: "config",
+            operation: "startup.snapshot",
+            sourceId: "index",
+            result: "error",
+            resultText: e instanceof Error ? e.message : String(e),
+          },
+          e,
+        );
+      }
+    }, 100);
   });
-  setTimeout(() => process.exit(1), 10_000).unref();
+
+  function shutdown(signal: string): void {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info("Shutting down", {
+      component: "API",
+      operation: "shutdown",
+      result: "success",
+      signal,
+    });
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  }
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+main().catch((e) => {
+  logger.error(
+    "Fatal startup error",
+    {
+      component: "API",
+      operation: "startup",
+      result: "error",
+      resultText: e instanceof Error ? e.message : String(e),
+    },
+    e,
+  );
+  process.exit(1);
+});

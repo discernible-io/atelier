@@ -1,0 +1,61 @@
+/**
+ * Passport / RODiT subject helpers (mirrors lastcradle rodit-id.js).
+ *
+ * JWT `sub` may be a compound URN:
+ *   bc=near.org;sc=….near;id=…;sub=<passportTokenId>
+ */
+
+export function normalizeRoditId(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function isPassportTokenId(roditId: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9]{11}$/.test(roditId);
+}
+
+function isCompoundRoditSubject(roditId: string): boolean {
+  return /(?:^|;)\s*(?:bc|sub)=/i.test(roditId) || roditId.includes(";");
+}
+
+/** Extract the 12-char passport token id from a raw id or compound JWT sub. */
+export function extractPassportTokenId(roditId: unknown): string {
+  const normalized = normalizeRoditId(roditId);
+  if (!normalized) return "";
+  if (isPassportTokenId(normalized)) return normalized;
+  const subMatch = /(?:^|;)\s*sub=([A-Za-z][A-Za-z0-9]{11})\s*(?:;|$)/i.exec(
+    normalized,
+  );
+  return subMatch?.[1] ?? "";
+}
+
+/** Peer subject from compound JWT `sub` (`…;sub=<id>`). */
+export function extractPeerSubjectId(roditId: unknown): string {
+  const normalized = normalizeRoditId(roditId);
+  if (!normalized) return "";
+  const passport = extractPassportTokenId(normalized);
+  if (passport) return passport;
+  const subMatch = /(?:^|;)\s*sub=([^;]+)/i.exec(normalized);
+  if (subMatch) return subMatch[1].trim();
+  if (!isCompoundRoditSubject(normalized)) return normalized;
+  return "";
+}
+
+/**
+ * Resolve peer tokenId from an auth user / JWT payload.
+ * Client identity lives in compound `sub` — never prefer server `rodit_id`.
+ */
+export function roditIdFromUser(
+  user: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!user || typeof user !== "object") return null;
+
+  const fromSub = extractPeerSubjectId(user.sub);
+  if (fromSub) return fromSub;
+
+  const candidates = [user.roditId, user.id, user.rodit_id, user.sub];
+  for (const candidate of candidates) {
+    const peer = extractPeerSubjectId(candidate);
+    if (peer) return peer;
+  }
+  return null;
+}

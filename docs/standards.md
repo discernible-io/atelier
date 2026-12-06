@@ -19,5 +19,5 @@ Prompt-only controls are not enough. Soft instructions drift; a hard gate keeps 
 ## Related
 
 - Product README: repository root
-- OpenAPI: `GET /v1/openapi.json`
+- OpenAPI: source of truth [`api-docs/swagger.json`](../api-docs/swagger.json); served at `GET /v1/openapi.json` and `GET /api-docs/swagger.json`
 - Workflow authority: code in `src/policy/workflow.ts` with drift check against `meta/workflow.md`

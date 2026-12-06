@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { extractPeerSubjectId, roditIdFromUser } from "../src/auth/rodit-id.js";
 import {
+  actorFromRoditUser,
   assertKnownActor,
   authConfigFromParts,
   authenticate,
+  authenticateSync,
   hashApiKey,
+  parseUserRodits,
+  resolveRoditActor,
 } from "../src/auth/users.js";
 import { GateError } from "../src/types.js";
 
@@ -55,4 +60,79 @@ test("passport development mode", () => {
   const r = authenticate(cfg, `Bearer ${token}`);
   assert.equal(r.via, "passport");
   assert.equal(r.actor, "alice");
+});
+
+test("parseUserRodits and resolveRoditActor", () => {
+  const { roditToActor, actorToRodit } = parseUserRodits(
+    "alice=AbCdEfGhIjKl,bob=XyZaBcDeFgHi",
+  );
+  assert.equal(roditToActor.get("AbCdEfGhIjKl"), "alice");
+  assert.equal(actorToRodit.get("bob"), "XyZaBcDeFgHi");
+
+  const cfg = authConfigFromParts({
+    users: ["alice", "bob", "OrphanTok012"],
+    userRoditsRaw: "alice=AbCdEfGhIjKl,bob=XyZaBcDeFgHi",
+  });
+  assert.equal(resolveRoditActor(cfg, "AbCdEfGhIjKl"), "alice");
+  assert.equal(resolveRoditActor(cfg, "OrphanTok012"), "OrphanTok012");
+  assert.equal(resolveRoditActor(cfg, "UnknownTok01"), undefined);
+});
+
+test("roditIdFromUser prefers compound sub peer tokenId", () => {
+  const sub =
+    "bc=near.org;sc=genaaaa-identyclaw-com.near;id=x;sub=AbCdEfGhIjKl";
+  assert.equal(extractPeerSubjectId(sub), "AbCdEfGhIjKl");
+  assert.equal(
+    roditIdFromUser({
+      sub,
+      rodit_id: "ServerTokn01",
+    }),
+    "AbCdEfGhIjKl",
+  );
+});
+
+test("actorFromRoditUser maps tokenId to readable name", () => {
+  const cfg = authConfigFromParts({
+    users: ["alice"],
+    userRoditsRaw: "alice=AbCdEfGhIjKl",
+    roditAuthEnabled: true,
+  });
+  const r = actorFromRoditUser(cfg, {
+    sub: "bc=near.org;sub=AbCdEfGhIjKl",
+  });
+  assert.equal(r.via, "rodit");
+  assert.equal(r.actor, "alice");
+  assert.equal(r.tokenId, "AbCdEfGhIjKl");
+});
+
+test("authenticateSync defers JWT to rodit when enabled", () => {
+  const payload = Buffer.from(JSON.stringify({ sub: "AbCdEfGhIjKl" })).toString(
+    "base64url",
+  );
+  const header = Buffer.from(JSON.stringify({ alg: "EdDSA" })).toString(
+    "base64url",
+  );
+  const token = `${header}.${payload}.sig`;
+  const cfg = authConfigFromParts({
+    users: ["alice"],
+    apiKeysRaw: "alice=alice-key",
+    roditAuthEnabled: true,
+  });
+  assert.equal(authenticateSync(cfg, "Bearer alice-key").via, "api_key");
+  assert.equal(authenticateSync(cfg, `Bearer ${token}`), "try_rodit");
+});
+
+test("API key still wins over JWT-shaped token", () => {
+  // Unlikely in practice; documents order: breakglass → api key → rodit.
+  const cfg = authConfigFromParts({
+    users: ["alice"],
+    apiKeysRaw: "alice=a.b.c",
+    roditAuthEnabled: true,
+  });
+  const r = authenticateSync(cfg, "Bearer a.b.c");
+  assert.notEqual(r, "try_rodit");
+  if (r !== "try_rodit") {
+    assert.equal(r.via, "api_key");
+    assert.equal(r.actor, "alice");
+  }
 });
