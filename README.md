@@ -1,14 +1,14 @@
 # atelier
 
-A gated git **workshop** where people and AI agents collaborate on making anything.
+A gated git **workshop** where people and AI agents collaborate in markdown.
 
-Work lives as markdown documents in a git repo (the database). The **atelier gate** is the only writer to protected history. Agents and users talk to it over an authenticated HTTP API and MCP. Optional GitHub/GitLab remotes keep the same gate; proposal refs allow fetch-only clones with gated promotion.
+Work and teams are markdown documents in a git repo (the database). The **atelier gate** — an authenticated HTTP API plus optional MCP server — is the only writer to protected history. Soft prompts are not enough; policy (ownership, due dates, status events, CAS) is enforced in code and in the bare-repo `pre-receive` hook.
 
-## Name
+Optional GitHub/GitLab remotes keep the same gate. Agents may push proposal refs (`refs/heads/agent/<actor>/*`) on a fetch-only clone; promotion into protected `main` is a gated API call.
 
-**atelier** — a shared workshop. Env prefix: `ATELIER_`.
+**Env prefix:** `ATELIER_`. Deployment tiers: **`development`** \| **`main`** only (`NODE_ENV`; never `production` / `prod`).
 
-## Model
+## Collaboration model
 
 | Idea | Mechanism |
 | --- | --- |
@@ -22,6 +22,9 @@ Work lives as markdown documents in a git repo (the database). The **atelier gat
 
 Statuses: `Open` \| `Closed`. Close reasons: `Completed` \| `Abandoned` \| `Duplicated`.  
 `unsatisfactory` returns `Completed` → `Open` (owner kept); User or Owner may fire it.
+
+Document body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.  
+Frontmatter: `id`, `kind`, `status`, `close_reason`, `owner`, `user`, `team`, `due_date`, `inspired_by`, `duplicate_of`, `events`.
 
 ## Quick start
 
@@ -40,28 +43,29 @@ In another shell:
 ATELIER_KEY=alice-dev-key npm run smoke
 ```
 
-For the compiled entry (`npm run build && npm start`), set `NODE_ENV=development` or `main`.
+Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. Tier defaults live in `config/{development,main}.json`; env map in `config/custom-environment-variables.json`.
 
 ## Auth
 
-- Users allowlisted in `ATELIER_USERS` (redeploy/restart to change).
-- API keys in `ATELIER_API_KEYS` as `actor=key` or `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
+- Allowlist: `ATELIER_USERS` (restart to change).
+- API keys: `ATELIER_API_KEYS` as `actor=key` or `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
 - Hash a key: `npm run breakglass -- hash-key my-secret`
-- All users have equal API permissions; **document owner** still gates edits.
-- Claim: unowned work → set yourself as owner **and** a `due_date`.
+- Equal API permissions for allowlisted users; **document owner** still gates edits.
+- Claim unowned work → set yourself as `owner` **and** a `due_date`.
 - Ops break-glass: `ATELIER_BREAKGLASS_KEY` + `npm run breakglass` / `POST /v1/ops/breakglass` (maintenance only; not a user class).
-- Identyclaw Passport: `ATELIER_PASSPORT_ENABLED=true` with JWKS (or `ATELIER_PASSPORT_DEV=true` on **development**).
+- Identyclaw Passport (optional): `ATELIER_PASSPORT_ENABLED=true` with JWKS, or `ATELIER_PASSPORT_DEV=true` on **development**.
 
-## API (Bearer token)
+## HTTP API (Bearer token)
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | `{ status, timestamp }` |
-| GET | `/v1/openapi.json` | OpenAPI 3 document |
+| GET | `/v1/openapi.json` | OpenAPI 3 (`x-access-level` on operations) |
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/docs` | list (with warnings) |
 | GET | `/v1/docs/:id` | get (with warnings) |
-| GET | `/v1/docs/:id/history` | git log + `events[]` |
+| GET | `/v1/docs/:id/history` | git log + `events[]` for one doc |
+| GET | `/v1/history` | bounded history by `id` or `path` |
 | GET | `/v1/views/:name` | `active`, `backlog`, `planned-backlog`, `unplanned-backlog`, `overdue`, `by-owner`, `by-team?team=` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
@@ -73,7 +77,7 @@ For the compiled entry (`npm run build && npm start`), set `NODE_ENV=development
 | POST | `/v1/proposals/promote` | gated merge into main |
 | POST | `/v1/ops/breakglass` | clear/transfer stuck owners |
 
-Pass `base_sha` for compare-and-swap against `/v1/tip`. On **main** (`NODE_ENV=main` or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id` headers on mutating routes (stored under `data/idempotency/`). Errors use `{ error: { code, message }, requestId, timestamp }`.
+Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id` (stored under `data/idempotency/`). Errors: `{ error: { code, message }, requestId, timestamp }`.
 
 ## MCP
 
@@ -85,37 +89,37 @@ Tools: `tip`, `list`, `read`, `history`, `view`, `create_team`, `create_work`, `
 
 ## Git backends & proposal refs
 
-- `ATELIER_GIT_BACKEND=local|github|gitlab` — gate remains sole writer to protected `main`.
-- Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*` (enforced by `pre-receive` → shared `pre-receive-policy`).
+- `ATELIER_GIT_BACKEND=local|github|gitlab` — the gate remains the sole writer to protected `main`.
+- Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*` (shared `pre-receive-policy`).
 - Promote via `POST /v1/proposals/promote`.
 
 ## Layout on disk
 
 ```text
-data/
-  canonical.git/     # bare repo (+ hooks/pre-receive)
-  worktree/          # gate checkout
+data/                    # ATELIER_DATA_DIR
+  canonical.git/         # bare repo (+ hooks/pre-receive)
+  worktree/              # gate checkout
     meta/workflow.md
     teams/<id>.md
     work/<id>.md
-  idempotency/       # durable retry keys
+  idempotency/           # durable retry keys
 ```
-
-See [TODO.md](TODO.md), [docs/deploy.md](docs/deploy.md), and [docs/standards.md](docs/standards.md).
-
-Standards: reference-only `../docs/docs` at commit `6af9aebc88dc1052e476d18429e7cc586892b327` (no submodule pin). Deployment tiers are **development** and **main** only.
-
-## Document shape
-
-Frontmatter: `id`, `kind`, `status`, `close_reason`, `owner`, `user`, `team`, `due_date`, `inspired_by`, `duplicate_of`, `events`.  
-Body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.
 
 ## Develop
 
 ```bash
-npm run check
+npm run check              # Biome
 npm run typecheck
 npm test
 npm run check:workflow-drift
+npm run check:package-age
 npm run build
 ```
+
+## Deploy
+
+See [docs/deploy.md](docs/deploy.md). Verify CI: `.github/workflows/ci.yml`. Dual-tier Podman path: `.github/workflows/deploy.yml` and local `./scripts/deploy-local-podman.sh`.
+
+Open work: [TODO.md](TODO.md). When using atelier as a collaboration pattern in other repos: [docs/standards.md](docs/standards.md).
+
+Standards tree (reference-only): `../docs/docs` at commit `6af9aebc88dc1052e476d18429e7cc586892b327`.

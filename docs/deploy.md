@@ -65,11 +65,23 @@ Runtime image: digest-pinned `node:22.23.4-alpine`, multi-stage, npm stripped, `
 
 Healthcheck hits `GET /health` → `{ status, timestamp }`.
 
+## Local Podman (this host)
+
+Mirrors `deploy.yml` without SSH/GHCR push:
+
+```bash
+# once: mkdir -p ~/atelier-app/{data,logs,secrets} && create secrets/secrets.env (0600)
+./scripts/deploy-local-podman.sh
+TARGET=main ./scripts/deploy-local-podman.sh
+./scripts/deploy-local-podman.sh --skip-ci --skip-enforce   # rebuild+redeploy only
+PULL_FROM_GHCR=1 GHCR_PULL_TOKEN=… ./scripts/deploy-local-podman.sh --skip-build
+```
+
 ## Host checklist (first deploy)
 
 1. Create `~/atelier-app/{data,logs,secrets}` and `secrets/secrets.env` (0600) with runtime secrets.
 2. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `SSH_KNOWN_HOSTS_*`, `GHCR_PULL_TOKEN`.
-3. Push to `development` or `main` (or `workflow_dispatch`).
+3. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh`.
 4. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 
 ## Break-glass CLI
