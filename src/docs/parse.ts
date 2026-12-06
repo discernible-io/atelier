@@ -1,0 +1,185 @@
+import matter from "gray-matter";
+import {
+  type AtelierDocument,
+  type AtelierEvent,
+  type CloseReason,
+  type DocKind,
+  type DocumentBody,
+  type Frontmatter,
+  type Status,
+  GateError,
+} from "../types.js";
+
+const REQUIRED_HEADINGS = [
+  "Summary",
+  "Success Criteria",
+  "Notes",
+  "Links",
+] as const;
+
+function isStatus(v: unknown): v is Status {
+  return v === "Open" || v === "Closed";
+}
+
+function isCloseReason(v: unknown): v is CloseReason {
+  return v === "Completed" || v === "Abandoned" || v === "Duplicated";
+}
+
+function isKind(v: unknown): v is DocKind {
+  return v === "work" || v === "team" || v === "workflow";
+}
+
+function asString(v: unknown, fallback = ""): string {
+  if (v === null || v === undefined) return fallback;
+  return String(v);
+}
+
+function asNullableString(v: unknown): string | null {
+  if (v === null || v === undefined || v === "") return null;
+  return String(v);
+}
+
+function parseEvents(raw: unknown): AtelierEvent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((e) => {
+    const row = e as Record<string, unknown>;
+    return {
+      at: asString(row.at),
+      by: asString(row.by),
+      type: asString(row.type) as AtelierEvent["type"],
+      ...(row.duplicate_of
+        ? { duplicate_of: asString(row.duplicate_of) }
+        : {}),
+    };
+  });
+}
+
+export function extractSections(markdownBody: string): DocumentBody {
+  const lines = markdownBody.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const sections: Record<string, string[]> = {};
+  let current: string | null = null;
+
+  for (const line of lines) {
+    const m = /^##\s+(.+?)\s*$/.exec(line);
+    if (m) {
+      current = m[1];
+      if (!sections[current]) sections[current] = [];
+      continue;
+    }
+    if (current) sections[current].push(line);
+  }
+
+  for (const h of REQUIRED_HEADINGS) {
+    if (!(h in sections)) {
+      throw new GateError(
+        "invalid_document",
+        `Missing required heading ## ${h}`,
+      );
+    }
+  }
+
+  const extra = Object.keys(sections).filter(
+    (k) => !(REQUIRED_HEADINGS as readonly string[]).includes(k),
+  );
+  if (extra.length) {
+    throw new GateError(
+      "invalid_document",
+      `Unexpected headings: ${extra.join(", ")}`,
+    );
+  }
+
+  return {
+    summary: sections.Summary.join("\n").trim(),
+    successCriteria: sections["Success Criteria"].join("\n").trim(),
+    notes: sections.Notes.join("\n").trim(),
+    links: sections.Links.join("\n").trim(),
+  };
+}
+
+export function normalizeFrontmatter(
+  data: Record<string, unknown>,
+): Frontmatter {
+  if (!isKind(data.kind)) {
+    throw new GateError("invalid_document", "kind must be work|team|workflow");
+  }
+  if (!isStatus(data.status)) {
+    throw new GateError("invalid_document", "status must be Open|Closed");
+  }
+  const close = data.close_reason;
+  if (close !== null && close !== undefined && close !== "" && !isCloseReason(close)) {
+    throw new GateError("invalid_document", "invalid close_reason");
+  }
+
+  const fm: Frontmatter = {
+    id: asString(data.id),
+    kind: data.kind,
+    status: data.status,
+    close_reason:
+      close === null || close === undefined || close === ""
+        ? null
+        : (close as CloseReason),
+    owner: asString(data.owner),
+    user: asString(data.user),
+    team: asString(data.team),
+    due_date: asNullableString(data.due_date),
+    inspired_by: asNullableString(data.inspired_by),
+    duplicate_of: asNullableString(data.duplicate_of),
+    events: parseEvents(data.events),
+  };
+
+  if (!fm.id) throw new GateError("invalid_document", "id is required");
+  return fm;
+}
+
+export function parseDocument(path: string, raw: string): AtelierDocument {
+  const parsed = matter(raw);
+  const frontmatter = normalizeFrontmatter(
+    parsed.data as Record<string, unknown>,
+  );
+  const body = extractSections(parsed.content);
+  return { path, frontmatter, body, raw };
+}
+
+export function renderDocument(
+  frontmatter: Frontmatter,
+  body: DocumentBody,
+): string {
+  const data = {
+    id: frontmatter.id,
+    kind: frontmatter.kind,
+    status: frontmatter.status,
+    close_reason: frontmatter.close_reason,
+    owner: frontmatter.owner,
+    user: frontmatter.user,
+    team: frontmatter.team,
+    due_date: frontmatter.due_date,
+    inspired_by: frontmatter.inspired_by,
+    duplicate_of: frontmatter.duplicate_of,
+    events: frontmatter.events,
+  };
+  const bodyMd = [
+    "## Summary",
+    "",
+    body.summary,
+    "",
+    "## Success Criteria",
+    "",
+    body.successCriteria,
+    "",
+    "## Notes",
+    "",
+    body.notes,
+    "",
+    "## Links",
+    "",
+    body.links,
+    "",
+  ].join("\n");
+  return matter.stringify(bodyMd, data);
+}
+
+export function pathFor(kind: DocKind, id: string): string {
+  if (kind === "workflow") return "meta/workflow.md";
+  if (kind === "team") return `teams/${id}.md`;
+  return `work/${id}.md`;
+}

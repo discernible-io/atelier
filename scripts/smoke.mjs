@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+/**
+ * Smoke test against a running atelier (or starts assumptions via env).
+ * Usage:
+ *   ATELIER_URL=http://127.0.0.1:8787 ATELIER_KEY=alice-dev-key node scripts/smoke.mjs
+ */
+const base = process.env.ATELIER_URL || "http://127.0.0.1:8787";
+const key = process.env.ATELIER_KEY || "alice-dev-key";
+
+async function api(method, path, body) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${key}`,
+      "content-type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+const tip0 = await api("GET", "/v1/tip");
+console.log("tip", tip0.sha);
+
+const team = await api("POST", "/v1/teams", {
+  name: "platform",
+  user: "alice",
+  summary: "Platform team",
+  success_criteria: "Ship reliable atelier instances",
+  base_sha: tip0.sha,
+});
+console.log("team", team.doc.id);
+
+const work = await api("POST", "/v1/work", {
+  user: "alice",
+  team: team.doc.id,
+  summary: "First work item",
+  success_criteria: "Smoke test passes and item can be completed",
+  notes: "",
+  links: "",
+  base_sha: team.tip,
+});
+console.log("work (backlog)", work.doc.id, "owner=", JSON.stringify(work.doc.owner));
+
+const claimed = await api("POST", `/v1/work/${work.doc.id}/claim`, {
+  due_date: "2099-01-15",
+  base_sha: work.tip,
+});
+console.log("claimed", claimed.doc.owner, claimed.doc.due_date);
+
+const active = await api("GET", "/v1/views/active");
+console.log(
+  "active count",
+  active.docs.length,
+  active.docs.map((d) => d.id),
+);
+
+const done = await api("POST", `/v1/work/${work.doc.id}/events/complete`, {
+  base_sha: claimed.tip,
+});
+console.log("completed", done.doc.status, done.doc.close_reason);
+
+console.log("smoke ok");
