@@ -1,7 +1,7 @@
 # atelier TODO
 
 **Last reviewed:** 2026-12-06  
-**Status of tree:** v0.2 product + docs standards S1–S11 closed (S10 deploy topology remains Partial until host Podman/GHCR path).
+**Status of tree:** v0.2 product + docs standards; CodeBigornia S14–S16 closed; S10 repo path landed (host secrets + Trivy deferred).
 
 This backlog tracks product work and standards gaps for the gated git markdown workshop. Update a row when behavior lands; do not treat README alone as the open-work list.
 
@@ -11,7 +11,7 @@ This backlog tracks product work and standards gaps for the gated git markdown w
 
 See git history through the MCP/forge/hardening release. Highlights: local+forge git gate, MCP, Passport, proposal refs, pre-receive, workflow drift, links, history, CAS, break-glass, hashed keys, team/actor integrity, GET warnings, tests, OpenAPI, container docs.
 
-## Done — docs standards (S1–S11)
+## Done — docs standards (S1–S11, S14–S16)
 
 | # | Item | Notes |
 | --- | --- | --- |
@@ -25,12 +25,15 @@ See git history through the MCP/forge/hardening release. Highlights: local+forge
 | S8 | CI workflow gates | SHA-pinned actions, gitleaks before install, audit, TZ/LANG, permissions, `.gitleaks.toml` |
 | S9 | Image shape | Digest-pinned alpine multi-stage; npm stripped; `node dist/index.js`; `NODE_ENV=main` |
 | S11 | Docs pin in README | TODO + docs commit cited |
+| S14 | Minimum package age | `scripts/enforce-minimum-package-age.mjs` before `npm ci` in `ci.yml` / `deploy.yml` |
+| S15 | Remove unused yaml | Dropped direct `yaml` dependency |
+| S16 | Remove dead symbols | Removed `authenticatePassportStub`, `probeForgeRemote`, unused `rid` |
 
 ## Open
 
 | # | Item | Standard | Notes |
 | --- | --- | --- | --- |
-| S10 | **Deploy topology** | cicd | Partial: image+verify CI done; still need `deploy.yml`, GHCR SHA/SBOM/Trivy, linger, host `secrets/secrets.env` when hosting |
+| S10 | **Deploy topology (host)** | cicd | Repo: `deploy.yml`, GHCR SHA + SBOM/provenance, linger script done. Still need host `secrets/secrets.env` + Actions SSH/GHCR secrets on first hosting. **Trivy deferred** |
 | S12 | **Docs submodule pin** | documentation | Optional upgrade from reference-only to pinned submodule |
 | S13 | **Passport JWKS crypto** | coding | Full async JWKS verify without trusted-ingress / development shortcuts |
 
@@ -43,3 +46,4 @@ See git history through the MCP/forge/hardening release. Highlights: local+forge
 - In-app user admin UI
 - Funnel / land-mint surfaces
 - Deployment-time RODiT test-constitution suite (N/A until dual-tier API deploy)
+- Trivy image scan gate (deferred)

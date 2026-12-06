@@ -1,6 +1,15 @@
 # Deploy
 
-**Status:** Partial vs [`cicd-deployment-standard`](../../docs/docs/cicd-deployment-standard.md) until a dual-tier `deploy.yml` + rootless Podman path is adopted on a host (S10). Image shape and CI gates for verify are in place.
+**Status:** Repo path Aligned for dual-tier `deploy.yml` + GHCR SHA tags + SBOM/provenance + linger script (S10 minus Trivy). Host still needs `secrets/secrets.env` provisioned before the first deploy succeeds.
+
+## Workflows
+
+| Workflow | When | Role |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | PR + push | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test |
+| `.github/workflows/deploy.yml` | push `main` / `development` | Build+push GHCR (SHA; `:latest` on main only) with SBOM/provenance; SSH Podman deploy + linger |
+
+Trivy image scan is deferred (see TODO).
 
 ## Data mount layout
 
@@ -12,15 +21,17 @@
   secrets/api-keys        # optional ATELIER_API_KEYS_FILE
 ```
 
-Host runtime (when Podman deploy lands):
+Host runtime:
 
 ```text
 ~/atelier-app/
-  data/           # bind-mounted writable
+  data/           # bind-mounted writable → /data
   logs/           # bind-mounted writable
   secrets/
-    secrets.env   # --env-file; never committed
+    secrets.env   # --env-file; never committed; mode 0600
 ```
+
+Provision `secrets/secrets.env` on the host before the first Actions deploy. The deploy job fails if the file is missing.
 
 ## Environment
 
@@ -54,12 +65,12 @@ Runtime image: digest-pinned `node:22.23.4-alpine`, multi-stage, npm stripped, `
 
 Healthcheck hits `GET /health` → `{ status, timestamp }`.
 
-## Still open for full cicd alignment (S10)
+## Host checklist (first deploy)
 
-- `.github/workflows/deploy.yml` with development/main SSH + GHCR SHA tags
-- SBOM + provenance + Trivy on image push
-- `scripts/ensure-podman-linger.sh` and host TLS sidecar
-- Minimum package-age gate before `npm ci` on deploy
+1. Create `~/atelier-app/{data,logs,secrets}` and `secrets/secrets.env` (0600) with runtime secrets.
+2. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `SSH_KNOWN_HOSTS_*`, `GHCR_PULL_TOKEN`.
+3. Push to `development` or `main` (or `workflow_dispatch`).
+4. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 
 ## Break-glass CLI
 

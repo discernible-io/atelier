@@ -249,14 +249,6 @@ export function authenticatePassport(
   return { actor: mapped, breakglass: false, via: "passport" };
 }
 
-export function authenticatePassportStub(): never {
-  throw new GateError(
-    "unauthorized",
-    "Identyclaw Passport auth not configured; set ATELIER_PASSPORT_ENABLED=true",
-    401,
-  );
-}
-
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
     const parts = token.split(".");

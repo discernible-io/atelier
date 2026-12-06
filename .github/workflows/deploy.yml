@@ -1,0 +1,214 @@
+name: deploy
+
+on:
+  push:
+    branches: [main, development]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Commit SHA to deploy"
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SSH_HOST: ${{ github.ref == 'refs/heads/main' && secrets.SSH_HOST_MAIN || secrets.SSH_HOST_DEVELOPMENT }}
+  SSH_USER: ${{ github.ref == 'refs/heads/main' && secrets.SSH_USER_MAIN || secrets.SSH_USER_DEVELOPMENT }}
+  SSH_PRIVATE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SSH_PRIVATE_KEY_MAIN || secrets.SSH_PRIVATE_KEY_DEVELOPMENT }}
+  SSH_KNOWN_HOSTS: ${{ github.ref == 'refs/heads/main' && secrets.SSH_KNOWN_HOSTS_MAIN || secrets.SSH_KNOWN_HOSTS_DEVELOPMENT }}
+  APP_DIR: /home/${{ github.ref == 'refs/heads/main' && secrets.SSH_USER_MAIN || secrets.SSH_USER_DEVELOPMENT }}/atelier-app
+  APP_PORT: 8787
+  POD_NAME: atelier-pod
+  APP_CONTAINER_NAME: atelier-container
+  REGISTRY: ghcr.io
+  APP_IMAGE_NAME: ${{ github.repository }}
+  HEALTH_CHECK_TIMEOUT: 120
+  HEALTH_CHECK_INTERVAL: 5
+  TZ: UTC
+  LANG: C.UTF-8
+
+jobs:
+  build-images:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: ${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.commit_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enforce minimum package age
+        run: node scripts/enforce-minimum-package-age.mjs
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Biome check
+        run: npm run check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: tags
+        run: |
+          {
+            echo "list<<EOF"
+            echo "${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}"
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              echo "${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push API image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.tags.outputs.list }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  test-and-deploy:
+    needs: build-images
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout deploy scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.commit_sha || github.sha }}
+          sparse-checkout: |
+            scripts/ensure-podman-linger.sh
+          persist-credentials: false
+
+      - name: Install SSH key
+        uses: shimataro/ssh-key-action@87a8f067114a8ce263df83e9ed5c849953548bc3 # v2.8.1
+        with:
+          key: ${{ env.SSH_PRIVATE_KEY }}
+          name: id_rsa
+          known_hosts: ${{ env.SSH_KNOWN_HOSTS }}
+
+      - name: Enable systemd linger for rootless Podman
+        run: |
+          ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} "DEPLOY_USER=${{ env.SSH_USER }} bash -s" \
+            < scripts/ensure-podman-linger.sh
+
+      - name: Setup directories and login to GHCR
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} "mkdir -p ${{ env.APP_DIR }}/{logs,data,secrets} && chmod 750 ${{ env.APP_DIR }}/secrets"
+          if [ -z "${GHCR_PULL_TOKEN}" ]; then
+            echo "::error::GHCR_PULL_TOKEN secret is missing or empty. Add a PAT with read:packages scope."
+            exit 1
+          fi
+          printf '%s\n' "$GHCR_PULL_TOKEN" | ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} \
+            "podman login ${{ env.REGISTRY }} -u ${{ github.actor }} --password-stdin"
+
+      - name: Deploy containers
+        run: |
+          ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} "
+            set -euxo pipefail
+            cd ${{ env.APP_DIR }}
+
+            if [ ! -f ${{ env.APP_DIR }}/secrets/secrets.env ]; then
+              echo 'secrets/secrets.env missing on host; provision before deploy' >&2
+              exit 1
+            fi
+            chmod 600 ${{ env.APP_DIR }}/secrets/secrets.env || true
+
+            podman pod exists ${{ env.POD_NAME }} && podman pod rm -f ${{ env.POD_NAME }} || true
+
+            podman pull ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
+
+            podman pod create --name ${{ env.POD_NAME }} -p ${{ env.APP_PORT }}:${{ env.APP_PORT }}
+
+            podman run -d \
+              --log-driver=k8s-file \
+              --pod ${{ env.POD_NAME }} \
+              --name ${{ env.APP_CONTAINER_NAME }} \
+              --restart=unless-stopped \
+              --env-file ${{ env.APP_DIR }}/secrets/secrets.env \
+              -e NODE_ENV='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}' \
+              -e ATELIER_DATA_DIR=/data \
+              -e ATELIER_PORT=${{ env.APP_PORT }} \
+              -v ${{ env.APP_DIR }}/data:/data:Z \
+              -v ${{ env.APP_DIR }}/logs:/app/logs:Z \
+              ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
+
+            podman container exists ${{ env.APP_CONTAINER_NAME }}
+            podman inspect ${{ env.APP_CONTAINER_NAME }} --format '{{.State.Status}}' | grep -E 'running|created'
+            podman ps -a
+            podman logs ${{ env.APP_CONTAINER_NAME }} || true
+          "
+
+      - name: Health check
+        continue-on-error: true
+        env:
+          TIMEOUT: ${{ env.HEALTH_CHECK_TIMEOUT }}
+          INTERVAL: ${{ env.HEALTH_CHECK_INTERVAL }}
+          APP_PORT: ${{ env.APP_PORT }}
+        run: |
+          HEALTH_URL="http://${{ env.SSH_HOST }}:${APP_PORT}/health"
+          echo "Probing: ${HEALTH_URL}"
+          ELAPSED=0
+          while [ $ELAPSED -lt $TIMEOUT ]; do
+            if curl -sf -m 5 "${HEALTH_URL}" 2>/dev/null | grep -q '"status"'; then
+              echo "Service is healthy"
+              exit 0
+            fi
+            echo "Health check attempt $((ELAPSED / INTERVAL + 1))/$((TIMEOUT / INTERVAL))"
+            sleep $INTERVAL
+            ELAPSED=$((ELAPSED + INTERVAL))
+          done
+          echo "::warning::Health check failed from runner; containers were deployed — verify on host with podman logs ${{ env.APP_CONTAINER_NAME }}"

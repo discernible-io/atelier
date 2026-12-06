@@ -75,7 +75,6 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
 
   const actorOf = (req: Request) => (req as Authed).actor;
   const bg = (req: Request) => (req as Authed).breakglass;
-  const rid = (req: Request) => (req as Authed).requestId;
 
   app.get("/v1/tip", (_req, res) => {
     res.json({ sha: service.tip() });

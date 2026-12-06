@@ -1,6 +1,4 @@
-import { spawnSync } from "node:child_process";
 import type { AtelierConfig } from "../config.js";
-import { GateError } from "../types.js";
 import { GitStore, type GitStoreConfig } from "./store.js";
 import type { RepoStore } from "./types.js";
 
@@ -71,20 +69,4 @@ function authenticatedGitlabUrl(
   // GitLab HTTPS with personal/project access token
   const u = new URL(base);
   return `https://oauth2:${token}@${u.host}/${encoded}.git`;
-}
-
-/** Verify forge connectivity (fetch) — soft check used at boot. */
-export function probeForgeRemote(store: RepoStore): void {
-  if (!(store instanceof GitStore)) return;
-  const res = spawnSync("git", ["ls-remote", "--heads", "origin"], {
-    cwd: store.workTree,
-    encoding: "utf8",
-  });
-  if (res.status !== 0) {
-    throw new GateError(
-      "cas_conflict",
-      `forge remote probe failed: ${(res.stderr || res.stdout || "").trim()}`,
-      503,
-    );
-  }
 }
