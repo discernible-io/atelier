@@ -2,7 +2,8 @@
 
 A gated git **workshop** where people and AI agents collaborate in markdown.
 
-**API contract:** [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) — update that file when routes or payloads change.
+**API contract:** [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) — update that file when routes or payloads change.  
+**Agent skill (federated peer):** live `GET /skill.md` · installable mirror [`atelier-skill/SKILL.md`](./atelier-skill/SKILL.md) (idclawserver-style).
 
 Work and teams are markdown documents in a git repo (the database). The **atelier gate** — an authenticated HTTP API plus optional MCP server — is the only writer to protected history. Soft prompts are not enough; policy (ownership, due dates, status events, CAS) is enforced in code and in the bare-repo `pre-receive` hook.
 
@@ -65,6 +66,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 | GET | `/health` | `{ status, timestamp }` |
 | GET | `/v1/openapi.json` | OpenAPI 3 (`x-access-level` on operations) |
 | GET | `/api-docs/swagger.json` | same contract (peer layout; source file `api-docs/swagger.json`) |
+| GET | `/skill.md` | agent skill playbook (also `/api/skill.md`) |
 | GET | `/api/login/timestamp` | public login challenge |
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
@@ -92,7 +94,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools: `tip`, `list`, `read`, `history`, `view`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `transact`. No `run_git`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`. No `run_git` / break-glass.
 
 ## Git backends & proposal refs
 

@@ -3,7 +3,94 @@
   "info": {
     "title": "atelier",
     "version": "0.2.0",
-    "description": "Gated git markdown workshop API. The gate is the sole writer to protected main."
+    "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
+    "x-mcpTools": [
+      {
+        "name": "skill",
+        "http": "GET /skill.md",
+        "description": "Federated-peer agent skill playbook (markdown)"
+      },
+      {
+        "name": "openapi",
+        "http": "GET /api-docs/swagger.json",
+        "description": "OpenAPI 3 contract (same as /v1/openapi.json)"
+      },
+      {
+        "name": "tip",
+        "http": "GET /v1/tip",
+        "description": "Current canonical tip sha"
+      },
+      {
+        "name": "list",
+        "http": "GET /v1/docs",
+        "description": "List all documents"
+      },
+      {
+        "name": "read",
+        "http": "GET /v1/docs/{id}",
+        "description": "Read a document by id"
+      },
+      {
+        "name": "history",
+        "http": "GET /v1/history",
+        "description": "Bounded git + event history (id or path)"
+      },
+      {
+        "name": "view",
+        "http": "GET /v1/views/{name}",
+        "description": "Named work view"
+      },
+      {
+        "name": "workflow_drift",
+        "http": "GET /v1/workflow/drift",
+        "description": "Compare meta/workflow.md to code authority"
+      },
+      {
+        "name": "create_team",
+        "http": "POST /v1/teams",
+        "description": "Create a team document"
+      },
+      {
+        "name": "create_work",
+        "http": "POST /v1/work",
+        "description": "Create a work document"
+      },
+      {
+        "name": "claim",
+        "http": "POST /v1/work/{id}/claim",
+        "description": "Claim unowned work"
+      },
+      {
+        "name": "patch_work",
+        "http": "PATCH /v1/work/{id}",
+        "description": "Patch work fields (owner-gated)"
+      },
+      {
+        "name": "event",
+        "http": "POST /v1/work/{id}/events/{type}",
+        "description": "Fire a work status event"
+      },
+      {
+        "name": "list_proposals",
+        "http": "GET /v1/proposals",
+        "description": "List agent proposal refs"
+      },
+      {
+        "name": "promote_proposal",
+        "http": "POST /v1/proposals/promote",
+        "description": "Gated merge of refs/heads/agent/<actor>/* into main"
+      },
+      {
+        "name": "transact",
+        "http": null,
+        "description": "MCP-only: bundle claim | patch | event (same gate as discrete tools)"
+      }
+    ],
+    "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
+    "x-skill": {
+      "path": "/skill.md",
+      "alias": "/api/skill.md"
+    }
   },
   "servers": [
     {
@@ -111,7 +198,8 @@
           "200": {
             "description": "openapi"
           }
-        }
+        },
+        "x-mcp-tool": "openapi"
       }
     },
     "/api-docs/swagger.json": {
@@ -123,7 +211,48 @@
           "200": {
             "description": "openapi"
           }
-        }
+        },
+        "x-mcp-tool": "openapi"
+      }
+    },
+    "/skill.md": {
+      "get": {
+        "security": [],
+        "x-access-level": "public",
+        "summary": "Federated-peer agent skill (idclawserver-style markdown playbook)",
+        "responses": {
+          "200": {
+            "description": "text/markdown skill with YAML frontmatter",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-mcp-tool": "skill"
+      }
+    },
+    "/api/skill.md": {
+      "get": {
+        "security": [],
+        "x-access-level": "public",
+        "summary": "Alias of /skill.md",
+        "responses": {
+          "200": {
+            "description": "text/markdown skill with YAML frontmatter",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-mcp-tool": "skill"
       }
     },
     "/api/login/timestamp": {
@@ -175,7 +304,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": null,
+        "x-mcp-note": "HTTP-only (Rodit session logout); MCP uses API-key process auth"
       }
     },
     "/v1/tip": {
@@ -194,7 +325,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "tip"
       }
     },
     "/v1/docs": {
@@ -213,7 +345,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "list"
       }
     },
     "/v1/docs/{id}": {
@@ -245,7 +378,8 @@
           "404": {
             "description": "missing"
           }
-        }
+        },
+        "x-mcp-tool": "read"
       }
     },
     "/v1/docs/{id}/history": {
@@ -282,7 +416,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "history"
       }
     },
     "/v1/history": {
@@ -324,7 +459,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "history"
       }
     },
     "/v1/views/{name}": {
@@ -369,7 +505,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "view"
       }
     },
     "/v1/workflow/drift": {
@@ -388,7 +525,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "workflow_drift"
       }
     },
     "/v1/teams": {
@@ -415,7 +553,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "create_team"
       }
     },
     "/v1/work": {
@@ -442,7 +581,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "create_work"
       }
     },
     "/v1/work/{id}/claim": {
@@ -474,7 +614,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "claim"
       }
     },
     "/v1/work/{id}": {
@@ -509,7 +650,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "patch_work"
       }
     },
     "/v1/work/{id}/events/{type}": {
@@ -553,7 +695,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "event"
       }
     },
     "/v1/proposals": {
@@ -581,7 +724,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
-        }
+        },
+        "x-mcp-tool": "list_proposals"
       }
     },
     "/v1/proposals/promote": {
@@ -603,7 +747,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": "promote_proposal"
       }
     },
     "/v1/ops/breakglass": {
@@ -626,7 +771,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "x-mcp-tool": null,
+        "x-mcp-note": "HTTP-only (break-glass key); not exposed on MCP"
       }
     }
   }

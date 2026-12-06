@@ -1,6 +1,6 @@
 /**
- * MCP server — same ops as HTTP. Auth via config (ATELIER_MCP_*).
- * No run_git tool.
+ * MCP server — same ops as HTTP (+ skill/openapi discovery). Auth via ATELIER_MCP_*.
+ * Catalog: ./catalog.ts (aligned with swagger x-mcp-tool). No run_git / breakglass.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -8,9 +8,12 @@ import { z } from "zod";
 import { authenticate, loadAuthFromConfig } from "../auth/users.js";
 import { loadConfig } from "../config.js";
 import { createRepoStore } from "../git/forge.js";
+import { openApiSpec } from "../http/openapi.js";
+import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
 import { AtelierService, publicDoc } from "../service.js";
 import { GateError } from "../types.js";
+import { MCP_TOOL_CATALOG } from "./catalog.js";
 
 function bootService(): { service: AtelierService; actor: string } {
   const cfg = loadConfig();
@@ -106,15 +109,30 @@ function ok(data: unknown) {
   };
 }
 
+function desc(name: string, fallback: string): string {
+  return MCP_TOOL_CATALOG.find((e) => e.name === name)?.description ?? fallback;
+}
+
 async function main() {
   const { service, actor } = bootService();
   const server = new McpServer({ name: "atelier", version: "0.2.0" });
 
-  server.tool("tip", "Current canonical tip sha", {}, async () =>
+  server.tool("skill", desc("skill", "Agent skill playbook"), {}, async () =>
+    ok({
+      markdown: buildAtelierSkillMarkdown(),
+      contentType: "text/markdown",
+    }),
+  );
+
+  server.tool("openapi", desc("openapi", "OpenAPI contract"), {}, async () =>
+    ok(openApiSpec),
+  );
+
+  server.tool("tip", desc("tip", "Current tip"), {}, async () =>
     ok({ sha: service.tip() }),
   );
 
-  server.tool("list", "List all documents", {}, async () =>
+  server.tool("list", desc("list", "List documents"), {}, async () =>
     ok({
       tip: service.tip(),
       docs: service.listAll().map((d) => ({
@@ -126,7 +144,7 @@ async function main() {
 
   server.tool(
     "read",
-    "Read a document by id",
+    desc("read", "Read document"),
     { id: z.string() },
     async ({ id }) => {
       try {
@@ -144,7 +162,7 @@ async function main() {
 
   server.tool(
     "history",
-    "Bounded git + event history for a document id or path",
+    desc("history", "History"),
     {
       id: z.string().optional(),
       path: z.string().optional(),
@@ -164,7 +182,7 @@ async function main() {
 
   server.tool(
     "view",
-    "Named work view",
+    desc("view", "Named view"),
     {
       name: z.enum([
         "active",
@@ -204,8 +222,16 @@ async function main() {
   );
 
   server.tool(
+    "workflow_drift",
+    desc("workflow_drift", "Workflow drift"),
+    {},
+    async () =>
+      ok({ tip: service.tip(), findings: service.checkWorkflowDrift() }),
+  );
+
+  server.tool(
     "create_team",
-    "Create a team document",
+    desc("create_team", "Create team"),
     {
       name: z.string(),
       user: z.string(),
@@ -235,7 +261,7 @@ async function main() {
 
   server.tool(
     "create_work",
-    "Create a work document",
+    desc("create_work", "Create work"),
     {
       user: z.string(),
       team: z.string(),
@@ -277,7 +303,7 @@ async function main() {
 
   server.tool(
     "claim",
-    "Claim unowned work",
+    desc("claim", "Claim work"),
     {
       id: z.string(),
       due_date: z.string(),
@@ -299,7 +325,7 @@ async function main() {
 
   server.tool(
     "patch_work",
-    "Patch work fields (owner-gated)",
+    desc("patch_work", "Patch work"),
     {
       id: z.string(),
       base_sha: z.string(),
@@ -343,7 +369,7 @@ async function main() {
 
   server.tool(
     "event",
-    "Fire a work status event",
+    desc("event", "Status event"),
     {
       id: z.string(),
       type: z.enum(["complete", "abandon", "duplicate", "unsatisfactory"]),
@@ -374,8 +400,39 @@ async function main() {
   );
 
   server.tool(
+    "list_proposals",
+    desc("list_proposals", "List proposals"),
+    { actor: z.string().optional() },
+    async ({ actor: filter }) =>
+      ok({ tip: service.tip(), refs: service.listProposals(filter) }),
+  );
+
+  server.tool(
+    "promote_proposal",
+    desc("promote_proposal", "Promote proposal"),
+    {
+      ref: z.string(),
+      base_sha: z.string(),
+      message: z.string().optional(),
+    },
+    async (input) => {
+      try {
+        const out = service.promoteProposal(
+          actor,
+          input.ref,
+          input.base_sha,
+          input.message,
+        );
+        return ok(out);
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
     "transact",
-    "Bundle claim | patch | event by op",
+    desc("transact", "Bundle claim|patch|event"),
     {
       op: z.enum(["claim", "patch", "event"]),
       id: z.string(),
@@ -459,6 +516,7 @@ async function main() {
     component: "MCP",
     operation: "startup.listen",
     result: "success",
+    tools: MCP_TOOL_CATALOG.map((e) => e.name),
   });
 }
 

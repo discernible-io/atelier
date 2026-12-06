@@ -20,4 +20,6 @@ Prompt-only controls are not enough. Soft instructions drift; a hard gate keeps 
 
 - Product README: repository root
 - OpenAPI: source of truth [`api-docs/swagger.json`](../api-docs/swagger.json); served at `GET /v1/openapi.json` and `GET /api-docs/swagger.json`
+- Agent skill: live `GET /skill.md` (federated-peer playbook); installable mirror [`atelier-skill/SKILL.md`](../atelier-skill/SKILL.md)
+- MCP ↔ OpenAPI: [`src/mcp/catalog.ts`](../src/mcp/catalog.ts); swagger `info.x-mcpTools` + per-op `x-mcp-tool` (test: `test/mcp-swagger-align.test.ts`)
 - Workflow authority: code in `src/policy/workflow.ts` with drift check against `meta/workflow.md`

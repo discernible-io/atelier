@@ -15,6 +15,7 @@ import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
 import { createLoginRouter } from "./login-routes.js";
 import { openApiSpec } from "./openapi.js";
+import { buildAtelierSkillMarkdown } from "./skill-content.js";
 
 type Authed = Request & {
   actor: string;
@@ -83,6 +84,14 @@ export function createApp(
     res.json(openApiSpec);
   });
 
+  const sendSkill = (req: Request, res: Response) => {
+    res
+      .type("text/markdown; charset=utf-8")
+      .send(buildAtelierSkillMarkdown(req));
+  };
+  app.get("/skill.md", sendSkill);
+  app.get("/api/skill.md", sendSkill);
+
   // Public federated login (before Bearer gate).
   app.use(
     "/api",
@@ -93,6 +102,8 @@ export function createApp(
     "/health",
     "/v1/openapi.json",
     "/api-docs/swagger.json",
+    "/skill.md",
+    "/api/skill.md",
     "/api/login",
     "/api/login/timestamp",
   ]);

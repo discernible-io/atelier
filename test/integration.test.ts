@@ -189,4 +189,18 @@ test("health and openapi", async () => {
   const swagger = await s.json();
   assert.equal(swagger.info.title, "atelier");
   assert.deepEqual(swagger.paths["/health"], spec.paths["/health"]);
+
+  const skill = await fetch(`${base}/skill.md`);
+  assert.equal(skill.status, 200);
+  assert.match(skill.headers.get("content-type") || "", /markdown/);
+  const md = await skill.text();
+  assert.match(md, /^---\nname: atelier/m);
+  assert.match(md, /federated peer/i);
+  assert.match(md, /identyclaw_ensure_session/);
+  assert.match(md, /identyclaw_request/);
+  assert.match(md, /does \*\*not\*\* inherit the home IdentyClaw/i);
+
+  const skillAlias = await fetch(`${base}/api/skill.md`);
+  assert.equal(skillAlias.status, 200);
+  assert.equal(await skillAlias.text(), md);
 });

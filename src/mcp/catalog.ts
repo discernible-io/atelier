@@ -1,0 +1,114 @@
+/**
+ * MCP ↔ HTTP alignment catalog.
+ * Swagger operations use `x-mcp-tool`; skill.md MCP table follows this list.
+ * Break-glass stays HTTP-only (privileged key, not MCP actor).
+ */
+
+export type McpCatalogEntry = {
+  name: string;
+  /** HTTP operation this tool mirrors; null = MCP-only convenience */
+  http: string | null;
+  description: string;
+};
+
+export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
+  {
+    name: "skill",
+    http: "GET /skill.md",
+    description: "Federated-peer agent skill playbook (markdown)",
+  },
+  {
+    name: "openapi",
+    http: "GET /api-docs/swagger.json",
+    description: "OpenAPI 3 contract (same as /v1/openapi.json)",
+  },
+  {
+    name: "tip",
+    http: "GET /v1/tip",
+    description: "Current canonical tip sha",
+  },
+  {
+    name: "list",
+    http: "GET /v1/docs",
+    description: "List all documents",
+  },
+  {
+    name: "read",
+    http: "GET /v1/docs/{id}",
+    description: "Read a document by id",
+  },
+  {
+    name: "history",
+    http: "GET /v1/history",
+    description: "Bounded git + event history (id or path)",
+  },
+  {
+    name: "view",
+    http: "GET /v1/views/{name}",
+    description: "Named work view",
+  },
+  {
+    name: "workflow_drift",
+    http: "GET /v1/workflow/drift",
+    description: "Compare meta/workflow.md to code authority",
+  },
+  {
+    name: "create_team",
+    http: "POST /v1/teams",
+    description: "Create a team document",
+  },
+  {
+    name: "create_work",
+    http: "POST /v1/work",
+    description: "Create a work document",
+  },
+  {
+    name: "claim",
+    http: "POST /v1/work/{id}/claim",
+    description: "Claim unowned work",
+  },
+  {
+    name: "patch_work",
+    http: "PATCH /v1/work/{id}",
+    description: "Patch work fields (owner-gated)",
+  },
+  {
+    name: "event",
+    http: "POST /v1/work/{id}/events/{type}",
+    description: "Fire a work status event",
+  },
+  {
+    name: "list_proposals",
+    http: "GET /v1/proposals",
+    description: "List agent proposal refs",
+  },
+  {
+    name: "promote_proposal",
+    http: "POST /v1/proposals/promote",
+    description: "Gated merge of refs/heads/agent/<actor>/* into main",
+  },
+  {
+    name: "transact",
+    http: null,
+    description:
+      "MCP-only: bundle claim | patch | event (same gate as discrete tools)",
+  },
+] as const;
+
+/** HTTP ops that intentionally have no MCP tool */
+export const HTTP_ONLY_OPS = [
+  "POST /v1/ops/breakglass",
+  "POST /api/logout",
+] as const;
+
+export function mcpToolNames(): string[] {
+  return MCP_TOOL_CATALOG.map((e) => e.name);
+}
+
+export function catalogByHttp(): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const e of MCP_TOOL_CATALOG) {
+    if (e.http) m.set(e.http, e.name);
+  }
+  return m;
+}
