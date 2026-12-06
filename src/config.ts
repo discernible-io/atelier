@@ -196,7 +196,7 @@ export function loadConfig(
       reader.get("ATELIER_GIT_WORKTREE", path.join(dataRoot, "worktree")),
     ),
     idempotencyDir: path.join(dataRoot, "idempotency"),
-    port: Number(reader.get("ATELIER_PORT", 8787)),
+    port: Number(reader.get("ATELIER_PORT", 8080)),
     logLevel: asString(reader.get("LOG_LEVEL", "info")),
     requireBaseSha: truthy(
       reader.get("ATELIER_REQUIRE_BASE_SHA", requireDefault ? "true" : "false"),

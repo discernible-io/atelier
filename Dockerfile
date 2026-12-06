@@ -29,11 +29,12 @@ COPY --from=builder --chown=nodeuser:nodeuser /app/scripts ./scripts
 USER nodeuser
 ENV NODE_ENV=main
 ENV ATELIER_DATA_DIR=/data
-ENV ATELIER_PORT=8787
+# Pod-local only; nginx sidecar terminates TLS on host APP_PORT (8787).
+ENV ATELIER_PORT=8080
 ENV ATELIER_REQUIRE_BASE_SHA=true
 VOLUME ["/data"]
-EXPOSE 8787
+EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.ATELIER_PORT||8787)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.ATELIER_PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "dist/index.js"]

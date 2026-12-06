@@ -1,6 +1,6 @@
 {
   "SERVICE_NAME": "atelier",
-  "ATELIER_PORT": 8787,
+  "ATELIER_PORT": 8080,
   "ATELIER_REQUIRE_BASE_SHA": "false",
   "ATELIER_GIT_BACKEND": "local",
   "ATELIER_GITLAB_HOST": "https://gitlab.com",

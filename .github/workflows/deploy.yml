@@ -21,10 +21,14 @@ env:
   SSH_KNOWN_HOSTS: ${{ github.ref == 'refs/heads/main' && secrets.SSH_KNOWN_HOSTS_MAIN || secrets.SSH_KNOWN_HOSTS_DEVELOPMENT }}
   APP_DIR: /home/${{ github.ref == 'refs/heads/main' && secrets.SSH_USER_MAIN || secrets.SSH_USER_DEVELOPMENT }}/atelier-app
   APP_PORT: 8787
+  API_PORT: 8080
+  DOMAIN: atelier.dihola.io
   POD_NAME: atelier-pod
   APP_CONTAINER_NAME: atelier-container
+  NGINX_CONTAINER_NAME: atelier-nginx
   REGISTRY: ghcr.io
   APP_IMAGE_NAME: ${{ github.repository }}
+  NGINX_IMAGE_NAME: ${{ github.repository }}/atelier-nginx
   HEALTH_CHECK_TIMEOUT: 120
   HEALTH_CHECK_INTERVAL: 5
   TZ: UTC
@@ -93,14 +97,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Image tags
-        id: tags
+      - name: API image tags
+        id: api-tags
         run: |
           {
             echo "list<<EOF"
             echo "${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}"
             if [ "${{ github.ref }}" = "refs/heads/main" ]; then
               echo "${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Nginx image tags
+        id: nginx-tags
+        run: |
+          {
+            echo "list<<EOF"
+            echo "${{ env.REGISTRY }}/${{ env.NGINX_IMAGE_NAME }}:${{ github.sha }}"
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              echo "${{ env.REGISTRY }}/${{ env.NGINX_IMAGE_NAME }}:latest"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -113,7 +129,21 @@ jobs:
           push: true
           provenance: mode=max
           sbom: true
-          tags: ${{ steps.tags.outputs.list }}
+          tags: ${{ steps.api-tags.outputs.list }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push nginx image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./nginx.Dockerfile
+          push: true
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            NODE_ENV=${{ env.NODE_ENV }}
+          tags: ${{ steps.nginx-tags.outputs.list }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -147,7 +177,7 @@ jobs:
         env:
           GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
-          ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} "mkdir -p ${{ env.APP_DIR }}/{logs,data,secrets} && chmod 750 ${{ env.APP_DIR }}/secrets"
+          ssh ${{ env.SSH_USER }}@${{ env.SSH_HOST }} "mkdir -p ${{ env.APP_DIR }}/{certs,logs,data,nginx,secrets} && podman unshare mkdir -p ${{ env.APP_DIR }}/logs/nginx && chmod 750 ${{ env.APP_DIR }}/secrets && chmod 0711 ${{ env.APP_DIR }}/certs"
           if [ -z "${GHCR_PULL_TOKEN}" ]; then
             echo "::error::GHCR_PULL_TOKEN secret is missing or empty. Add a PAT with read:packages scope."
             exit 1
@@ -167,15 +197,28 @@ jobs:
             fi
             chmod 600 ${{ env.APP_DIR }}/secrets/secrets.env || true
 
+            if [ ! -f ${{ env.APP_DIR }}/certs/fullchain.pem ] || [ ! -f ${{ env.APP_DIR }}/certs/privkey.pem ]; then
+              echo 'TLS PEMs missing under ${{ env.APP_DIR }}/certs; issue via infra install-certs-to-apps.sh' >&2
+              exit 1
+            fi
+
             podman pod exists ${{ env.POD_NAME }} && podman pod rm -f ${{ env.POD_NAME }} || true
 
             podman pull ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
+            podman pull ${{ env.REGISTRY }}/${{ env.NGINX_IMAGE_NAME }}:${{ github.sha }}
 
             podman pod create --name ${{ env.POD_NAME }} -p ${{ env.APP_PORT }}:${{ env.APP_PORT }}
 
-            mkdir -p ${{ env.APP_DIR }}/logs ${{ env.APP_DIR }}/data
-            # Runtime image runs as nodeuser uid/gid 1000; map host binds into that userns.
+            mkdir -p ${{ env.APP_DIR }}/logs ${{ env.APP_DIR }}/data || true
+            podman unshare mkdir -p ${{ env.APP_DIR }}/logs/nginx || mkdir -p ${{ env.APP_DIR }}/logs/nginx
             podman unshare chown -R 1000:1000 ${{ env.APP_DIR }}/data ${{ env.APP_DIR }}/logs || true
+            podman unshare chmod g+w ${{ env.APP_DIR }}/data || true
+
+            podman unshare chmod 0775 ${{ env.APP_DIR }}/logs/nginx || true
+            podman unshare chown -R 101:101 ${{ env.APP_DIR }}/logs/nginx || true
+            podman unshare chown 101:101 ${{ env.APP_DIR }}/certs/privkey.pem ${{ env.APP_DIR }}/certs/fullchain.pem || true
+            podman unshare chmod 600 ${{ env.APP_DIR }}/certs/privkey.pem || true
+            podman unshare chmod 644 ${{ env.APP_DIR }}/certs/fullchain.pem || true
 
             podman run -d \
               --log-driver=k8s-file \
@@ -185,15 +228,27 @@ jobs:
               --env-file ${{ env.APP_DIR }}/secrets/secrets.env \
               -e NODE_ENV='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}' \
               -e ATELIER_DATA_DIR=/data \
-              -e ATELIER_PORT=${{ env.APP_PORT }} \
+              -e ATELIER_PORT=${{ env.API_PORT }} \
               -v ${{ env.APP_DIR }}/data:/data:Z \
               -v ${{ env.APP_DIR }}/logs:/app/logs:Z \
               ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
 
+            podman run -d \
+              --log-driver=k8s-file \
+              --pod ${{ env.POD_NAME }} \
+              --name ${{ env.NGINX_CONTAINER_NAME }} \
+              --restart=unless-stopped \
+              -v ${{ env.APP_DIR }}/certs:/app/certs:Z,ro \
+              -v ${{ env.APP_DIR }}/logs/nginx:/var/log/nginx:Z,U \
+              ${{ env.REGISTRY }}/${{ env.NGINX_IMAGE_NAME }}:${{ github.sha }}
+
             podman container exists ${{ env.APP_CONTAINER_NAME }}
+            podman container exists ${{ env.NGINX_CONTAINER_NAME }}
             podman inspect ${{ env.APP_CONTAINER_NAME }} --format '{{.State.Status}}' | grep -E 'running|created'
+            podman inspect ${{ env.NGINX_CONTAINER_NAME }} --format '{{.State.Status}}' | grep -E 'running|created'
             podman ps -a
             podman logs ${{ env.APP_CONTAINER_NAME }} || true
+            podman logs ${{ env.NGINX_CONTAINER_NAME }} || true
           "
 
       - name: Health check
@@ -202,12 +257,13 @@ jobs:
           TIMEOUT: ${{ env.HEALTH_CHECK_TIMEOUT }}
           INTERVAL: ${{ env.HEALTH_CHECK_INTERVAL }}
           APP_PORT: ${{ env.APP_PORT }}
+          DOMAIN: ${{ env.DOMAIN }}
         run: |
-          HEALTH_URL="http://${{ env.SSH_HOST }}:${APP_PORT}/health"
+          HEALTH_URL="https://${DOMAIN}:${APP_PORT}/health"
           echo "Probing: ${HEALTH_URL}"
           ELAPSED=0
           while [ $ELAPSED -lt $TIMEOUT ]; do
-            if curl -sf -m 5 "${HEALTH_URL}" 2>/dev/null | grep -q '"status"'; then
+            if curl -fsSk -m 5 "${HEALTH_URL}" 2>/dev/null | grep -q '"status"'; then
               echo "Service is healthy"
               exit 0
             fi
@@ -215,4 +271,4 @@ jobs:
             sleep $INTERVAL
             ELAPSED=$((ELAPSED + INTERVAL))
           done
-          echo "::warning::Health check failed from runner; containers were deployed — verify on host with podman logs ${{ env.APP_CONTAINER_NAME }}"
+          echo "::warning::Health check failed from runner; containers were deployed — verify on host with podman logs ${{ env.APP_CONTAINER_NAME }} / ${{ env.NGINX_CONTAINER_NAME }}"

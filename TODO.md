@@ -10,7 +10,7 @@ Open standards / product gaps only. Completed work lives in git history; do not 
 
 | # | Item | Standard | Notes |
 | --- | --- | --- | --- |
-| S10 | **Deploy topology (host)** | cicd | Repo path done (`deploy.yml`, GHCR SHA + SBOM/provenance, linger, `deploy-local-podman.sh`). Still need host `~/atelier-app/secrets/secrets.env` + Actions SSH/GHCR secrets on first hosting. **Trivy deferred** |
+| S10 | **Deploy topology (host)** | cicd | Nginx TLS sidecar + dual images done (API `:8080` in-pod, nginx `:8787`). Host secrets + LE PEMs provisioned on dedalo43. Actions SSH/GHCR secrets still needed for remote deploy. **Trivy deferred** |
 | S12 | **Docs submodule pin** | documentation | Optional upgrade from reference-only to pinned submodule |
 | S13 | **Passport JWKS crypto** | coding | Full async JWKS verify without trusted-ingress / development shortcuts |
 

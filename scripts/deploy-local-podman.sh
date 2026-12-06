@@ -3,6 +3,8 @@
 # GitHub Actions builds/pushes GHCR images; locally we build the same image refs
 # without pushing, or pull them with PULL_FROM_GHCR=1.
 #
+# Topology: nginx TLS on APP_PORT (8787) → API container ATELIER_PORT (8080) in-pod.
+#
 # Usage (repo root):
 #   ./scripts/deploy-local-podman.sh
 #   TARGET=main ./scripts/deploy-local-podman.sh
@@ -12,9 +14,12 @@
 #
 # Env (defaults mirror deploy.yml env: block):
 #   APP_DIR                  App data root (default: ~/atelier-app)
-#   APP_PORT                 Host/pod port (default: 8787)
+#   APP_PORT                 Public nginx TLS port (default: 8787)
+#   API_PORT                 Pod-local API port (default: 8080)
+#   DOMAIN                   TLS server_name / health Host (default: atelier.dihola.io)
 #   POD_NAME                 Pod name (default: atelier-pod)
 #   APP_CONTAINER_NAME       API container (default: atelier-container)
+#   NGINX_CONTAINER_NAME     Nginx container (default: atelier-nginx)
 #   TARGET                   development or main (default: current git branch)
 #   GITHUB_SHA / LOCAL_TAG   Image tag (default: full git SHA, matching github.sha)
 #   GITHUB_REPOSITORY        owner/repo for GHCR image name (default: from git remote origin)
@@ -39,7 +44,7 @@ for arg in "$@"; do
     --skip-ci) SKIP_CI=1 ;;
     --skip-enforce) SKIP_ENFORCE=1 ;;
     -h|--help)
-      sed -n '1,32p' "$0"
+      sed -n '1,40p' "$0"
       exit 0
       ;;
   esac
@@ -50,8 +55,11 @@ APP_DIR="${APP_DIR:-$HOME/atelier-app}"
 APP_DIR="${APP_DIR/#\~/$HOME}"
 
 APP_PORT="${APP_PORT:-8787}"
+API_PORT="${API_PORT:-8080}"
+DOMAIN="${DOMAIN:-atelier.dihola.io}"
 POD_NAME="${POD_NAME:-atelier-pod}"
 APP_CONTAINER_NAME="${APP_CONTAINER_NAME:-atelier-container}"
+NGINX_CONTAINER_NAME="${NGINX_CONTAINER_NAME:-atelier-nginx}"
 HEALTH_CHECK_TIMEOUT="${HEALTH_CHECK_TIMEOUT:-120}"
 HEALTH_CHECK_INTERVAL="${HEALTH_CHECK_INTERVAL:-5}"
 REGISTRY="${REGISTRY:-ghcr.io}"
@@ -105,9 +113,13 @@ github_repository_from_origin() {
 
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-$(github_repository_from_origin || echo discernible-io/atelier)}"
 APP_IMAGE_NAME="${APP_IMAGE_NAME:-${GITHUB_REPOSITORY}}"
+NGINX_IMAGE_NAME="${NGINX_IMAGE_NAME:-${GITHUB_REPOSITORY}/atelier-nginx}"
 APP_IMAGE="${REGISTRY}/${APP_IMAGE_NAME}:${GITHUB_SHA}"
 APP_IMAGE_LATEST="${REGISTRY}/${APP_IMAGE_NAME}:latest"
 APP_IMAGE_LOCAL="localhost/atelier:${GITHUB_SHA}"
+NGINX_IMAGE="${REGISTRY}/${NGINX_IMAGE_NAME}:${GITHUB_SHA}"
+NGINX_IMAGE_LATEST="${REGISTRY}/${NGINX_IMAGE_NAME}:latest"
+NGINX_IMAGE_LOCAL="localhost/atelier-nginx:${GITHUB_SHA}"
 
 SECRETS_FILE="${APP_DIR}/secrets/secrets.env"
 
@@ -121,6 +133,14 @@ ensure_secrets() {
     exit 1
   fi
   chmod 600 "$SECRETS_FILE" || true
+}
+
+ensure_certs() {
+  if [[ ! -f "${APP_DIR}/certs/fullchain.pem" || ! -f "${APP_DIR}/certs/privkey.pem" ]]; then
+    echo "Missing TLS PEMs under ${APP_DIR}/certs/ (fullchain.pem, privkey.pem)." >&2
+    echo "Issue/install via ~/infra: sudo ./generate-cert-letsencrypt.sh ${DOMAIN} && sudo ./install-certs-to-apps.sh" >&2
+    exit 1
+  fi
 }
 
 # Mirrors workflow: Enforce minimum package age
@@ -146,14 +166,21 @@ ci_validate() {
 
 # Mirrors workflow job: build-images (local podman build instead of GHCR push)
 build_images() {
-  echo "==> build-images (local podman build; deploy.yml uses Dockerfile)"
+  echo "==> build-images (local podman build; deploy.yml uses Dockerfile + nginx.Dockerfile)"
   podman build \
     -f ./Dockerfile \
     -t "$APP_IMAGE" \
     -t "$APP_IMAGE_LOCAL" \
     "$REPO_ROOT"
+  podman build \
+    -f ./nginx.Dockerfile \
+    --build-arg "NODE_ENV=${API_NODE_ENV}" \
+    -t "$NGINX_IMAGE" \
+    -t "$NGINX_IMAGE_LOCAL" \
+    "$REPO_ROOT"
   if [[ "$TARGET" == "main" ]]; then
     podman tag "$APP_IMAGE" "$APP_IMAGE_LATEST"
+    podman tag "$NGINX_IMAGE" "$NGINX_IMAGE_LATEST"
   fi
 }
 
@@ -167,9 +194,12 @@ ensure_podman_linger() {
 setup_directories() {
   echo "==> Setup directories (deploy.yml)"
   ensure_podman_linger
-  mkdir -p "${APP_DIR}"/{logs,data,secrets}
+  mkdir -p "${APP_DIR}"/{certs,logs,data,nginx,secrets} || true
+  podman unshare mkdir -p "${APP_DIR}/logs/nginx" || mkdir -p "${APP_DIR}/logs/nginx" || true
   chmod 750 "${APP_DIR}/secrets" || true
+  chmod 0711 "${APP_DIR}/certs" || true
   ensure_secrets
+  ensure_certs
 
   if [[ "$PULL_FROM_GHCR" == 1 ]]; then
     if [[ -n "${GHCR_PULL_TOKEN:-}" ]]; then
@@ -181,26 +211,33 @@ setup_directories() {
   fi
 }
 
-# Mirrors workflow step: Deploy containers (API only; no nginx yet)
+resolve_image() {
+  local preferred="$1" local_fallback="$2"
+  if [[ "$PULL_FROM_GHCR" == 1 ]]; then
+    podman pull "$preferred"
+    printf '%s' "$preferred"
+    return
+  fi
+  if podman image exists "$preferred"; then
+    printf '%s' "$preferred"
+    return
+  fi
+  if podman image exists "$local_fallback"; then
+    printf '%s' "$local_fallback"
+    return
+  fi
+  echo "Missing image: $preferred (and $local_fallback)" >&2
+  exit 1
+}
+
+# Mirrors workflow step: Deploy containers (API + nginx TLS sidecar)
 deploy_containers() {
   echo "==> Deploy containers (deploy.yml)"
   set -euo pipefail
 
-  local image
-  if [[ "$PULL_FROM_GHCR" == 1 ]]; then
-    image="$APP_IMAGE"
-    podman pull "$image"
-  else
-    image="$APP_IMAGE"
-    if ! podman image exists "$image"; then
-      if podman image exists "$APP_IMAGE_LOCAL"; then
-        image="$APP_IMAGE_LOCAL"
-      else
-        echo "Missing image: $APP_IMAGE (and $APP_IMAGE_LOCAL)" >&2
-        exit 1
-      fi
-    fi
-  fi
+  local api_image nginx_image
+  api_image="$(resolve_image "$APP_IMAGE" "$APP_IMAGE_LOCAL")"
+  nginx_image="$(resolve_image "$NGINX_IMAGE" "$NGINX_IMAGE_LOCAL")"
 
   cd "$APP_DIR"
 
@@ -208,10 +245,19 @@ deploy_containers() {
 
   podman pod create --name "$POD_NAME" -p "${APP_PORT}:${APP_PORT}"
 
-  mkdir -p "${APP_DIR}/logs" "${APP_DIR}/data"
-  chmod 755 "${APP_DIR}/logs" || true
-  # Runtime image runs as nodeuser uid/gid 1000; map host binds into that userns.
+  mkdir -p "${APP_DIR}/logs" "${APP_DIR}/data" || true
+  # logs/ may already be owned by userns from a prior deploy — create via unshare.
+  podman unshare mkdir -p "${APP_DIR}/logs/nginx" || mkdir -p "${APP_DIR}/logs/nginx"
+  # Runtime API image runs as nodeuser uid/gid 1000.
   podman unshare chown -R 1000:1000 "${APP_DIR}/data" "${APP_DIR}/logs" || true
+  podman unshare chmod g+w "${APP_DIR}/data" || true
+
+  # Nginx (uid 101) owns certs + nginx log dir (after recursive API chown above).
+  podman unshare chmod 0775 "${APP_DIR}/logs/nginx" || true
+  podman unshare chown -R 101:101 "${APP_DIR}/logs/nginx" || true
+  podman unshare chown 101:101 "${APP_DIR}/certs/privkey.pem" "${APP_DIR}/certs/fullchain.pem" || true
+  podman unshare chmod 600 "${APP_DIR}/certs/privkey.pem" || true
+  podman unshare chmod 644 "${APP_DIR}/certs/fullchain.pem" || true
 
   podman run -d \
     --log-driver=k8s-file \
@@ -221,27 +267,39 @@ deploy_containers() {
     --env-file "$SECRETS_FILE" \
     -e "NODE_ENV=${API_NODE_ENV}" \
     -e "ATELIER_DATA_DIR=/data" \
-    -e "ATELIER_PORT=${APP_PORT}" \
+    -e "ATELIER_PORT=${API_PORT}" \
     -v "${APP_DIR}/data:/data:Z" \
     -v "${APP_DIR}/logs:/app/logs:Z" \
-    "$image"
+    "$api_image"
+
+  podman run -d \
+    --log-driver=k8s-file \
+    --pod "$POD_NAME" \
+    --name "$NGINX_CONTAINER_NAME" \
+    --restart=unless-stopped \
+    -v "${APP_DIR}/certs:/app/certs:Z,ro" \
+    -v "${APP_DIR}/logs/nginx:/var/log/nginx:Z,U" \
+    "$nginx_image"
 
   podman container exists "$APP_CONTAINER_NAME"
+  podman container exists "$NGINX_CONTAINER_NAME"
   podman inspect "$APP_CONTAINER_NAME" --format '{{.State.Status}}' | grep -E 'running|created'
+  podman inspect "$NGINX_CONTAINER_NAME" --format '{{.State.Status}}' | grep -E 'running|created'
   podman ps -a
   podman logs "$APP_CONTAINER_NAME" || true
+  podman logs "$NGINX_CONTAINER_NAME" || true
 }
 
-# Mirrors workflow step: Health check (HTTP on APP_PORT; no TLS sidecar yet)
+# Mirrors workflow step: Health check (HTTPS via nginx)
 health_check() {
   echo "==> Health check (deploy.yml)"
-  local health_url="http://127.0.0.1:${APP_PORT}/health"
-  echo "Probing: ${health_url}"
+  local health_url="https://${DOMAIN}:${APP_PORT}/health"
+  echo "Probing: ${health_url} (resolve → 127.0.0.1)"
 
   local elapsed=0
   local max_attempts=$((HEALTH_CHECK_TIMEOUT / HEALTH_CHECK_INTERVAL))
   while [[ $elapsed -lt $HEALTH_CHECK_TIMEOUT ]]; do
-    if curl -sf -m 5 "${health_url}" 2>/dev/null | grep -q '"status"'; then
+    if curl -fsSk -m 5 --resolve "${DOMAIN}:${APP_PORT}:127.0.0.1" "${health_url}" 2>/dev/null | grep -q '"status"'; then
       echo "Service is healthy"
       return 0
     fi
@@ -253,21 +311,24 @@ health_check() {
   echo "Service failed health check"
   local body code
   body=$(mktemp)
-  code=$(curl -s -m 15 -o "${body}" -w "%{http_code}" "${health_url}") || true
+  code=$(curl -sSk -m 15 --resolve "${DOMAIN}:${APP_PORT}:127.0.0.1" -o "${body}" -w "%{http_code}" "${health_url}") || true
   echo "HTTP status: ${code:-000}"
   head -c 800 "${body}" 2>/dev/null || true
   echo
   rm -f "${body}"
-  echo "Containers were deployed; verify: podman logs ${APP_CONTAINER_NAME}"
+  echo "Containers were deployed; verify: podman logs ${APP_CONTAINER_NAME} / ${NGINX_CONTAINER_NAME}"
   return 1
 }
 
 echo "==> Repo:       $REPO_ROOT"
 echo "==> APP_DIR:    $APP_DIR"
 echo "==> TARGET:     $TARGET (NODE_ENV=$API_NODE_ENV)"
-echo "==> APP_PORT:   $APP_PORT"
+echo "==> DOMAIN:     $DOMAIN"
+echo "==> APP_PORT:   $APP_PORT (nginx TLS)"
+echo "==> API_PORT:   $API_PORT (pod-local)"
 echo "==> Image tag:  $GITHUB_SHA"
 echo "==> API image:  $APP_IMAGE"
+echo "==> Nginx image:$NGINX_IMAGE"
 
 if [[ "$PULL_FROM_GHCR" == 1 ]]; then
   echo "==> PULL_FROM_GHCR=1: pulling from GHCR"
@@ -294,9 +355,9 @@ deploy_containers
 
 if health_check; then
   echo "==> Local deploy finished successfully"
-  echo "    curl -s \"http://127.0.0.1:${APP_PORT}/health\""
+  echo "    curl -fsSk --resolve \"${DOMAIN}:${APP_PORT}:127.0.0.1\" \"https://${DOMAIN}:${APP_PORT}/health\""
   exit 0
 fi
 
-echo "Verify manually: curl -s \"http://127.0.0.1:${APP_PORT}/health\"" >&2
+echo "Verify manually: curl -fsSk --resolve \"${DOMAIN}:${APP_PORT}:127.0.0.1\" \"https://${DOMAIN}:${APP_PORT}/health\"" >&2
 exit 1
