@@ -1,8 +1,7 @@
 # Node 22.23.4 alpine — digest pin from cicd-deployment-standard.
 FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS builder
 WORKDIR /app
-# git for tooling; python3/make/g++ for optional sqlite3 (connect-sqlite3 / Rodit sessions)
-RUN apk add --no-cache git python3 make g++
+RUN apk add --no-cache git
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./

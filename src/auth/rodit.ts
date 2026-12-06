@@ -1,7 +1,5 @@
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-import session from "express-session";
 import type { AtelierConfig } from "../config.js";
 import { logger } from "../logging/logger.js";
 import {
@@ -9,13 +7,12 @@ import {
   type RoditSdk,
   loadRoditSdk,
 } from "./rodit-cjs.js";
+import { FileSessionStore } from "./session-file-store.js";
 
 export type RoditRuntime = {
   sdk: RoditSdk;
   client: RoditClientLike;
 };
-
-const require = createRequire(import.meta.url);
 
 /**
  * Optional Rodit federated-auth bootstrap.
@@ -48,36 +45,26 @@ export async function initRoditAuth(
     return null;
   }
 
-  // Ensure node-config sees a session DB path under atelier data root.
-  const sessionDb = path.join(cfg.dataRoot, "sessions.sqlite");
-  fs.mkdirSync(path.dirname(sessionDb), { recursive: true });
+  // Keep a path under data root for SDK config compatibility (not a workshop DB).
+  const sessionDir = path.join(cfg.dataRoot, "rodit-sessions");
+  fs.mkdirSync(sessionDir, { recursive: true });
   if (!process.env.API_DEFAULT_OPTIONS_DB_PATH) {
-    process.env.API_DEFAULT_OPTIONS_DB_PATH = sessionDb;
+    process.env.API_DEFAULT_OPTIONS_DB_PATH = path.join(
+      cfg.dataRoot,
+      "sessions.placeholder",
+    );
   }
 
   const sdk = loadRoditSdk();
 
   try {
-    const connectSqlite3 = require("connect-sqlite3") as (
-      s: typeof session,
-    ) => typeof session.Store;
-    const SQLiteStore = connectSqlite3(session) as unknown as new (opts: {
-      db: string;
-      dir: string;
-      table?: string;
-    }) => session.Store;
-    const dbPath = process.env.API_DEFAULT_OPTIONS_DB_PATH || sessionDb;
-    const store = new SQLiteStore({
-      db: path.basename(dbPath),
-      dir: path.dirname(dbPath),
-      table: "sessions",
-    });
+    const store = new FileSessionStore({ dir: sessionDir });
     sdk.setExpressSessionStore(store);
-    logger.info("Rodit SQLite session store configured", {
+    logger.info("Rodit file session store configured", {
       component: "auth",
       operation: "rodit.sessionStore",
       result: "success",
-      dbPath,
+      sessionDir,
     });
   } catch (e) {
     logger.warn("Rodit session store setup failed; SDK may use memory", {

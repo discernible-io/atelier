@@ -24,7 +24,6 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@rodit/rodit-auth-be": "^10.1.2",
     "config": "^4.4.2",
-    "connect-sqlite3": "^0.9.18",
     "express": "^5.3.0",
     "express-session": "^1.19.0",
     "gray-matter": "^4.0.3",
