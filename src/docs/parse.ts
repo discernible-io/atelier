@@ -6,8 +6,8 @@ import {
   type DocKind,
   type DocumentBody,
   type Frontmatter,
-  type Status,
   GateError,
+  type Status,
 } from "../types.js";
 
 const REQUIRED_HEADINGS = [
@@ -47,9 +47,7 @@ function parseEvents(raw: unknown): AtelierEvent[] {
       at: asString(row.at),
       by: asString(row.by),
       type: asString(row.type) as AtelierEvent["type"],
-      ...(row.duplicate_of
-        ? { duplicate_of: asString(row.duplicate_of) }
-        : {}),
+      ...(row.duplicate_of ? { duplicate_of: asString(row.duplicate_of) } : {}),
     };
   });
 }
@@ -106,7 +104,12 @@ export function normalizeFrontmatter(
     throw new GateError("invalid_document", "status must be Open|Closed");
   }
   const close = data.close_reason;
-  if (close !== null && close !== undefined && close !== "" && !isCloseReason(close)) {
+  if (
+    close !== null &&
+    close !== undefined &&
+    close !== "" &&
+    !isCloseReason(close)
+  ) {
     throw new GateError("invalid_document", "invalid close_reason");
   }
 

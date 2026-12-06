@@ -52,9 +52,13 @@ export type GateErrorCode =
   | "invalid_event"
   | "due_date_required_when_owned"
   | "cas_conflict"
+  | "cas_required"
   | "duplicate_of_required"
   | "invalid_due_date"
-  | "unknown_actor";
+  | "unknown_actor"
+  | "unknown_team"
+  | "workflow_drift"
+  | "idempotency_conflict";
 
 export class GateError extends Error {
   constructor(

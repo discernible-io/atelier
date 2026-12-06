@@ -1,0 +1,21 @@
+title = "atelier"
+
+[extend]
+useDefault = true
+
+# Documented development placeholders only — never real credentials.
+[[allowlists]]
+description = "Dev API key placeholders in examples and smoke"
+paths = [
+  '''\.env\.example$''',
+  '''README\.md$''',
+  '''docs/.*''',
+  '''scripts/smoke\.mjs$''',
+  '''test/.*''',
+]
+regexes = [
+  '''alice-dev-key''',
+  '''bob-dev-key''',
+  '''ops-only-secret''',
+  '''ops-secret''',
+]

@@ -1,0 +1,301 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { logger, setLogLevel } from "./logging/logger.js";
+
+export type DeploymentTier = "development" | "main";
+export type GitBackendKind = "local" | "github" | "gitlab";
+
+export type ConfigSource =
+  | "environment"
+  | "tier file"
+  | "sdk default"
+  | "call default";
+
+export type ResolvedEntry = {
+  value: unknown;
+  source: ConfigSource;
+  reason?: string;
+};
+
+export type AtelierConfig = {
+  tier: DeploymentTier;
+  serviceName: string;
+  dataRoot: string;
+  bareDir: string;
+  workTree: string;
+  idempotencyDir: string;
+  port: number;
+  logLevel: string;
+  /** When true, mutating routes require a non-empty base_sha. */
+  requireBaseSha: boolean;
+  gitBackend: GitBackendKind;
+  users: string;
+  apiKeys: string;
+  apiKeysFile?: string;
+  breakglassKey?: string;
+  github: {
+    token?: string;
+    repo?: string;
+    remoteUrl?: string;
+  };
+  gitlab: {
+    token?: string;
+    project?: string;
+    host: string;
+    remoteUrl?: string;
+  };
+  passport: {
+    enabled: boolean;
+    jwksUrl?: string;
+    audience?: string;
+    issuer?: string;
+    actorClaim: string;
+    dev: boolean;
+    trustUnverified: boolean;
+  };
+  mcp: {
+    actor?: string;
+    apiKey?: string;
+  };
+};
+
+type RawBag = Record<string, unknown>;
+
+const SENSITIVE_RE =
+  /password|secret|token|private|basic_auth|credential|api_key|privkey|authorization|api_keys|breakglass/i;
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
+
+/** Bootstrap only: read NODE_ENV to select the tier file. Not an app setting path. */
+function readTier(env: NodeJS.ProcessEnv): DeploymentTier {
+  const raw = (env.NODE_ENV || "development").toLowerCase();
+  if (raw === "main") return "main";
+  if (raw === "development") return "development";
+  // Reject legacy production/prod as tier names (vocabulary standard).
+  if (raw === "production" || raw === "prod") {
+    throw new Error(
+      `NODE_ENV=${raw} is not a deployment tier; use development or main`,
+    );
+  }
+  throw new Error(`NODE_ENV must be development|main, got ${raw}`);
+}
+
+function truthy(v: unknown, fallback: boolean): boolean {
+  if (v === undefined || v === null || v === "") return fallback;
+  if (typeof v === "boolean") return v;
+  const s = String(v).toLowerCase();
+  if (s === "true") return true;
+  if (s === "false") return false;
+  return fallback;
+}
+
+function asString(v: unknown, fallback = ""): string {
+  if (v === undefined || v === null) return fallback;
+  return String(v);
+}
+
+function loadJson(filePath: string): RawBag {
+  if (!fs.existsSync(filePath)) return {};
+  return JSON.parse(fs.readFileSync(filePath, "utf8")) as RawBag;
+}
+
+/**
+ * Priority: environment (via custom-environment-variables map) → tier file → call default.
+ * Call sites must use get()/loadConfig(), not process.env.
+ */
+export class ConfigReader {
+  readonly tier: DeploymentTier;
+  private tierFile: RawBag;
+  private envMap: Record<string, string>;
+  private resolved = new Map<string, ResolvedEntry>();
+  private env: NodeJS.ProcessEnv;
+
+  constructor(env: NodeJS.ProcessEnv = process.env, tier?: DeploymentTier) {
+    this.env = env;
+    this.tier = tier ?? readTier(env);
+    const configDir = path.join(repoRoot, "config");
+    this.tierFile = loadJson(path.join(configDir, `${tier}.json`));
+    this.envMap = loadJson(
+      path.join(configDir, "custom-environment-variables.json"),
+    ) as Record<string, string>;
+  }
+
+  get(key: string, defaultValue?: unknown): unknown {
+    const envName = this.envMap[key] ?? key;
+    if (Object.prototype.hasOwnProperty.call(this.env, envName)) {
+      const value = this.env[envName];
+      this.resolved.set(key, { value, source: "environment" });
+      return value;
+    }
+    if (Object.prototype.hasOwnProperty.call(this.tierFile, key)) {
+      const value = this.tierFile[key];
+      this.resolved.set(key, { value, source: "tier file" });
+      return value;
+    }
+    if (defaultValue !== undefined) {
+      this.resolved.set(key, {
+        value: defaultValue,
+        source: "call default",
+      });
+      return defaultValue;
+    }
+    this.resolved.set(key, { value: undefined, source: "call default" });
+    return undefined;
+  }
+
+  snapshotEntries(): Record<string, ResolvedEntry> {
+    const out: Record<string, ResolvedEntry> = {};
+    for (const [k, v] of this.resolved) {
+      out[k] = {
+        value: redactValue(k, v.value),
+        source: v.source,
+        ...(v.reason ? { reason: v.reason } : {}),
+      };
+    }
+    return Object.fromEntries(
+      Object.entries(out).sort(([a], [b]) => a.localeCompare(b)),
+    );
+  }
+}
+
+function redactValue(key: string, value: unknown): unknown {
+  if (value === undefined || value === null || value === "") return "ABSENT";
+  if (SENSITIVE_RE.test(key)) return "PRESENT-REDACTED";
+  return value;
+}
+
+let singleton: { reader: ConfigReader; config: AtelierConfig } | undefined;
+
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): AtelierConfig {
+  const reader = new ConfigReader(env);
+  const dataRoot = asString(
+    reader.get("ATELIER_DATA_DIR", path.resolve("data")),
+  );
+  const backend = asString(
+    reader.get("ATELIER_GIT_BACKEND", "local"),
+  ).toLowerCase() as GitBackendKind;
+  if (!["local", "github", "gitlab"].includes(backend)) {
+    throw new Error(
+      `ATELIER_GIT_BACKEND must be local|github|gitlab, got ${backend}`,
+    );
+  }
+
+  const requireDefault = reader.tier === "main";
+  const config: AtelierConfig = {
+    tier: reader.tier,
+    serviceName: asString(reader.get("SERVICE_NAME", "atelier")),
+    dataRoot,
+    bareDir: asString(
+      reader.get("ATELIER_GIT_BARE", path.join(dataRoot, "canonical.git")),
+    ),
+    workTree: asString(
+      reader.get("ATELIER_GIT_WORKTREE", path.join(dataRoot, "worktree")),
+    ),
+    idempotencyDir: path.join(dataRoot, "idempotency"),
+    port: Number(reader.get("ATELIER_PORT", 8787)),
+    logLevel: asString(reader.get("LOG_LEVEL", "info")),
+    requireBaseSha: truthy(
+      reader.get("ATELIER_REQUIRE_BASE_SHA", requireDefault ? "true" : "false"),
+      requireDefault,
+    ),
+    gitBackend: backend,
+    users: asString(reader.get("ATELIER_USERS", "")),
+    apiKeys: asString(reader.get("ATELIER_API_KEYS", "")),
+    apiKeysFile: asString(reader.get("ATELIER_API_KEYS_FILE", "")) || undefined,
+    breakglassKey:
+      asString(reader.get("ATELIER_BREAKGLASS_KEY", "")) || undefined,
+    github: {
+      token: asString(reader.get("ATELIER_GITHUB_TOKEN", "")) || undefined,
+      repo: asString(reader.get("ATELIER_GITHUB_REPO", "")) || undefined,
+      remoteUrl: asString(reader.get("ATELIER_GITHUB_REMOTE", "")) || undefined,
+    },
+    gitlab: {
+      token: asString(reader.get("ATELIER_GITLAB_TOKEN", "")) || undefined,
+      project: asString(reader.get("ATELIER_GITLAB_PROJECT", "")) || undefined,
+      host: asString(reader.get("ATELIER_GITLAB_HOST", "https://gitlab.com")),
+      remoteUrl: asString(reader.get("ATELIER_GITLAB_REMOTE", "")) || undefined,
+    },
+    passport: {
+      enabled: truthy(reader.get("ATELIER_PASSPORT_ENABLED", "false"), false),
+      jwksUrl:
+        asString(reader.get("ATELIER_PASSPORT_JWKS_URL", "")) || undefined,
+      audience:
+        asString(reader.get("ATELIER_PASSPORT_AUDIENCE", "")) || undefined,
+      issuer: asString(reader.get("ATELIER_PASSPORT_ISSUER", "")) || undefined,
+      actorClaim: asString(
+        reader.get("ATELIER_PASSPORT_ACTOR_CLAIM", "actor_id"),
+      ),
+      dev: truthy(reader.get("ATELIER_PASSPORT_DEV", "false"), false),
+      trustUnverified: truthy(
+        reader.get("ATELIER_PASSPORT_TRUST_UNVERIFIED", "false"),
+        false,
+      ),
+    },
+    mcp: {
+      actor: asString(reader.get("ATELIER_MCP_ACTOR", "")) || undefined,
+      apiKey: asString(reader.get("ATELIER_MCP_API_KEY", "")) || undefined,
+    },
+  };
+
+  validateConfig(config);
+  setLogLevel(config.logLevel);
+  singleton = { reader, config };
+  return config;
+}
+
+export function getConfig(): AtelierConfig {
+  if (!singleton) return loadConfig();
+  return singleton.config;
+}
+
+export function getConfigReader(): ConfigReader {
+  if (!singleton) loadConfig();
+  if (!singleton) throw new Error("configuration not loaded");
+  return singleton.reader;
+}
+
+export function validateConfig(cfg: AtelierConfig): void {
+  if (!Number.isFinite(cfg.port) || cfg.port <= 0) {
+    throw new Error("ATELIER_PORT must be a positive number");
+  }
+  if (!["error", "warn", "info", "debug"].includes(cfg.logLevel)) {
+    throw new Error("LOG_LEVEL must be error|warn|info|debug");
+  }
+  if (cfg.tier === "main" && !cfg.requireBaseSha) {
+    throw new Error("main tier requires ATELIER_REQUIRE_BASE_SHA=true");
+  }
+  if (
+    cfg.gitBackend === "github" &&
+    !cfg.github.repo &&
+    !cfg.github.remoteUrl
+  ) {
+    throw new Error(
+      "ATELIER_GIT_BACKEND=github requires ATELIER_GITHUB_REPO or ATELIER_GITHUB_REMOTE",
+    );
+  }
+  if (
+    cfg.gitBackend === "gitlab" &&
+    !cfg.gitlab.project &&
+    !cfg.gitlab.remoteUrl
+  ) {
+    throw new Error(
+      "ATELIER_GIT_BACKEND=gitlab requires ATELIER_GITLAB_PROJECT or ATELIER_GITLAB_REMOTE",
+    );
+  }
+}
+
+export function logResolvedStartupSnapshot(): void {
+  const reader = getConfigReader();
+  const entries = reader.snapshotEntries();
+  logger.info("Resolved configuration at startup", {
+    component: "config",
+    operation: "startup.snapshot",
+    result: "success",
+    configKeyCount: Object.keys(entries).length,
+    config: entries,
+  });
+}

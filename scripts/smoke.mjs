@@ -18,7 +18,9 @@ async function api(method, path, body) {
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+    throw new Error(
+      `${method} ${path} → ${res.status} ${JSON.stringify(json)}`,
+    );
   }
   return json;
 }
@@ -44,7 +46,12 @@ const work = await api("POST", "/v1/work", {
   links: "",
   base_sha: team.tip,
 });
-console.log("work (backlog)", work.doc.id, "owner=", JSON.stringify(work.doc.owner));
+console.log(
+  "work (backlog)",
+  work.doc.id,
+  "owner=",
+  JSON.stringify(work.doc.owner),
+);
 
 const claimed = await api("POST", `/v1/work/${work.doc.id}/claim`, {
   due_date: "2099-01-15",

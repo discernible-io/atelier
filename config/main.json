@@ -1,0 +1,12 @@
+{
+  "SERVICE_NAME": "atelier",
+  "ATELIER_PORT": 8787,
+  "ATELIER_REQUIRE_BASE_SHA": "true",
+  "ATELIER_GIT_BACKEND": "local",
+  "ATELIER_GITLAB_HOST": "https://gitlab.com",
+  "ATELIER_PASSPORT_ENABLED": "false",
+  "ATELIER_PASSPORT_ACTOR_CLAIM": "actor_id",
+  "ATELIER_PASSPORT_DEV": "false",
+  "ATELIER_PASSPORT_TRUST_UNVERIFIED": "false",
+  "LOG_LEVEL": "info"
+}

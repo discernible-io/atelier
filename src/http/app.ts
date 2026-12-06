@@ -1,42 +1,94 @@
-import express, { type Request, type Response, type NextFunction } from "express";
-import { authenticate, type AuthConfig } from "../auth/users.js";
-import { AtelierService, publicDoc } from "../service.js";
+import express, {
+  type Request,
+  type Response,
+  type NextFunction,
+} from "express";
+import { type AuthConfig, authenticate } from "../auth/users.js";
+import { logger } from "../logging/logger.js";
+import { type AtelierService, publicDoc } from "../service.js";
 import { GateError } from "../types.js";
+import { ensureRequestId, sendError, sendGateError } from "./errors.js";
+import { openApiSpec } from "./openapi.js";
+
+type Authed = Request & {
+  actor: string;
+  breakglass: boolean;
+  requestId: string;
+};
+
+function idemKey(req: Request): string | undefined {
+  const h =
+    req.header("idempotency-key") ??
+    req.header("change-id") ??
+    (req.body && (req.body.idempotency_key ?? req.body.change_id));
+  return h ? String(h) : undefined;
+}
 
 export function createApp(service: AtelierService, auth: AuthConfig) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
 
+  app.use((req, res, next) => {
+    const requestId = ensureRequestId(req.header("x-request-id") ?? undefined);
+    (req as Authed).requestId = requestId;
+    res.setHeader("x-request-id", requestId);
+    const start = Date.now();
+    res.on("finish", () => {
+      logger.info("Request completed", {
+        component: "API",
+        requestId,
+        method: req.method,
+        path: req.originalUrl,
+        statusCode: res.statusCode,
+        duration: Date.now() - start,
+      });
+    });
+    next();
+  });
+
   app.get("/health", (_req, res) => {
-    res.json({ ok: true, service: "atelier", tip: service.tip() });
+    res.json({
+      status: "healthy",
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get("/v1/openapi.json", (_req, res) => {
+    res.json(openApiSpec);
   });
 
   app.use((req, res, next) => {
-    if (req.path === "/health") return next();
+    if (req.path === "/health" || req.path === "/v1/openapi.json")
+      return next();
     try {
-      const { actor, breakglass } = authenticate(auth, req.header("authorization"));
-      (req as Request & { actor: string; breakglass: boolean }).actor = actor;
-      (req as Request & { actor: string; breakglass: boolean }).breakglass =
-        breakglass;
+      const { actor, breakglass } = authenticate(
+        auth,
+        req.header("authorization"),
+      );
+      (req as Authed).actor = actor;
+      (req as Authed).breakglass = breakglass;
       next();
     } catch (e) {
       next(e);
     }
   });
 
-  const actorOf = (req: Request) =>
-    (req as Request & { actor: string }).actor;
-  const bg = (req: Request) =>
-    (req as Request & { breakglass: boolean }).breakglass;
+  const actorOf = (req: Request) => (req as Authed).actor;
+  const bg = (req: Request) => (req as Authed).breakglass;
+  const rid = (req: Request) => (req as Authed).requestId;
 
   app.get("/v1/tip", (_req, res) => {
     res.json({ sha: service.tip() });
   });
 
   app.get("/v1/docs", (_req, res) => {
+    const docs = service.listAll();
     res.json({
       tip: service.tip(),
-      docs: service.listAll().map(publicDoc),
+      docs: docs.map((d) => ({
+        ...publicDoc(d),
+        warnings: service.docWarnings(d),
+      })),
     });
   });
 
@@ -46,8 +98,32 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
       res.json({
         tip: service.tip(),
         doc: publicDoc(doc),
-        warnings: [],
+        warnings: service.docWarnings(doc),
       });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.get("/v1/docs/:id/history", (req, res, next) => {
+    try {
+      const limit = Number(req.query.limit || 20);
+      const hist = service.history(req.params.id, limit);
+      res.json({ tip: service.tip(), ...hist });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.get("/v1/history", (req, res, next) => {
+    try {
+      const pathOrId = String(req.query.path || req.query.id || "");
+      if (!pathOrId) {
+        throw new GateError("invalid_document", "path or id query required");
+      }
+      const limit = Number(req.query.limit || 20);
+      const hist = service.history(pathOrId, limit);
+      res.json({ tip: service.tip(), ...hist });
     } catch (e) {
       next(e);
     }
@@ -65,17 +141,30 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
         | "by-team";
       const result = service.view(name, req.query.team as string | undefined);
       if (Array.isArray(result)) {
-        res.json({ tip: service.tip(), docs: result.map(publicDoc) });
+        res.json({
+          tip: service.tip(),
+          docs: result.map((d) => ({
+            ...publicDoc(d),
+            warnings: service.docWarnings(d),
+          })),
+        });
       } else {
         const grouped: Record<string, unknown[]> = {};
         for (const [k, v] of Object.entries(result)) {
-          grouped[k] = v.map(publicDoc);
+          grouped[k] = v.map((d) => ({
+            ...publicDoc(d),
+            warnings: service.docWarnings(d),
+          }));
         }
         res.json({ tip: service.tip(), groups: grouped });
       }
     } catch (e) {
       next(e);
     }
+  });
+
+  app.get("/v1/workflow/drift", (_req, res) => {
+    res.json({ tip: service.tip(), findings: service.checkWorkflowDrift() });
   });
 
   app.post("/v1/teams", (req, res, next) => {
@@ -87,6 +176,7 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
         summary: req.body.summary,
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
         base_sha: req.body.base_sha ?? "",
+        idempotency_key: idemKey(req),
       });
       res.status(201).json({ tip: out.sha, doc: publicDoc(out.doc) });
     } catch (e) {
@@ -107,6 +197,7 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
         notes: req.body.notes,
         links: req.body.links,
         base_sha: req.body.base_sha ?? "",
+        idempotency_key: idemKey(req),
       });
       res.status(201).json({
         tip: out.sha,
@@ -126,7 +217,11 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
         req.body.due_date,
         req.body.base_sha ?? "",
       );
-      res.json({ tip: out.sha, doc: publicDoc(out.doc), warnings: out.warnings });
+      res.json({
+        tip: out.sha,
+        doc: publicDoc(out.doc),
+        warnings: out.warnings,
+      });
     } catch (e) {
       next(e);
     }
@@ -145,13 +240,19 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
           due_date: req.body.due_date,
           inspired_by: req.body.inspired_by,
           summary: req.body.summary,
-          successCriteria: req.body.success_criteria ?? req.body.successCriteria,
+          successCriteria:
+            req.body.success_criteria ?? req.body.successCriteria,
           notes: req.body.notes,
           links: req.body.links,
+          idempotency_key: idemKey(req),
         },
         bg(req),
       );
-      res.json({ tip: out.sha, doc: publicDoc(out.doc), warnings: out.warnings });
+      res.json({
+        tip: out.sha,
+        doc: publicDoc(out.doc),
+        warnings: out.warnings,
+      });
     } catch (e) {
       next(e);
     }
@@ -171,23 +272,119 @@ export function createApp(service: AtelierService, auth: AuthConfig) {
         req.body.base_sha ?? "",
         req.body.duplicate_of,
         bg(req),
+        idemKey(req),
       );
-      res.json({ tip: out.sha, doc: publicDoc(out.doc), warnings: out.warnings });
+      res.json({
+        tip: out.sha,
+        doc: publicDoc(out.doc),
+        warnings: out.warnings,
+      });
     } catch (e) {
       next(e);
     }
   });
 
-  app.use(
-    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      if (err instanceof GateError) {
-        res.status(err.status).json({ error: err.code, message: err.message });
-        return;
+  app.get("/v1/proposals", (req, res, next) => {
+    try {
+      const actor = req.query.actor as string | undefined;
+      res.json({
+        tip: service.tip(),
+        refs: service.listProposals(actor),
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.post("/v1/proposals/promote", (req, res, next) => {
+    try {
+      const out = service.promoteProposal(
+        actorOf(req),
+        req.body.ref,
+        req.body.base_sha ?? "",
+        req.body.message,
+      );
+      res.json(out);
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.post("/v1/ops/breakglass", (req, res, next) => {
+    try {
+      if (!bg(req)) {
+        throw new GateError(
+          "forbidden",
+          "ATELIER_BREAKGLASS_KEY required",
+          403,
+        );
       }
-      console.error(err);
-      res.status(500).json({ error: "internal", message: "internal error" });
-    },
-  );
+      const out = service.breakglassPatch({
+        id: req.body.id,
+        owner: req.body.owner,
+        due_date: req.body.due_date,
+        clear_owner: Boolean(req.body.clear_owner),
+        base_sha: req.body.base_sha ?? "",
+      });
+      res.json({
+        tip: out.sha,
+        doc: publicDoc(out.doc),
+        warnings: out.warnings,
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const requestId = (req as Authed).requestId || ensureRequestId();
+    if (err instanceof GateError) {
+      if (err.status >= 500) {
+        logger.error(
+          "Gate error",
+          {
+            component: "API",
+            requestId,
+            operation: "http.gate",
+            sourceId: "http/app",
+            result: "error",
+            resultText: err.message,
+          },
+          err,
+        );
+      } else {
+        logger.warn("Request rejected", {
+          component: "API",
+          requestId,
+          operation: "http.gate",
+          sourceId: "http/app",
+          result: "failure",
+          resultText: err.message,
+          code: err.code,
+        });
+      }
+      sendGateError(res, err, requestId);
+      return;
+    }
+    logger.error(
+      "Unhandled error",
+      {
+        component: "API",
+        requestId,
+        operation: "http.unhandled",
+        sourceId: "http/app",
+        result: "error",
+        resultText: err instanceof Error ? err.message : String(err),
+      },
+      err,
+    );
+    sendError(res, {
+      statusCode: 500,
+      requestId,
+      code: "INTERNAL_ERROR",
+      message: "internal error",
+    });
+  });
 
   return app;
 }

@@ -85,7 +85,11 @@ export function assertCanAct(
     );
   }
   if (actor !== owner) {
-    throw new GateError("not_owner", "only the owner may modify this document", 403);
+    throw new GateError(
+      "not_owner",
+      "only the owner may modify this document",
+      403,
+    );
   }
 }
 
@@ -100,12 +104,7 @@ export function closedEditWarning(fm: Frontmatter): string[] {
 }
 
 export function overdueWarning(fm: Frontmatter, today = utcToday()): string[] {
-  if (
-    fm.status === "Open" &&
-    fm.owner &&
-    fm.due_date &&
-    fm.due_date < today
-  ) {
+  if (fm.status === "Open" && fm.owner && fm.due_date && fm.due_date < today) {
     return ["overdue_active"];
   }
   return [];
@@ -141,7 +140,8 @@ export function sortByDueDateAsc<T extends { frontmatter: Frontmatter }>(
   return [...docs].sort((a, b) => {
     const da = a.frontmatter.due_date;
     const db = b.frontmatter.due_date;
-    if (da === null && db === null) return a.frontmatter.id.localeCompare(b.frontmatter.id);
+    if (da === null && db === null)
+      return a.frontmatter.id.localeCompare(b.frontmatter.id);
     if (da === null) return 1;
     if (db === null) return -1;
     const c = da.localeCompare(db);

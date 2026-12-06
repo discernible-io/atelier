@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  evaluateReceiveBatch,
+  parsePreReceiveStdin,
+} from "../src/git/pre-receive-policy.js";
+import {
+  assertAntiZombie,
+  assertCanAct,
+  closedEditWarning,
+  isActive,
+  isBacklog,
+  isOverdue,
+  overdueWarning,
+} from "../src/policy/rules.js";
+import { WORKFLOW_SPEC, checkWorkflowDrift } from "../src/policy/workflow.js";
+import type { AtelierDocument, Frontmatter } from "../src/types.js";
+import { GateError } from "../src/types.js";
+
+function fm(partial: Partial<Frontmatter>): Frontmatter {
+  return {
+    id: "1",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    owner: "",
+    user: "alice",
+    team: "t",
+    due_date: null,
+    inspired_by: null,
+    duplicate_of: null,
+    events: [],
+    ...partial,
+  };
+}
+
+function doc(partial: Partial<Frontmatter>): AtelierDocument {
+  return {
+    path: "work/1.md",
+    frontmatter: fm(partial),
+    body: { summary: "", successCriteria: "", notes: "", links: "" },
+    raw: "",
+  };
+}
+
+test("anti-zombie requires due_date when owned", () => {
+  assert.throws(
+    () => assertAntiZombie(fm({ owner: "alice", due_date: null })),
+    (e: unknown) =>
+      e instanceof GateError && e.code === "due_date_required_when_owned",
+  );
+  assert.doesNotThrow(() =>
+    assertAntiZombie(fm({ owner: "alice", due_date: "2099-01-01" })),
+  );
+});
+
+test("views helpers", () => {
+  assert.equal(isBacklog(fm({})), true);
+  assert.equal(isActive(fm({ owner: "a", due_date: "2099-01-01" })), true);
+  assert.equal(
+    isOverdue(fm({ owner: "a", due_date: "2000-01-01" }), "2020-01-01"),
+    true,
+  );
+  assert.deepEqual(
+    overdueWarning(fm({ owner: "a", due_date: "2000-01-01" }), "2020-01-01"),
+    ["overdue_active"],
+  );
+  assert.deepEqual(
+    closedEditWarning(fm({ status: "Closed", close_reason: "Abandoned" })),
+    ["edit_while_closed_discouraged"],
+  );
+});
+
+test("claim/edit authz", () => {
+  assert.doesNotThrow(() => assertCanAct("alice", doc({}), "claim_self"));
+  assert.throws(() => assertCanAct("alice", doc({ owner: "bob" }), "edit"));
+  assert.doesNotThrow(() => assertCanAct("bob", doc({ owner: "bob" }), "edit"));
+  assert.doesNotThrow(() =>
+    assertCanAct(
+      "alice",
+      doc({ owner: "bob", user: "alice" }),
+      "event_unsatisfactory",
+    ),
+  );
+});
+
+test("workflow drift detects missing statuses", () => {
+  const bad = checkWorkflowDrift("nothing useful");
+  assert.ok(bad.some((f) => f.severity === "error"));
+  const good = checkWorkflowDrift(
+    [
+      ...WORKFLOW_SPEC.statuses,
+      ...WORKFLOW_SPEC.close_reasons,
+      ...WORKFLOW_SPEC.events,
+      "Active = Open + owner + due_date",
+      "Backlog = Open + empty owner",
+    ].join("\n"),
+  );
+  assert.equal(good.filter((f) => f.severity === "error").length, 0);
+});
+
+test("pre-receive policy blocks main without gate", () => {
+  const updates = parsePreReceiveStdin("aaa bbb refs/heads/main\n");
+  const denied = evaluateReceiveBatch(updates, {});
+  assert.equal(denied.ok, false);
+  const allowed = evaluateReceiveBatch(updates, { ATELIER_GATE: "1" });
+  assert.equal(allowed.ok, true);
+});
+
+test("pre-receive allows agent proposal refs for actor", () => {
+  const updates = parsePreReceiveStdin(
+    "0000000000000000000000000000000000000000 abc refs/heads/agent/alice/idea\n",
+  );
+  assert.equal(
+    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "alice" }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "bob" }).ok,
+    false,
+  );
+});
