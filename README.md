@@ -52,7 +52,8 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 
 - Allowlist: `ATELIER_USERS` (restart to change). Readable names and/or bare Passport tokenIds.
 - API keys: `ATELIER_API_KEYS` as `actor=key` or `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
-- Hash a key: `npm run breakglass -- hash-key my-secret`
+- Generate / add keys (preferred): `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env` (writes hashed line + updates `ATELIER_USERS`; prints plaintext once). Ops: `./scripts/gen-breakglass-key.sh`.
+- Hash a key manually: `npm run breakglass -- hash-key my-secret`
 - Equal API permissions for allowlisted users; **document owner** still gates edits.
 - Claim unowned work → set yourself as `owner` **and** a `due_date`.
 - Ops break-glass: `ATELIER_BREAKGLASS_KEY` + `npm run breakglass` / `POST /v1/ops/breakglass` (maintenance only; not a user class).

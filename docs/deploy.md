@@ -54,6 +54,8 @@ Provision `secrets/secrets.env` and TLS PEMs on the host before the first Action
 | `ATELIER_USER_RODITS` | `name=tokenId` map for federated login readability |
 | `ATELIER_API_KEYS` | `actor=key` or `actor=sha256:<hex>` |
 | `ATELIER_API_KEYS_FILE` | Secrets file on the data mount |
+
+Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`, `./scripts/gen-breakglass-key.sh`. Restart the API after editing secrets.
 | `ATELIER_BREAKGLASS_KEY` | Ops maintenance (not a user class) |
 | `ATELIER_REQUIRE_BASE_SHA` | Default `true` on **main**; empty skip on **development** only |
 | `ATELIER_GIT_BACKEND` | `local` \| `github` \| `gitlab` |
