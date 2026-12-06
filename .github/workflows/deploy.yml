@@ -173,6 +173,10 @@ jobs:
 
             podman pod create --name ${{ env.POD_NAME }} -p ${{ env.APP_PORT }}:${{ env.APP_PORT }}
 
+            mkdir -p ${{ env.APP_DIR }}/logs ${{ env.APP_DIR }}/data
+            # Runtime image runs as nodeuser uid/gid 1000; map host binds into that userns.
+            podman unshare chown -R 1000:1000 ${{ env.APP_DIR }}/data ${{ env.APP_DIR }}/logs || true
+
             podman run -d \
               --log-driver=k8s-file \
               --pod ${{ env.POD_NAME }} \

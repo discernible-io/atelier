@@ -77,6 +77,8 @@ TARGET=main ./scripts/deploy-local-podman.sh
 PULL_FROM_GHCR=1 GHCR_PULL_TOKEN=… ./scripts/deploy-local-podman.sh --skip-build
 ```
 
+Rootless Podman: the API runs as `nodeuser` (uid/gid **1000**). Deploy runs `podman unshare chown -R 1000:1000` on `data/` and `logs/` so the bind mounts are writable inside the container.
+
 ## Host checklist (first deploy)
 
 1. Create `~/atelier-app/{data,logs,secrets}` and `secrets/secrets.env` (0600) with runtime secrets.

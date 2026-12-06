@@ -11,9 +11,14 @@ COPY scripts ./scripts
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS production
+# node:alpine ships uid 1000 as "node"; replace with nodeuser so rootless
+# Podman volume chown (podman unshare chown 1000:1000) matches the runtime user.
 RUN apk update && apk upgrade --no-cache \
   && apk add --no-cache tini git 'libcrypto3>=3.5.8-r0' 'libssl3>=3.5.8-r0' \
-  && adduser -D -H -s /sbin/nologin nodeuser \
+  && deluser node \
+  && adduser -D -H -u 1000 -s /sbin/nologin nodeuser \
+  && mkdir -p /data /app/logs \
+  && chown nodeuser:nodeuser /data /app/logs \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 COPY --from=builder --chown=nodeuser:nodeuser /app/package.json ./

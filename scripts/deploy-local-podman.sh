@@ -210,6 +210,8 @@ deploy_containers() {
 
   mkdir -p "${APP_DIR}/logs" "${APP_DIR}/data"
   chmod 755 "${APP_DIR}/logs" || true
+  # Runtime image runs as nodeuser uid/gid 1000; map host binds into that userns.
+  podman unshare chown -R 1000:1000 "${APP_DIR}/data" "${APP_DIR}/logs" || true
 
   podman run -d \
     --log-driver=k8s-file \
