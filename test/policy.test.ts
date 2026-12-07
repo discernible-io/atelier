@@ -86,6 +86,14 @@ test("claim/edit authz", () => {
       "event_unsatisfactory",
     ),
   );
+  assert.throws(() =>
+    assertCanAct("alice", doc({ owner: "team1" }), "claim_self"),
+  );
+  assert.doesNotThrow(() =>
+    assertCanAct("alice", doc({ owner: "team1" }), "claim_self", {
+      teamMember: true,
+    }),
+  );
 });
 
 test("fireable event types reject unknown names", () => {

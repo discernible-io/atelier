@@ -385,6 +385,79 @@ test("proposals list is scoped; cross-actor promote forbidden", async () => {
   assert.equal(promote.json.error.code, "FORBIDDEN");
 });
 
+test("team join and team-owned claim", async () => {
+  const tip = await api("GET", "/v1/tip");
+  const team = await api("POST", "/v1/teams", {
+    name: "squad",
+    user: "alice",
+    summary: "Squad",
+    success_criteria: "ship",
+    base_sha: tip.json.sha,
+  });
+  assert.equal(team.status, 201);
+  assert.match(team.json.doc.links || "", /- member: alice/);
+
+  const work = await api("POST", "/v1/work", {
+    user: "alice",
+    team: team.json.doc.id,
+    summary: "team queue",
+    success_criteria: "claimed",
+    base_sha: team.json.tip,
+  });
+  assert.equal(work.status, 201);
+
+  const claimed = await api("POST", `/v1/work/${work.json.doc.id}/claim`, {
+    due_date: "2099-06-01",
+    base_sha: work.json.tip,
+  });
+  assert.equal(claimed.status, 200);
+
+  const toTeam = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+    owner: team.json.doc.id,
+    due_date: "2099-06-01",
+    base_sha: claimed.json.tip,
+  });
+  assert.equal(toTeam.status, 200);
+  assert.equal(toTeam.json.doc.owner, team.json.doc.id);
+
+  const bobDenied = await api(
+    "POST",
+    `/v1/work/${work.json.doc.id}/claim`,
+    { due_date: "2099-07-01", base_sha: toTeam.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(bobDenied.status, 403);
+  assert.equal(bobDenied.json.error.code, "NOT_OWNER");
+
+  const join = await api(
+    "POST",
+    `/v1/teams/${team.json.doc.id}/join`,
+    { base_sha: toTeam.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(join.status, 200);
+  assert.match(join.json.doc.links || "", /- member: bob/);
+
+  const joinAgain = await api(
+    "POST",
+    `/v1/teams/${team.json.doc.id}/join`,
+    { base_sha: join.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(joinAgain.status, 200);
+  assert.equal(joinAgain.json.tip, join.json.tip);
+
+  const bobClaim = await api(
+    "POST",
+    `/v1/work/${work.json.doc.id}/claim`,
+    { due_date: "2099-07-01", base_sha: join.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(bobClaim.status, 200);
+  assert.equal(bobClaim.json.doc.owner, "bob");
+  assert.equal(bobClaim.json.doc.due_date, "2099-07-01");
+});
+
 test("health and openapi", async () => {
   const h = await fetch(`${base}/health`);
   assert.equal(h.status, 200);

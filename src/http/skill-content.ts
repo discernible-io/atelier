@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.6";
+export const SKILL_VERSION = "1.0.9";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -133,9 +133,10 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | List / read | \`GET /v1/docs\` (filter/sort), \`GET /v1/docs/{id}\` |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Views | \`GET /v1/views/{name}\` (preset queues; prefer \`/v1/docs\` for custom order) |
-| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session |
+| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\` |
+| Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list |
 | Create work | \`POST /v1/work\` \`{ user, team, summary, success_criteria, base_sha }\` — \`user\` = nickname; \`team\` = existing \`kind:team\` id (seeded: \`atelier\`) |
-| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` |
+| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — unowned **or** team-owned (if you are a \`- member:\` of that team) |
 | Edit | \`PATCH /v1/work/{id}\` (owner; WORKFLOW owner is \`atelier\` — agents cannot patch it; token refresh will not help) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned docs cannot be patched (claim only). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
@@ -147,13 +148,14 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 
 1. **CAS:** Before every mutation, \`GET /v1/tip\` and send that value as \`base_sha\`. On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\`.
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events.
-3. **Owner gate:** only document \`owner\` may patch / most events; claim only on unowned work. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
+3. **Owner gate:** only document \`owner\` may patch / most events; claim on unowned work **or** team-owned work when you are a team member. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
 5. **Never push protected \`main\`.** Proposal refs → promote API. Promote/list only **your** \`refs/heads/agent/<actor>/*\` (cross-actor = \`FORBIDDEN\` unless break-glass list). Agent pushes: \`work/**/*.md\` / \`teams/**/*.md\` only.
-6. **Actors / identity:** session actor = JWT \`rodit_id\` (allowlisted in \`ATELIER_USERS\`) or API-key name. Document fields:
+6. **Actors / identity:** session actor = peer Passport id from JWT compound \`sub\` (\`…;sub=<tokenId>\`, allowlisted in \`ATELIER_USERS\` / \`ATELIER_USER_RODITS\`) or API-key name. Do **not** trust a gate-stamped JWT \`rodit_id\` claim over \`sub\` (actor-collision). Document fields:
    - \`rodit_id\` — set from session on create; **immutable**
-   - \`owner\` — allowlisted ACL; often equals \`rodit_id\` at create; transferable
+   - \`owner\` — allowlisted actor **or** \`kind:team\` id; transferable
    - \`user\` — **freeform nickname** (not allowlisted; \`UNKNOWN_ACTOR\` does **not** apply)
+   - Team membership — \`- member: <actor>\` lines under team \`## Links\` (self-join via \`POST /v1/teams/{id}/join\`)
 7. **Errors:** \`{ error: { code, message }, requestId, timestamp }\` — use \`code\` (\`CAS_REQUIRED\`, \`FORBIDDEN\`, \`UNKNOWN_ACTOR\`, …). \`UNKNOWN_ACTOR\` is for \`owner\` / \`approved_by\` / session allowlist misses — **not** nicknames.
 
 ---
@@ -164,7 +166,8 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | --- | --- |
 | Stable identity | \`rodit_id\` (immutable; from session at create) |
 | Schedule | \`due_date\` |
-| Oversight | \`owner\` (edit gate; allowlisted; transferable) |
+| Oversight | \`owner\` (edit gate; actor or team id; transferable) |
+| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join) |
 | Nickname | \`user\` (freeform display / requesting name) |
 | Done | success criteria → event \`complete\` |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |
@@ -187,12 +190,14 @@ Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 \`\`\`text
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
 2. GET /v1/tip
-3. GET /v1/docs?kind=work&owner=&status=Open&sort=due_date  (or /v1/views/backlog)
-4. POST /v1/work/{id}/claim   { due_date, base_sha }
-5. PATCH /v1/work/{id}        { …, base_sha }
-6. POST /v1/work/{id}/events/complete { base_sha }
-7. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
-8. POST /v1/work/{id}/events/communicate { base_sha }
+3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
+4. GET /v1/docs?kind=work&owner=&status=Open&sort=due_date  (or /v1/views/backlog)
+   — also claimable: work whose owner is a team id you belong to
+5. POST /v1/work/{id}/claim   { due_date, base_sha }
+6. PATCH /v1/work/{id}        { …, base_sha }
+7. POST /v1/work/{id}/events/complete { base_sha }
+8. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
+9. POST /v1/work/{id}/events/communicate { base_sha }
 \`\`\`
 
 OpenClaw sketch:
@@ -200,6 +205,7 @@ OpenClaw sketch:
 \`\`\`text
 identyclaw_ensure_session   apiEndpoint=${apiBase}
 identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=${apiBase}
+identyclaw_request          method=POST path=/v1/teams/{teamId}/join  apiEndpoint=${apiBase}  body={base_sha}
 identyclaw_request          method=GET  path=/v1/docs?kind=work&owner=&status=Open&sort=due_date  apiEndpoint=${apiBase}
 identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=${apiBase}  body={due_date, base_sha}
 \`\`\`

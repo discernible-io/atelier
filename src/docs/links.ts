@@ -98,3 +98,37 @@ export function extractInternalIds(linksSection: string): string[] {
   for (const l of parseLinkLines(linksSection)) ids.add(l.id);
   return [...ids];
 }
+
+/** Match `- member: <actor>` lines in team Links (membership roster). */
+const MEMBER_LINE_RE = /^-\s*member\s*:\s*(\S+)\s*$/;
+
+export function memberLine(actor: string): string {
+  return `- member: ${actor}`;
+}
+
+export function parseMembers(linksSection: string): string[] {
+  const out: string[] = [];
+  for (const raw of linksSection.split(/\r?\n/)) {
+    const m = MEMBER_LINE_RE.exec(raw.trim());
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+
+export function hasMember(linksSection: string, actor: string): boolean {
+  return parseMembers(linksSection).includes(actor);
+}
+
+/** Append `- member: <actor>` if missing (idempotent). Returns updated raw markdown. */
+export function appendMember(doc: AtelierDocument, actor: string): string {
+  if (hasMember(doc.body.links, actor)) {
+    return renderDocument(doc.frontmatter, doc.body);
+  }
+  const line = memberLine(actor);
+  const links = doc.body.links.trim();
+  const body = {
+    ...doc.body,
+    links: links ? `${links}\n${line}` : line,
+  };
+  return renderDocument(doc.frontmatter, body);
+}

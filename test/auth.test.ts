@@ -114,28 +114,33 @@ test("roditIdFromUser prefers compound sub peer tokenId", () => {
   );
 });
 
-test("peerRoditIdFromUser prefers JWT rodit_id claim", () => {
+test("peerRoditIdFromUser prefers compound sub over gate rodit_id", () => {
   const sub =
     "bc=near.org;sc=genaaaa-identyclaw-com.near;id=x;sub=AbCdEfGhIjKl";
+  // Gate may stamp its own Passport as rodit_id — must not win over sub.
   assert.equal(
     peerRoditIdFromUser({
       sub,
       rodit_id: "ldsmchsflnzy",
     }),
-    "ldsmchsflnzy",
+    "AbCdEfGhIjKl",
   );
   assert.equal(
     peerRoditIdFromUser({
       sub,
       roditId: "ldsmchsflnzy",
     }),
+    "AbCdEfGhIjKl",
+  );
+  assert.equal(peerRoditIdFromUser({ sub }), "AbCdEfGhIjKl");
+  // Fallback when sub has no peer subject.
+  assert.equal(
+    peerRoditIdFromUser({ rodit_id: "ldsmchsflnzy" }),
     "ldsmchsflnzy",
   );
-  // Fallback when claim missing.
-  assert.equal(peerRoditIdFromUser({ sub }), "AbCdEfGhIjKl");
 });
 
-test("actorFromRoditUser maps rodit_id to readable name", () => {
+test("actorFromRoditUser uses peer sub even when rodit_id is gate actor", () => {
   const cfg = authConfigFromParts({
     users: ["alice", "ldsmchsflnzy"],
     userRoditsRaw: "alice=AbCdEfGhIjKl",
@@ -148,12 +153,12 @@ test("actorFromRoditUser maps rodit_id to readable name", () => {
   assert.equal(viaSub.actor, "alice");
   assert.equal(viaSub.tokenId, "AbCdEfGhIjKl");
 
-  const viaClaim = actorFromRoditUser(cfg, {
+  const collision = actorFromRoditUser(cfg, {
     sub: "bc=near.org;sub=AbCdEfGhIjKl",
     rodit_id: "ldsmchsflnzy",
   });
-  assert.equal(viaClaim.actor, "ldsmchsflnzy");
-  assert.equal(viaClaim.tokenId, "ldsmchsflnzy");
+  assert.equal(collision.actor, "alice");
+  assert.equal(collision.tokenId, "AbCdEfGhIjKl");
 });
 
 test("authenticateSync defers JWT to rodit when enabled", () => {

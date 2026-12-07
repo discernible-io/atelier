@@ -57,7 +57,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "create_team",
     http: "POST /v1/teams",
-    description: "Create a team document",
+    description: "Create a team document (seeds Links member: caller)",
+  },
+  {
+    name: "join_team",
+    http: "POST /v1/teams/{id}/join",
+    description: "Add yourself to a team's Links member list",
   },
   {
     name: "create_work",
@@ -67,12 +72,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "claim",
     http: "POST /v1/work/{id}/claim",
-    description: "Claim unowned work",
+    description: "Claim unowned or team-owned work (if you are a team member)",
   },
   {
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
-    description: "Patch work fields (owner-gated)",
+    description:
+      "Patch work fields (owner-gated; owner may be actor or team id)",
   },
   {
     name: "event",

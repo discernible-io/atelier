@@ -303,6 +303,23 @@ async function main() {
   );
 
   server.tool(
+    "join_team",
+    desc("join_team", "Join team (self)"),
+    {
+      id: z.string(),
+      base_sha: z.string(),
+    },
+    async ({ id, base_sha }) => {
+      try {
+        const out = service.joinTeam(actor, id, base_sha);
+        return ok({ tip: out.sha, doc: publicDoc(out.doc) });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
     "create_work",
     desc("create_work", "Create work"),
     {

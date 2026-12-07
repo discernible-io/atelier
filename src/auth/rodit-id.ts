@@ -61,13 +61,22 @@ export function roditIdFromUser(
 }
 
 /**
- * Federated session actor id: prefer JWT claim `rodit_id` / `roditId`,
- * then fall back to compound `sub` peer extraction.
+ * Federated session actor id from a Rodit JWT / `req.user`.
+ *
+ * Prefer the peer Passport id in compound JWT `sub` (`…;sub=<tokenId>`).
+ * Gate-stamped `rodit_id` / `roditId` claims may be the *server's* identity
+ * and must not override the caller — that caused actor-collision where every
+ * federated session inherited the gate actor.
+ *
+ * Fall back to `rodit_id` / `roditId` only when `sub` has no peer subject.
  */
 export function peerRoditIdFromUser(
   user: Record<string, unknown> | null | undefined,
 ): string | null {
   if (!user || typeof user !== "object") return null;
+
+  const fromSub = extractPeerSubjectId(user.sub);
+  if (fromSub) return fromSub;
 
   for (const candidate of [user.rodit_id, user.roditId]) {
     const normalized = normalizeRoditId(candidate);

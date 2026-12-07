@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  appendMember,
   appendReciprocalLink,
   extractInternalIds,
   hasLinkLine,
+  hasMember,
   parseLinkLines,
+  parseMembers,
   removeReciprocalLink,
 } from "../src/docs/links.js";
 import { parseDocument } from "../src/docs/parse.js";
@@ -74,4 +77,21 @@ test("extract internal ids", () => {
   );
   assert.ok(ids.includes("C1"));
   assert.ok(ids.includes("T"));
+});
+
+test("member lines parse and append idempotently", () => {
+  const doc = parseDocument("work/P1.md", sample);
+  assert.equal(hasMember(doc.body.links, "alice"), false);
+  const once = appendMember(doc, "alice");
+  const parsed = parseDocument(doc.path, once);
+  assert.deepEqual(parseMembers(parsed.body.links), ["alice"]);
+  const again = appendMember(parsed, "alice");
+  assert.deepEqual(parseMembers(parseDocument(doc.path, again).body.links), [
+    "alice",
+  ]);
+  const withBob = appendMember(parseDocument(doc.path, again), "bob");
+  assert.deepEqual(parseMembers(parseDocument(doc.path, withBob).body.links), [
+    "alice",
+    "bob",
+  ]);
 });

@@ -276,6 +276,19 @@ export function createApp(
     }
   });
 
+  app.post("/v1/teams/:id/join", (req, res, next) => {
+    try {
+      const out = service.joinTeam(
+        actorOf(req),
+        req.params.id,
+        req.body.base_sha ?? "",
+      );
+      res.json({ tip: out.sha, doc: publicDoc(out.doc) });
+    } catch (e) {
+      next(e);
+    }
+  });
+
   app.post("/v1/work", (req, res, next) => {
     try {
       const out = service.createWork(actorOf(req), {

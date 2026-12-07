@@ -26,7 +26,7 @@ Atelier is for **shared work that must stay coherent** when both humans and agen
 - Let agents propose changes on side refs, then promote into `main` through the gate
 - Keep an auditable git history as the database
 
-Typical shape: claim open work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
+Typical shape: join a team (optional) → claim open or team-owned work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
 
 When other repos adopt the same collaboration pattern, see [docs/standards.md](docs/standards.md).
 
@@ -43,7 +43,7 @@ Documents under `teams/` and `work/` are the product surface. Bodies use fixed H
 | Layer | Role |
 | --- | --- |
 | HTTP `/v1/*` | Authenticated mutations with compare-and-swap (`base_sha` vs tip) |
-| MCP tools | Same surface for agents (`tip`, `list`, `create_work`, `claim`, …) |
+| MCP tools | Same surface for agents (`tip`, `list`, `create_team`, `join_team`, `claim`, …) |
 | `pre-receive` | Shared policy on the bare repo — blocks unauthorized pushes to protected `main` |
 
 Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
@@ -54,7 +54,8 @@ Ownership, due dates, status transitions, and CAS are enforced in code (`src/pol
 | --- | --- |
 | Schedule | `due_date` (`YYYY-MM-DD` or empty) |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
-| Who oversees | `owner` (edit gate; allowlisted; transferable) |
+| Who oversees | `owner` (edit gate; actor or team id; transferable) |
+| Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`) |
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` |
 | Approve | PATCH `approved_by` to own actor id |
@@ -120,7 +121,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`.
 
 ---
 
@@ -143,8 +144,9 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `by-owner`, … |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
+| POST | `/v1/teams/:id/join` | add yourself to team member list |
 | POST | `/v1/work` | create work |
-| POST | `/v1/work/:id/claim` | `{ due_date, base_sha }` |
+| POST | `/v1/work/:id/claim` | claim unowned or team-owned work |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
@@ -155,8 +157,9 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 
 ### Auth notes
 
-- Document `user` is a **freeform nickname**. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted).
-- Claim unowned work → set yourself as `owner` **and** a `due_date`.
+- Document `user` is a **freeform nickname**. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
+- Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
+- Claim unowned work **or** team-owned work (if you are a member) → set yourself as `owner` **and** a `due_date`.
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`
 - Rodit login needs `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds.
 

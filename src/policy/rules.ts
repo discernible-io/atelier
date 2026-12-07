@@ -90,9 +90,15 @@ export type AuthzAction =
   | "event_owner"
   | "event_unsatisfactory";
 
+export type CanActOptions = {
+  /** When claim_self and owner is a team id, true if actor is on that team's member list. */
+  teamMember?: boolean;
+};
+
 /**
  * Owner-gated edits with carve-outs:
  * - empty owner: only claim_self
+ * - owner is a team id + teamMember: claim_self (member takes ownership)
  * - owner == actor: edit / owner events
  * - unsatisfactory: owner or user
  */
@@ -100,14 +106,14 @@ export function assertCanAct(
   actor: string,
   doc: AtelierDocument,
   action: AuthzAction,
+  opts: CanActOptions = {},
 ): void {
   const { owner, user } = doc.frontmatter;
 
   if (action === "claim_self") {
-    if (owner) {
-      throw new GateError("not_owner", "document already has an owner", 403);
-    }
-    return;
+    if (!owner) return;
+    if (opts.teamMember) return;
+    throw new GateError("not_owner", "document already has an owner", 403);
   }
 
   if (action === "event_unsatisfactory") {

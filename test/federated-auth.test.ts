@@ -76,8 +76,8 @@ function mockClient() {
       }
       req.user = {
         sub: `bc=near.org;sc=genaaaa-identyclaw-com.near;sub=${peerTokenId}`,
-        // Server may also attach rodit_id; peerRoditIdFromUser prefers it.
-        rodit_id: peerTokenId,
+        // Gate may stamp its own Passport as rodit_id; peer from sub must win.
+        rodit_id: "ServerTokn01",
       };
       next();
     },

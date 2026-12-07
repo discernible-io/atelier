@@ -3,7 +3,13 @@ import { fileURLToPath } from "node:url";
 import { ulid } from "ulid";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
-import { appendReciprocalLink, removeReciprocalLink } from "./docs/links.js";
+import {
+  appendMember,
+  appendReciprocalLink,
+  hasMember,
+  memberLine,
+  removeReciprocalLink,
+} from "./docs/links.js";
 import { parseDocument, pathFor, renderDocument } from "./docs/parse.js";
 import { type ListDocsQuery, filterAndSortDocs } from "./docs/query.js";
 import type { RepoStore } from "./git/types.js";
@@ -213,14 +219,19 @@ export class AtelierService {
     }
   }
 
+  private findTeam(teamId: string): AtelierDocument | undefined {
+    return this.listAll().find(
+      (d) => d.frontmatter.kind === "team" && d.frontmatter.id === teamId,
+    );
+  }
+
   private assertTeamExists(teamId: string): void {
     if (!teamId) {
       throw new GateError("invalid_document", "team is required");
     }
     const teams = this.listAll().filter((d) => d.frontmatter.kind === "team");
     if (teams.length === 0 && this.opts.allowMissingTeamBootstrap) return;
-    const found = teams.find((d) => d.frontmatter.id === teamId);
-    if (!found) {
+    if (!this.findTeam(teamId)) {
       throw new GateError(
         "unknown_team",
         `team "${teamId}" does not exist as kind:team`,
@@ -234,6 +245,19 @@ export class AtelierService {
     for (const a of actors) {
       if (a) assertKnownActor(this.opts.auth, a);
     }
+  }
+
+  /** Owner may be an allowlisted actor or an existing kind:team id. */
+  private assertOwnerPrincipal(owner: string | undefined | null): void {
+    if (!owner) return;
+    if (this.findTeam(owner)) return;
+    this.assertActors(owner);
+  }
+
+  private isTeamMember(teamId: string, actor: string): boolean {
+    const team = this.findTeam(teamId);
+    if (!team) return false;
+    return hasMember(team.body.links, actor);
   }
 
   /** Immutable rodit_id: keep existing, else backfill from owner / create event. */
@@ -426,7 +450,7 @@ export class AtelierService {
       summary: summary || name,
       successCriteria,
       notes: "",
-      links: "",
+      links: memberLine(actor),
     };
     const path = pathFor("team", id);
     const raw = renderDocument(fm, body);
@@ -444,6 +468,33 @@ export class AtelierService {
     return result;
   }
 
+  joinTeam(
+    actor: string,
+    id: string,
+    base_sha: string,
+  ): { doc: AtelierDocument; sha: string } {
+    const sha = this.requireBaseSha(base_sha);
+    this.assertActors(actor);
+    const doc = this.get(id);
+    if (doc.frontmatter.kind !== "team") {
+      throw new GateError("invalid_document", "only team docs can be joined");
+    }
+    if (hasMember(doc.body.links, actor)) {
+      return { doc, sha: this.tip() };
+    }
+    const raw = appendMember(doc, actor);
+    const nextSha = this.store.writeFiles(
+      [{ path: doc.path, content: raw }],
+      `join team ${id} as ${actor}`,
+      actor,
+      sha,
+    );
+    return {
+      doc: parseDocument(doc.path, this.readRequired(doc.path)),
+      sha: nextSha,
+    };
+  }
+
   claim(
     actor: string,
     id: string,
@@ -453,13 +504,15 @@ export class AtelierService {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
     const doc = this.get(id);
-    assertCanAct(actor, doc, "claim_self");
     if (doc.frontmatter.kind !== "work") {
       throw new GateError(
         "invalid_document",
         "only work docs are claimed this way",
       );
     }
+    const owner = doc.frontmatter.owner;
+    const teamMember = Boolean(owner && this.isTeamMember(owner, actor));
+    assertCanAct(actor, doc, "claim_self", { teamMember });
     const fm = {
       ...doc.frontmatter,
       rodit_id: this.stableRoditId(doc.frontmatter),
@@ -480,8 +533,8 @@ export class AtelierService {
 
     const base_sha = this.requireBaseSha(input.base_sha);
     if (!breakglass) this.assertActors(actor);
-    // Nickname `user` is not allowlisted; owner/approved_by are.
-    this.assertActors(input.owner);
+    // Nickname `user` is not allowlisted; owner may be actor or team id.
+    this.assertOwnerPrincipal(input.owner);
 
     const doc = this.get(input.id);
     const rodit_id = this.stableRoditId(doc.frontmatter);
@@ -498,25 +551,26 @@ export class AtelierService {
     }
 
     if (!breakglass) {
-      if (!doc.frontmatter.owner) {
-        const onlyOwnerAndDue =
-          input.owner === actor &&
-          input.due_date &&
-          input.user === undefined &&
-          input.team === undefined &&
-          input.approved_by === undefined &&
-          input.inspired_by === undefined &&
-          input.summary === undefined &&
-          input.successCriteria === undefined &&
-          input.notes === undefined &&
-          input.links === undefined;
-        if (onlyOwnerAndDue && input.due_date) {
-          return this.claim(actor, input.id, input.due_date, base_sha);
-        }
-        assertCanAct(actor, doc, "edit");
-      } else {
-        assertCanAct(actor, doc, "edit");
+      const onlyOwnerAndDue =
+        input.owner === actor &&
+        input.due_date &&
+        input.user === undefined &&
+        input.team === undefined &&
+        input.approved_by === undefined &&
+        input.inspired_by === undefined &&
+        input.summary === undefined &&
+        input.successCriteria === undefined &&
+        input.notes === undefined &&
+        input.links === undefined;
+      const canClaimViaPatch =
+        onlyOwnerAndDue &&
+        input.due_date &&
+        (!doc.frontmatter.owner ||
+          this.isTeamMember(doc.frontmatter.owner, actor));
+      if (canClaimViaPatch && input.due_date) {
+        return this.claim(actor, input.id, input.due_date, base_sha);
       }
+      assertCanAct(actor, doc, "edit");
     }
 
     const nextApprovedBy =
@@ -896,7 +950,7 @@ export class AtelierService {
       successCriteria:
         "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
       notes: "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
-      links: "",
+      links: memberLine("atelier"),
     };
     return renderDocument(fm, body);
   }

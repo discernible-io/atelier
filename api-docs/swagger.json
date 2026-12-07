@@ -48,7 +48,12 @@
       {
         "name": "create_team",
         "http": "POST /v1/teams",
-        "description": "Create a team document"
+        "description": "Create a team document (seeds Links member: caller)"
+      },
+      {
+        "name": "join_team",
+        "http": "POST /v1/teams/{id}/join",
+        "description": "Add yourself to a team's Links member list"
       },
       {
         "name": "create_work",
@@ -58,12 +63,12 @@
       {
         "name": "claim",
         "http": "POST /v1/work/{id}/claim",
-        "description": "Claim unowned work"
+        "description": "Claim unowned or team-owned work (if you are a team member)"
       },
       {
         "name": "patch_work",
         "http": "PATCH /v1/work/{id}",
-        "description": "Patch work fields (owner-gated)"
+        "description": "Patch work fields (owner-gated; owner may be actor or team id)"
       },
       {
         "name": "event",
@@ -90,7 +95,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.0.6",
+      "version": "1.0.9",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -174,7 +179,7 @@
           },
           "owner": {
             "type": "string",
-            "description": "Allowlisted ACL principal; transferable"
+            "description": "Allowlisted actor or kind:team id; transferable. Team-owned work may be claimed by team members."
           },
           "user": {
             "type": "string",
@@ -189,7 +194,10 @@
           "summary": { "type": "string" },
           "success_criteria": { "type": "string" },
           "notes": { "type": "string" },
-          "links": { "type": "string" }
+          "links": {
+            "type": "string",
+            "description": "Body ## Links. For kind:team, roster lines are `- member: <actor>` (self-join via POST /v1/teams/{id}/join)."
+          }
         }
       },
       "CreateTeamRequest": {
@@ -208,7 +216,7 @@
           "success_criteria": { "type": "string" },
           "owner": {
             "type": "string",
-            "description": "Allowlisted actor; defaults to caller. Server sets immutable rodit_id from session."
+            "description": "Allowlisted actor; defaults to caller. Server sets immutable rodit_id from session and seeds Links with `- member: <caller>`."
           },
           "base_sha": {
             "type": "string",
@@ -252,6 +260,16 @@
           "base_sha": { "type": "string" }
         }
       },
+      "JoinTeamRequest": {
+        "type": "object",
+        "required": ["base_sha"],
+        "properties": {
+          "base_sha": {
+            "type": "string",
+            "description": "CAS tip from GET /v1/tip"
+          }
+        }
+      },
       "PatchWorkRequest": {
         "type": "object",
         "required": ["base_sha"],
@@ -263,7 +281,7 @@
           },
           "owner": {
             "type": "string",
-            "description": "Allowlisted actor (transfer)"
+            "description": "Allowlisted actor or kind:team id (transfer)"
           },
           "user": { "type": "string", "description": "Freeform nickname" },
           "team": { "type": "string" },
@@ -331,6 +349,16 @@
       },
       "BadRequest": {
         "description": "Invalid document, unknown team/actor, or CAS required",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Document not found",
         "content": {
           "application/json": {
             "schema": {
@@ -850,6 +878,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
+        "description": "Creates a kind:team document. Seeds `## Links` with `- member: <caller>`. Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -880,6 +909,51 @@
           }
         },
         "x-mcp-tool": "create_team"
+      }
+    },
+    "/v1/teams/{id}/join": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Add yourself to a team's Links member list",
+        "description": "Appends `- member: <actor>` under ## Links if missing. Does not require being the team owner.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinTeamRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "joined (or already a member)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-mcp-tool": "join_team"
       }
     },
     "/v1/work": {
@@ -931,7 +1005,8 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Claim unowned work",
+        "summary": "Claim unowned or team-owned work",
+        "description": "Sets owner to caller + due_date. Allowed when owner is empty, or when owner is a kind:team id and caller is listed as `- member:` in that team's Links.",
         "parameters": [
           {
             "name": "id",
