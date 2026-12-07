@@ -12,6 +12,7 @@ import {
   authenticate,
   authenticateSync,
   hashApiKey,
+  hashApiKeySha256,
   parseUserRodits,
   resolveRoditActor,
 } from "../src/auth/users.js";
@@ -20,6 +21,7 @@ import { GateError } from "../src/types.js";
 test("plaintext and hashed api keys", () => {
   const plain = "secret-alice";
   const hashed = hashApiKey(plain);
+  assert.match(hashed, /^kdf=scrypt\$/);
   const cfg = authConfigFromParts({
     users: ["alice", "bob"],
     apiKeysRaw: `alice=${hashed},bob=bob-plain`,
@@ -27,6 +29,23 @@ test("plaintext and hashed api keys", () => {
   assert.equal(authenticate(cfg, `Bearer ${plain}`).actor, "alice");
   assert.equal(authenticate(cfg, "Bearer bob-plain").actor, "bob");
   assert.throws(() => authenticate(cfg, "Bearer no"), GateError);
+});
+
+test("legacy sha256 api key hashes still verify", () => {
+  const plain = "legacy-alice";
+  const hashed = hashApiKeySha256(plain);
+  assert.match(hashed, /^sha256:/);
+  const cfg = authConfigFromParts({
+    users: ["alice"],
+    apiKeysRaw: `alice=${hashed}`,
+  });
+  assert.equal(authenticate(cfg, `Bearer ${plain}`).actor, "alice");
+});
+
+test("scrypt hashes use unique salts", () => {
+  const a = hashApiKey("same-secret");
+  const b = hashApiKey("same-secret");
+  assert.notEqual(a, b);
 });
 
 test("breakglass", () => {

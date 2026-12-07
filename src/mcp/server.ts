@@ -21,6 +21,11 @@ function bootService(): { service: AtelierService; actor: string } {
   const store = createRepoStore(cfg);
   store.initIfNeeded();
   const auth = loadAuthFromConfig(cfg);
+  try {
+    store.writeUsersAllowlist(auth.users);
+  } catch {
+    /* ignore */
+  }
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,
@@ -449,8 +454,21 @@ async function main() {
     "list_proposals",
     desc("list_proposals", "List proposals"),
     { actor: z.string().optional() },
-    async ({ actor: filter }) =>
-      ok({ tip: service.tip(), refs: service.listProposals(filter) }),
+    async ({ actor: filter }) => {
+      if (filter && filter !== actor) {
+        return toolError(
+          new GateError(
+            "forbidden",
+            "cannot list another actor's proposals",
+            403,
+          ),
+        );
+      }
+      return ok({
+        tip: service.tip(),
+        refs: service.listProposals(filter || actor),
+      });
+    },
   );
 
   server.tool(

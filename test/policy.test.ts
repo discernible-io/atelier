@@ -125,11 +125,14 @@ test("workflow drift detects missing statuses", () => {
   assert.equal(good.filter((f) => f.severity === "error").length, 0);
 });
 
-test("pre-receive policy blocks main without gate", () => {
+test("pre-receive policy blocks main without gate allow-file", () => {
   const updates = parsePreReceiveStdin("aaa bbb refs/heads/main\n");
   const denied = evaluateReceiveBatch(updates, {});
   assert.equal(denied.ok, false);
-  const allowed = evaluateReceiveBatch(updates, { ATELIER_GATE: "1" });
+  // Env ATELIER_GATE must not authorize main pushes.
+  const envGateIgnored = evaluateReceiveBatch(updates, { ATELIER_GATE: "1" });
+  assert.equal(envGateIgnored.ok, false);
+  const allowed = evaluateReceiveBatch(updates, { gateAllowFile: true });
   assert.equal(allowed.ok, true);
 });
 
@@ -137,12 +140,25 @@ test("pre-receive allows agent proposal refs for actor", () => {
   const updates = parsePreReceiveStdin(
     "0000000000000000000000000000000000000000 abc refs/heads/agent/alice/idea\n",
   );
+  const users = "alice,bob";
   assert.equal(
-    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "alice" }).ok,
+    evaluateReceiveBatch(updates, {
+      ATELIER_ACTOR: "alice",
+      ATELIER_USERS: users,
+    }).ok,
     true,
   );
   assert.equal(
-    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "bob" }).ok,
+    evaluateReceiveBatch(updates, {
+      ATELIER_ACTOR: "bob",
+      ATELIER_USERS: users,
+    }).ok,
+    false,
+  );
+  // Fail closed when actor or users unbound.
+  assert.equal(evaluateReceiveBatch(updates, { ATELIER_USERS: users }).ok, false);
+  assert.equal(
+    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "alice" }).ok,
     false,
   );
 });

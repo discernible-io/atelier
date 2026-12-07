@@ -38,6 +38,17 @@ async function main(): Promise<void> {
   }
 
   const auth = loadAuthFromConfig(cfg);
+  try {
+    store.writeUsersAllowlist(auth.users);
+  } catch (e) {
+    logger.warn("atelier-users allowlist write failed", {
+      component: "git",
+      operation: "startup.writeUsersAllowlist",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,

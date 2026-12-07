@@ -1,8 +1,25 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
 import fs from "node:fs";
 import type { AtelierConfig } from "../config.js";
 import { GateError } from "../types.js";
 import { peerRoditIdFromUser } from "./rodit-id.js";
+
+export type HashedApiKey =
+  | { kind: "sha256"; digest: string; actor: string }
+  | {
+      kind: "scrypt";
+      n: number;
+      r: number;
+      p: number;
+      salt: Buffer;
+      hash: Buffer;
+      actor: string;
+    };
 
 export type AuthConfig = {
   users: string[];
@@ -11,7 +28,8 @@ export type AuthConfig = {
   /** actor name → tokenId */
   actorToRodit: Map<string, string>;
   apiKeys: Map<string, string>;
-  apiKeyHashes: Map<string, string>;
+  /** Stored digests / KDF records (legacy sha256: + kdf=scrypt$). */
+  apiKeyHashes: HashedApiKey[];
   breakglassKey?: string;
   passport?: PassportConfig;
   roditAuthEnabled: boolean;
@@ -50,12 +68,32 @@ function safeEqualHex(a: string, b: string): boolean {
   }
 }
 
+function parseScryptRecord(raw: string, actor: string): HashedApiKey | null {
+  // kdf=scrypt$N=<n>$r=<r>$p=<p>$<saltB64>$<hashB64>
+  const m =
+    /^kdf=scrypt\$N=(\d+)\$r=(\d+)\$p=(\d+)\$([^$]+)\$([^$]+)$/.exec(raw);
+  if (!m) return null;
+  try {
+    return {
+      kind: "scrypt",
+      n: Number(m[1]),
+      r: Number(m[2]),
+      p: Number(m[3]),
+      salt: Buffer.from(m[4], "base64url"),
+      hash: Buffer.from(m[5], "base64url"),
+      actor,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function parseKeyPairs(raw: string): {
   plaintext: Map<string, string>;
-  hashes: Map<string, string>;
+  hashes: HashedApiKey[];
 } {
   const plaintext = new Map<string, string>();
-  const hashes = new Map<string, string>();
+  const hashes: HashedApiKey[] = [];
   for (const part of raw.split(/[,\n]/)) {
     const trimmed = part.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
@@ -65,7 +103,16 @@ function parseKeyPairs(raw: string): {
     const key = trimmed.slice(eq + 1).trim();
     if (!actor || !key) continue;
     if (key.startsWith("sha256:")) {
-      hashes.set(key.slice("sha256:".length).toLowerCase(), actor);
+      hashes.push({
+        kind: "sha256",
+        digest: key.slice("sha256:".length).toLowerCase(),
+        actor,
+      });
+      continue;
+    }
+    if (key.startsWith("kdf=scrypt$")) {
+      const rec = parseScryptRecord(key, actor);
+      if (rec) hashes.push(rec);
       continue;
     }
     plaintext.set(key, actor);
@@ -184,8 +231,26 @@ function matchApiKey(cfg: AuthConfig, token: string): string | undefined {
   const direct = cfg.apiKeys.get(token);
   if (direct) return direct;
   const digest = sha256Hex(token);
-  for (const [hash, actor] of cfg.apiKeyHashes) {
-    if (safeEqualHex(hash, digest)) return actor;
+  for (const rec of cfg.apiKeyHashes) {
+    if (rec.kind === "sha256") {
+      if (safeEqualHex(rec.digest, digest)) return rec.actor;
+      continue;
+    }
+    try {
+      const derived = scryptSync(token, rec.salt, rec.hash.length, {
+        N: rec.n,
+        r: rec.r,
+        p: rec.p,
+      });
+      if (
+        derived.length === rec.hash.length &&
+        timingSafeEqual(derived, rec.hash)
+      ) {
+        return rec.actor;
+      }
+    } catch {
+      /* ignore malformed / unsupported params */
+    }
   }
   return undefined;
 }
@@ -387,6 +452,22 @@ function decodeJwtHeader(token: string): Record<string, unknown> | null {
   }
 }
 
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+
+/** Hash an API key with salted scrypt (preferred). Legacy sha256: still verified. */
 export function hashApiKey(plaintext: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(plaintext, salt, 32, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+  });
+  return `kdf=scrypt$N=${SCRYPT_N}$r=${SCRYPT_R}$p=${SCRYPT_P}$${salt.toString("base64url")}$${hash.toString("base64url")}`;
+}
+
+/** Legacy unsalted digest — kept for migration/tests only. */
+export function hashApiKeySha256(plaintext: string): string {
   return `sha256:${sha256Hex(plaintext)}`;
 }

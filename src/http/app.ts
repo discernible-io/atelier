@@ -375,10 +375,19 @@ export function createApp(
 
   app.get("/v1/proposals", (req, res, next) => {
     try {
-      const actor = req.query.actor as string | undefined;
+      const self = actorOf(req);
+      const requested = req.query.actor as string | undefined;
+      if (requested && requested !== self && !bg(req)) {
+        throw new GateError(
+          "forbidden",
+          "cannot list another actor's proposals",
+          403,
+        );
+      }
+      const filter = requested || self;
       res.json({
         tip: service.tip(),
-        refs: service.listProposals(actor),
+        refs: service.listProposals(filter),
       });
     } catch (e) {
       next(e);

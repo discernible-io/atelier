@@ -1,7 +1,13 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { GateError } from "../types.js";
+import { parseDocument } from "../docs/parse.js";
+import { GateError, type Frontmatter } from "../types.js";
+import {
+  EMPTY_TREE_SHA,
+  validateAgentTreeDelta,
+  ZERO_SHA,
+} from "./content-policy.js";
 import type { FileChange, HistoryEntry, RepoStore } from "./types.js";
 
 export type GitStoreConfig = {
@@ -95,16 +101,16 @@ export class GitStore implements RepoStore {
     }
   }
 
-  private gitEnv(actor: string, gate = false): NodeJS.ProcessEnv {
+  private gitEnv(actor: string, _gate = false): NodeJS.ProcessEnv {
     const name = this.cfg.authorName || "atelier-gate";
     const email = this.cfg.authorEmail || "atelier@local";
+    // Gate authority is atelier-gate.allow (withGateAllow), not ATELIER_GATE env.
     return {
       GIT_AUTHOR_NAME: name,
       GIT_AUTHOR_EMAIL: email,
       GIT_COMMITTER_NAME: name,
       GIT_COMMITTER_EMAIL: email,
       ATELIER_ACTOR: actor,
-      ...(gate ? { ATELIER_GATE: "1" } : {}),
     };
   }
 
@@ -230,6 +236,16 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     fs.writeFileSync(dest, script, { mode: 0o755 });
   }
 
+  writeUsersAllowlist(users: string[]): void {
+    const cleaned = users.map((u) => u.trim()).filter(Boolean);
+    fs.mkdirSync(this.cfg.bareDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(this.cfg.bareDir, "atelier-users"),
+      `${cleaned.join(",")}\n`,
+      "utf8",
+    );
+  }
+
   listProposalRefs(actorFilter?: string): string[] {
     let out: string;
     try {
@@ -255,10 +271,11 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     message: string,
   ): string {
     const normalized = ref.startsWith("refs/") ? ref : `refs/heads/${ref}`;
-    if (!normalized.startsWith("refs/heads/agent/")) {
+    const actorMatch = /^refs\/heads\/agent\/([^/]+)\/.+/.exec(normalized);
+    if (!actorMatch || actorMatch[1] !== actor) {
       throw new GateError(
         "forbidden",
-        "only refs/heads/agent/<actor>/* may be promoted",
+        `only refs/heads/agent/${actor}/* may be promoted by ${actor}`,
         403,
       );
     }
@@ -285,6 +302,14 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
       );
     }
 
+    const content = validateAgentTreeDelta(tip || ZERO_SHA, proposalSha, {
+      cwd: this.cfg.bareDir,
+    });
+    if (!content.ok) {
+      throw new GateError("forbidden", content.message, 403);
+    }
+
+    const tipBeforeMerge = tip;
     runGit(
       ["merge", "--no-ff", "-m", `${message}\n\nActor: ${actor}`, proposalSha],
       {
@@ -292,9 +317,106 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
         env: this.gitEnv(actor, true),
       },
     );
+    this.assertPromotedDocs(actor, tipBeforeMerge);
     runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
     this.pushMain(actor);
     return this.tipSha();
+  }
+
+  /**
+   * After merge, reject forged ownership/approval/events and duplicate ids
+   * before publishing to canonical main.
+   */
+  private assertPromotedDocs(actor: string, baseSha: string): void {
+    const against = baseSha || EMPTY_TREE_SHA;
+    let changed = "";
+    try {
+      changed = runGit(
+        ["diff", "--name-only", "--diff-filter=ACMR", against, "HEAD"],
+        { cwd: this.cfg.workTree },
+      );
+    } catch {
+      changed = "";
+    }
+    const paths = changed
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const p of paths) {
+      if (!p.endsWith(".md")) {
+        throw new GateError(
+          "forbidden",
+          `atelier: path not allowed in agent proposal: ${p}`,
+          403,
+        );
+      }
+      if (!p.startsWith("work/") && !p.startsWith("teams/")) {
+        // Allow gate-owned meta/README only if unchanged from tip; changed
+        // non-work/teams paths from a proposal are rejected.
+        if (p === "README.md" || p.startsWith("meta/")) {
+          throw new GateError(
+            "forbidden",
+            `atelier: path not allowed in agent proposal: ${p}`,
+            403,
+          );
+        }
+        throw new GateError(
+          "forbidden",
+          `atelier: path not allowed in agent proposal: ${p}`,
+          403,
+        );
+      }
+    }
+
+    for (const p of paths) {
+      if (!p.startsWith("work/") && !p.startsWith("teams/")) continue;
+      const raw = this.readFile(p);
+      if (raw === null) continue;
+      let fm: Frontmatter;
+      try {
+        fm = parseDocument(p, raw).frontmatter;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        throw new GateError(
+          "invalid_document",
+          `promoted ${p} failed parse: ${msg}`,
+        );
+      }
+      let baseFm: Frontmatter | null = null;
+      if (baseSha) {
+        try {
+          const baseRaw = runGit(["show", `${baseSha}:${p}`], {
+            cwd: this.cfg.workTree,
+          });
+          baseFm = parseDocument(p, baseRaw).frontmatter;
+        } catch {
+          baseFm = null;
+        }
+      }
+      assertFrontmatterProvenance(actor, fm, baseFm);
+    }
+
+    const byId = new Map<string, string>();
+    for (const p of this.listMarkdownFiles()) {
+      if (!p.startsWith("work/") && !p.startsWith("teams/")) continue;
+      const raw = this.readFile(p);
+      if (raw === null) continue;
+      let id: string;
+      try {
+        id = parseDocument(p, raw).frontmatter.id;
+      } catch {
+        continue;
+      }
+      const prior = byId.get(id);
+      if (prior && prior !== p) {
+        throw new GateError(
+          "invalid_document",
+          `duplicate document id ${id} at ${prior} and ${p}`,
+        );
+      }
+      byId.set(id, p);
+    }
   }
 
   private withGateAllow<T>(fn: () => T): T {
@@ -340,6 +462,65 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
 
 export function createLocalStore(cfg: GitStoreConfig): GitStore {
   return new GitStore(cfg);
+}
+
+function eventKey(e: { at: string; by: string; type: string }): string {
+  return `${e.at}|${e.by}|${e.type}`;
+}
+
+/** Promoted frontmatter must be attributable to the promoting actor. */
+export function assertFrontmatterProvenance(
+  actor: string,
+  fm: Frontmatter,
+  base: Frontmatter | null,
+): void {
+  const allowedOwners = new Set<string>(["", actor]);
+  if (base) allowedOwners.add(base.owner);
+  if (!allowedOwners.has(fm.owner)) {
+    throw new GateError(
+      "forbidden",
+      `promoted owner '${fm.owner}' is not attributable to ${actor}`,
+      403,
+    );
+  }
+
+  const allowedApproved = new Set<string | null>([null, actor]);
+  if (base) allowedApproved.add(base.approved_by);
+  if (!allowedApproved.has(fm.approved_by)) {
+    throw new GateError(
+      "forbidden",
+      `promoted approved_by '${fm.approved_by}' is not attributable to ${actor}`,
+      403,
+    );
+  }
+
+  if (base) {
+    if (fm.rodit_id !== base.rodit_id) {
+      throw new GateError(
+        "forbidden",
+        `promoted rodit_id may not change (was '${base.rodit_id}', got '${fm.rodit_id}')`,
+        403,
+      );
+    }
+  } else if (fm.rodit_id && fm.rodit_id !== actor) {
+    throw new GateError(
+      "forbidden",
+      `promoted rodit_id '${fm.rodit_id}' must equal promoting actor ${actor}`,
+      403,
+    );
+  }
+
+  const baseKeys = new Set((base?.events ?? []).map(eventKey));
+  for (const ev of fm.events) {
+    if (baseKeys.has(eventKey(ev))) continue;
+    if (ev.by !== actor) {
+      throw new GateError(
+        "forbidden",
+        `promoted event by '${ev.by}' is not attributable to ${actor}`,
+        403,
+      );
+    }
+  }
 }
 
 function shellQuote(value: string): string {

@@ -29,6 +29,8 @@ export interface RepoStore {
    * (absolute path to pre-receive-cli entry).
    */
   installPreReceiveHook(cliAbsolutePath: string, runner?: string): void;
+  /** Write bare-repo ATELIER_USERS allowlist file consumed by pre-receive. */
+  writeUsersAllowlist(users: string[]): void;
   /** Promote an agent proposal ref into main via fast-forward or merge commit. */
   promoteProposal(
     ref: string,

@@ -2,12 +2,14 @@
  * Shared push policy for bare-repo pre-receive hook and HTTP promote path.
  *
  * Rules:
- * - Direct pushes to main/master are denied (gate writes via local worktree push
- *   with ATELIER_GATE=1, or via promote API).
+ * - Direct pushes to main/master are denied unless the service-controlled
+ *   atelier-gate.allow marker is present (env ATELIER_GATE is ignored).
  * - Agent pushes may only update refs/heads/agent/<actor>/* where <actor>
- *   matches ATELIER_ACTOR (or the ref actor segment when unset).
- * - Deletes of main are denied.
- * - Non-markdown blobs in new commits are denied for agent refs.
+ *   matches a bound ATELIER_ACTOR (fail closed when unset).
+ * - ATELIER_USERS allowlist is required and fail-closed when empty.
+ * - Deletes of main are denied; foreign proposal deletes require bound actor.
+ * - Non-markdown / disallowed paths in agent refs are enforced by the CLI
+ *   via content-policy (not this pure policy module).
  */
 
 export type ReceiveUpdate = {
@@ -17,10 +19,11 @@ export type ReceiveUpdate = {
 };
 
 export type PolicyEnv = {
+  /** @deprecated Ignored — gate authority is gateAllowFile only. */
   ATELIER_GATE?: string;
   ATELIER_ACTOR?: string;
   ATELIER_USERS?: string;
-  /** When true, treat as gate (mirrors atelier-gate.allow file). */
+  /** When true, treat as gate (atelier-gate.allow marker in bare repo). */
   gateAllowFile?: boolean;
 };
 
@@ -28,22 +31,27 @@ const ZERO = "0000000000000000000000000000000000000000";
 
 export type PolicyVerdict = { ok: true } | { ok: false; message: string };
 
+function parseUsers(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function evaluateReceiveUpdate(
   update: ReceiveUpdate,
   env: PolicyEnv,
 ): PolicyVerdict {
-  const { oldSha, newSha, ref } = update;
-  const isGate =
-    env.ATELIER_GATE === "1" ||
-    env.ATELIER_GATE === "true" ||
-    env.gateAllowFile === true;
+  const { newSha, ref } = update;
+  const isGate = env.gateAllowFile === true;
 
   if (ref === "refs/heads/main" || ref === "refs/heads/master") {
     if (!isGate) {
       return {
         ok: false,
         message:
-          "atelier: pushes to main are denied — use the gate HTTP/MCP API (or ATELIER_GATE=1 for break-glass)",
+          "atelier: pushes to main are denied — use the gate HTTP/MCP API (atelier-gate.allow)",
       };
     }
     return { ok: true };
@@ -52,35 +60,36 @@ export function evaluateReceiveUpdate(
   const agentMatch = /^refs\/heads\/agent\/([^/]+)\/(.+)$/.exec(ref);
   if (agentMatch) {
     const refActor = agentMatch[1];
-    if (newSha === ZERO) {
-      // allow delete of own proposal refs
-      if (env.ATELIER_ACTOR && env.ATELIER_ACTOR !== refActor) {
-        return {
-          ok: false,
-          message: `atelier: cannot delete another actor's proposal ref (${refActor})`,
-        };
-      }
-      return { ok: true };
+    if (!env.ATELIER_ACTOR) {
+      return {
+        ok: false,
+        message:
+          "atelier: ATELIER_ACTOR not bound to the pusher; agent ref rejected",
+      };
     }
-    if (env.ATELIER_ACTOR && env.ATELIER_ACTOR !== refActor) {
+    const users = parseUsers(env.ATELIER_USERS);
+    if (!users.length) {
+      return {
+        ok: false,
+        message:
+          "atelier: ATELIER_USERS allowlist missing or empty; agent ref rejected",
+      };
+    }
+    if (!users.includes(refActor)) {
+      return {
+        ok: false,
+        message: `atelier: actor ${refActor} not in ATELIER_USERS`,
+      };
+    }
+    if (env.ATELIER_ACTOR !== refActor) {
       return {
         ok: false,
         message: `atelier: actor ${env.ATELIER_ACTOR} may only push refs/heads/agent/${env.ATELIER_ACTOR}/*`,
       };
     }
-    if (env.ATELIER_USERS) {
-      const users = env.ATELIER_USERS.split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (users.length && !users.includes(refActor)) {
-        return {
-          ok: false,
-          message: `atelier: actor ${refActor} not in ATELIER_USERS`,
-        };
-      }
-    }
-    if (oldSha === ZERO) {
-      // create ok
+    if (newSha === ZERO) {
+      // delete of own proposal ref (actor already matched)
+      return { ok: true };
     }
     return { ok: true };
   }

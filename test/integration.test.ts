@@ -27,6 +27,7 @@ before(async () => {
   if (fs.existsSync(cli) && fs.existsSync(tsx)) {
     store.installPreReceiveHook(cli, tsx);
   }
+  store.writeUsersAllowlist(["alice", "bob"]);
 
   const auth = authConfigFromParts({
     users: ["alice", "bob"],
@@ -352,6 +353,40 @@ test("workflow repair seeds system team and clears drift", async () => {
   });
   assert.equal(work.status, 201);
   assert.equal(work.json.doc.team, "atelier");
+});
+
+test("proposals list is scoped; cross-actor promote forbidden", async () => {
+  const mine = await api("GET", "/v1/proposals");
+  assert.equal(mine.status, 200);
+  assert.ok(Array.isArray(mine.json.refs));
+  assert.ok(
+    mine.json.refs.every((r: string) =>
+      r.startsWith("refs/heads/agent/alice/"),
+    ),
+  );
+
+  const foreign = await api("GET", "/v1/proposals?actor=bob");
+  assert.equal(foreign.status, 403);
+
+  const asBob = await api(
+    "GET",
+    "/v1/proposals",
+    undefined,
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(asBob.status, 200);
+  assert.ok(
+    asBob.json.refs.every((r: string) => r.startsWith("refs/heads/agent/bob/")),
+  );
+
+  const tip = await api("GET", "/v1/tip");
+  const promote = await api("POST", "/v1/proposals/promote", {
+    ref: "refs/heads/agent/bob/nope",
+    base_sha: tip.json.sha,
+    message: "should fail",
+  });
+  assert.equal(promote.status, 403);
+  assert.equal(promote.json.error.code, "FORBIDDEN");
 });
 
 test("health and openapi", async () => {
