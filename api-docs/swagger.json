@@ -160,14 +160,26 @@
           "status": { "type": "string", "enum": ["Open", "Closed"] },
           "close_reason": {
             "type": ["string", "null"],
-            "enum": ["Completed", "Authoritative", "Abandoned", "Duplicated", null]
+            "enum": [
+              "Completed",
+              "Authoritative",
+              "Abandoned",
+              "Duplicated",
+              null
+            ]
           },
           "rodit_id": {
             "type": "string",
             "description": "Immutable subject/creator id set from session on create (allowlisted rodit_id or API-key actor)"
           },
-          "owner": { "type": "string", "description": "Allowlisted ACL principal; transferable" },
-          "user": { "type": "string", "description": "Freeform nickname (not allowlisted)" },
+          "owner": {
+            "type": "string",
+            "description": "Allowlisted ACL principal; transferable"
+          },
+          "user": {
+            "type": "string",
+            "description": "Freeform nickname (not allowlisted)"
+          },
           "team": { "type": "string" },
           "due_date": { "type": ["string", "null"] },
           "approved_by": { "type": ["string", "null"] },
@@ -184,24 +196,48 @@
         "type": "object",
         "required": ["name", "user", "success_criteria", "base_sha"],
         "properties": {
-          "name": { "type": "string", "description": "Team display name (also default summary)" },
-          "user": { "type": "string", "description": "Freeform nickname (not allowlisted)" },
+          "name": {
+            "type": "string",
+            "description": "Team display name (also default summary)"
+          },
+          "user": {
+            "type": "string",
+            "description": "Freeform nickname (not allowlisted)"
+          },
           "summary": { "type": "string" },
           "success_criteria": { "type": "string" },
-          "owner": { "type": "string", "description": "Allowlisted actor; defaults to caller. Server sets immutable rodit_id from session." },
-          "base_sha": { "type": "string", "description": "CAS tip from GET /v1/tip" }
+          "owner": {
+            "type": "string",
+            "description": "Allowlisted actor; defaults to caller. Server sets immutable rodit_id from session."
+          },
+          "base_sha": {
+            "type": "string",
+            "description": "CAS tip from GET /v1/tip"
+          }
         }
       },
       "CreateWorkRequest": {
         "type": "object",
         "required": ["user", "team", "summary", "success_criteria", "base_sha"],
         "properties": {
-          "user": { "type": "string", "description": "Freeform nickname (not allowlisted)" },
-          "team": { "type": "string", "description": "Existing kind:team document id (system team id: atelier)" },
+          "user": {
+            "type": "string",
+            "description": "Freeform nickname (not allowlisted)"
+          },
+          "team": {
+            "type": "string",
+            "description": "Existing kind:team document id (system team id: atelier)"
+          },
           "summary": { "type": "string" },
           "success_criteria": { "type": "string" },
-          "owner": { "type": "string", "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session." },
-          "due_date": { "type": ["string", "null"], "description": "YYYY-MM-DD; required when owner set" },
+          "owner": {
+            "type": "string",
+            "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
+          },
+          "due_date": {
+            "type": ["string", "null"],
+            "description": "YYYY-MM-DD; required when owner set"
+          },
           "inspired_by": { "type": ["string", "null"] },
           "notes": { "type": "string" },
           "links": { "type": "string" },
@@ -225,7 +261,10 @@
             "type": "string",
             "description": "Immutable; rejected if changed from the document value"
           },
-          "owner": { "type": "string", "description": "Allowlisted actor (transfer)" },
+          "owner": {
+            "type": "string",
+            "description": "Allowlisted actor (transfer)"
+          },
           "user": { "type": "string", "description": "Freeform nickname" },
           "team": { "type": "string" },
           "due_date": { "type": ["string", "null"] },
@@ -242,7 +281,10 @@
         "required": ["base_sha"],
         "properties": {
           "base_sha": { "type": "string" },
-          "duplicate_of": { "type": "string", "description": "Required for event type duplicate" }
+          "duplicate_of": {
+            "type": "string",
+            "description": "Required for event type duplicate"
+          }
         }
       },
       "PromoteProposalRequest": {

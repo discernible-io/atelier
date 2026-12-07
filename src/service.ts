@@ -8,13 +8,13 @@ import { parseDocument, pathFor, renderDocument } from "./docs/parse.js";
 import { type ListDocsQuery, filterAndSortDocs } from "./docs/query.js";
 import type { RepoStore } from "./git/types.js";
 import {
+  type FireableEventType,
   assertAntiZombie,
   assertApprovedByActor,
   assertCanAct,
   assertFireableEventType,
   assertWorkRequiredFields,
   closedEditWarning,
-  type FireableEventType,
   isActive,
   isBacklog,
   isOverdue,

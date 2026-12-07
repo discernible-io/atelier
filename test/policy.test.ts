@@ -156,7 +156,10 @@ test("pre-receive allows agent proposal refs for actor", () => {
     false,
   );
   // Fail closed when actor or users unbound.
-  assert.equal(evaluateReceiveBatch(updates, { ATELIER_USERS: users }).ok, false);
+  assert.equal(
+    evaluateReceiveBatch(updates, { ATELIER_USERS: users }).ok,
+    false,
+  );
   assert.equal(
     evaluateReceiveBatch(updates, { ATELIER_ACTOR: "alice" }).ok,
     false,

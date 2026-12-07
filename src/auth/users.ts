@@ -70,8 +70,9 @@ function safeEqualHex(a: string, b: string): boolean {
 
 function parseScryptRecord(raw: string, actor: string): HashedApiKey | null {
   // kdf=scrypt$N=<n>$r=<r>$p=<p>$<saltB64>$<hashB64>
-  const m =
-    /^kdf=scrypt\$N=(\d+)\$r=(\d+)\$p=(\d+)\$([^$]+)\$([^$]+)$/.exec(raw);
+  const m = /^kdf=scrypt\$N=(\d+)\$r=(\d+)\$p=(\d+)\$([^$]+)\$([^$]+)$/.exec(
+    raw,
+  );
   if (!m) return null;
   try {
     return {

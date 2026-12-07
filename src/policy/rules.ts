@@ -1,8 +1,4 @@
-import type {
-  AtelierDocument,
-  EventType,
-  Frontmatter,
-} from "../types.js";
+import type { AtelierDocument, EventType, Frontmatter } from "../types.js";
 import { GateError } from "../types.js";
 
 /** Status events agents may fire via POST /v1/work/{id}/events/{type} (not create). */
@@ -18,7 +14,9 @@ export type FireableEventType = (typeof FIREABLE_EVENT_TYPES)[number];
 
 const FIREABLE = new Set<string>(FIREABLE_EVENT_TYPES);
 
-export function assertFireableEventType(type: string): asserts type is FireableEventType {
+export function assertFireableEventType(
+  type: string,
+): asserts type is FireableEventType {
   if (!FIREABLE.has(type)) {
     throw new GateError(
       "invalid_event",

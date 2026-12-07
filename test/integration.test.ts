@@ -194,11 +194,9 @@ test("CAS required and error envelope", async () => {
   assert.ok(hist.json.events.length >= 1);
   assert.ok(Array.isArray(hist.json.commits));
 
-  const bogus = await api(
-    "POST",
-    `/v1/work/${work.json.doc.id}/events/bogus`,
-    { base_sha: claimed.json.tip },
-  );
+  const bogus = await api("POST", `/v1/work/${work.json.doc.id}/events/bogus`, {
+    base_sha: claimed.json.tip,
+  });
   assert.equal(bogus.status, 400);
   assert.equal(bogus.json.error.code, "INVALID_EVENT");
   assert.match(bogus.json.error.message, /unknown event type/);
@@ -334,8 +332,9 @@ test("workflow repair seeds system team and clears drift", async () => {
   const drift = await api("GET", "/v1/workflow/drift");
   assert.equal(drift.status, 200);
   assert.equal(
-    drift.json.findings.filter((f: { severity: string }) => f.severity === "error")
-      .length,
+    drift.json.findings.filter(
+      (f: { severity: string }) => f.severity === "error",
+    ).length,
     0,
   );
 
@@ -368,12 +367,9 @@ test("proposals list is scoped; cross-actor promote forbidden", async () => {
   const foreign = await api("GET", "/v1/proposals?actor=bob");
   assert.equal(foreign.status, 403);
 
-  const asBob = await api(
-    "GET",
-    "/v1/proposals",
-    undefined,
-    { authorization: "Bearer bob-dev-key" },
-  );
+  const asBob = await api("GET", "/v1/proposals", undefined, {
+    authorization: "Bearer bob-dev-key",
+  });
   assert.equal(asBob.status, 200);
   assert.ok(
     asBob.json.refs.every((r: string) => r.startsWith("refs/heads/agent/bob/")),

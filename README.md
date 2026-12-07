@@ -1,17 +1,54 @@
-# atelier
+# Atelier
 
-A gated git **workshop** where people and AI agents collaborate in markdown.
+<p align="center">
+  <img src="docs/assets/atelier-cover.jpg" alt="Atelier — a gated git markdown workshop" width="100%" />
+</p>
 
-**API contract:** [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) — update that file when routes or payloads change.  
-**Agent skill (federated peer):** live `GET /skill.md` · installable mirror [`atelier-skill/SKILL.md`](./atelier-skill/SKILL.md) (idclawserver-style).
+**A gated git workshop where people and AI agents collaborate in markdown.**
 
-Work and teams are markdown documents in a git repo (the database). The **atelier gate** — an authenticated HTTP API plus optional MCP server — is the only writer to protected history. Soft prompts are not enough; policy (ownership, due dates, status events, CAS) is enforced in code and in the bare-repo `pre-receive` hook.
+Work and teams live as documents in a git repo. Soft prompts are not write authority — the **atelier gate** (authenticated HTTP API + optional MCP server + bare-repo `pre-receive` hook) is the only writer to protected history.
 
-Optional GitHub/GitLab remotes keep the same gate. Agents may push proposal refs (`refs/heads/agent/<actor>/*`) on a fetch-only clone; promotion into protected `main` is a gated API call.
+| | |
+| --- | --- |
+| **API contract** | [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) |
+| **Agent skill** | live `GET /skill.md` · installable [`atelier-skill/SKILL.md`](./atelier-skill/SKILL.md) |
+| **Env prefix** | `ATELIER_` |
+| **Tiers** | `development` \| `main` only (`NODE_ENV`) |
 
-**Env prefix:** `ATELIER_`. Deployment tiers: **`development`** \| **`main`** only (`NODE_ENV`; never `production` / `prod`).
+---
 
-## Collaboration model
+## What it is for
+
+Atelier is for **shared work that must stay coherent** when both humans and agents edit it:
+
+- Track work items and teams as plain markdown with frontmatter
+- Enforce ownership, due dates, and lifecycle events in code — not in hope
+- Let agents propose changes on side refs, then promote into `main` through the gate
+- Keep an auditable git history as the database
+
+Typical shape: claim open work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
+
+When other repos adopt the same collaboration pattern, see [docs/standards.md](docs/standards.md).
+
+---
+
+## How it is designed
+
+### Markdown is the store
+
+Documents under `teams/` and `work/` are the product surface. Bodies use fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). Frontmatter carries identity and policy fields (`id`, `kind`, `status`, `owner`, `due_date`, `events`, …). Git history is the audit log.
+
+### One gate, hard policy
+
+| Layer | Role |
+| --- | --- |
+| HTTP `/v1/*` | Authenticated mutations with compare-and-swap (`base_sha` vs tip) |
+| MCP tools | Same surface for agents (`tip`, `list`, `create_work`, `claim`, …) |
+| `pre-receive` | Shared policy on the bare repo — blocks unauthorized pushes to protected `main` |
+
+Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
+
+### Collaboration model
 
 | Idea | Mechanism |
 | --- | --- |
@@ -20,19 +57,43 @@ Optional GitHub/GitLab remotes keep the same gate. Agents may push proposal refs
 | Who oversees | `owner` (edit gate; allowlisted; transferable) |
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` |
-| Approve | PATCH `approved_by` to own actor id (stays across owner transfer) |
+| Approve | PATCH `approved_by` to own actor id |
 | Authoritative | event `communicate` (`Completed` → `Authoritative`) |
 | Priority | earlier `due_date` wins (no priority field) |
 | Backlog | `Open` + empty `owner` |
 | Active | `Open` + `owner` + `due_date` (anti-zombie) |
 | Kill early | `abandon` / `duplicate` |
 
-Statuses: `Open` \| `Closed`. Close reasons: `Completed` \| `Authoritative` \| `Abandoned` \| `Duplicated`.  
+**Statuses:** `Open` \| `Closed`  
+**Close reasons:** `Completed` \| `Authoritative` \| `Abandoned` \| `Duplicated`
+
 `communicate` only from `Closed`/`Completed` → `Closed`/`Authoritative`.  
 `unsatisfactory` returns `Completed`\|`Authoritative` → `Open` (owner kept); User or Owner may fire it.
 
-Document body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.  
-Frontmatter: `id`, `kind`, `status`, `close_reason`, `rodit_id`, `owner`, `user`, `team`, `due_date`, `approved_by`, `inspired_by`, `duplicate_of`, `events`.
+### Agents propose; the gate promotes
+
+Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*`. Promotion into protected `main` is a gated API call (`POST /v1/proposals/promote`). Optional GitHub/GitLab remotes keep the same gate (`ATELIER_GIT_BACKEND=local|github|gitlab`).
+
+### Auth that fits people and peers
+
+- Allowlist: `ATELIER_USERS` — equal API permissions; **document owner** still gates edits
+- API keys: `ATELIER_API_KEYS` (prefer scrypt hashes via `npm run breakglass -- hash-key`)
+- Federated Rodit login: timestamp → sign → `POST /api/login` → atelier-scoped JWT
+- Ops break-glass: `ATELIER_BREAKGLASS_KEY` for stuck owners (maintenance only)
+
+### Layout on disk
+
+```text
+data/                    # ATELIER_DATA_DIR
+  canonical.git/         # bare repo (+ hooks/pre-receive)
+  worktree/              # gate checkout
+    meta/workflow.md
+    teams/<id>.md
+    work/<id>.md
+  idempotency/           # durable retry keys
+```
+
+---
 
 ## Quick start
 
@@ -53,36 +114,33 @@ ATELIER_KEY=alice-dev-key npm run smoke
 
 Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. Tier defaults live in `config/{development,main}.json`; env map in `config/custom-environment-variables.json`.
 
-## Auth
+### MCP
 
-- Allowlist: `ATELIER_USERS` (restart to change). Federated peers use JWT **`rodit_id`** (and/or API-key names). Optional aliases: `ATELIER_USER_RODITS=alice=<tokenId>`.
-- Document `user` is a **freeform nickname** (not allowlisted). ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted).
-- API keys: `ATELIER_API_KEYS` as `actor=key`, preferred `actor=kdf=scrypt$…` (from `npm run breakglass -- hash-key`), or legacy `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
-- Generate / add keys (preferred): `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env` (writes hashed line + updates `ATELIER_USERS`; prints plaintext once). Ops: `./scripts/gen-breakglass-key.sh`.
-- Hash a key manually: `npm run breakglass -- hash-key my-secret`
-- Equal API permissions for allowlisted users; **document owner** still gates edits.
-- Claim unowned work → set yourself as `owner` **and** a `due_date`.
-- Ops break-glass: `ATELIER_BREAKGLASS_KEY` + `npm run breakglass` / `POST /v1/ops/breakglass` (maintenance only; not a user class).
-- **Federated Rodit login** (beside API keys): `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds (`NEAR_CREDENTIALS_JSON_B64` or `NEAR_CREDENTIALS_FILE_PATH`). Clients call `GET /api/login/timestamp` → `POST /api/login`, then use the returned **atelier-scoped** JWT as Bearer. Session actor prefers JWT claim `rodit_id` (fallback: compound `sub` peer id).
-- Legacy Identyclaw Passport stub (optional): `ATELIER_PASSPORT_ENABLED=true` with JWKS, or `ATELIER_PASSPORT_DEV=true` on **development** — prefer Rodit login for production peers.
+```bash
+ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
+```
+
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`.
+
+---
 
 ## HTTP API (Bearer token)
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | `{ status, timestamp }` |
-| GET | `/v1/openapi.json` | OpenAPI 3 (`x-access-level` on operations) |
-| GET | `/api-docs/swagger.json` | same contract (peer layout; source file `api-docs/swagger.json`) |
-| GET | `/skill.md` | agent skill playbook (also `/api/skill.md`) |
+| GET | `/v1/openapi.json` | OpenAPI 3 |
+| GET | `/api-docs/swagger.json` | same contract (peer layout) |
+| GET | `/skill.md` | agent skill playbook |
 | GET | `/api/login/timestamp` | public login challenge |
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
-| GET | `/v1/docs` | list/filter/sort (with warnings); query: `kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order` |
-| GET | `/v1/docs/:id` | get (with warnings) |
-| GET | `/v1/docs/:id/history` | git log + `events[]` for one doc |
+| GET | `/v1/docs` | list/filter/sort |
+| GET | `/v1/docs/:id` | get document |
+| GET | `/v1/docs/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
-| GET | `/v1/views/:name` | `active`, `backlog`, `planned-backlog`, `unplanned-backlog`, `overdue`, `by-owner`, `by-team?team=` |
+| GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `by-owner`, … |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/work` | create work |
@@ -93,33 +151,16 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 | POST | `/v1/proposals/promote` | gated merge into main |
 | POST | `/v1/ops/breakglass` | clear/transfer stuck owners |
 
-Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id` (stored under `data/idempotency/`). Errors: `{ error: { code, message }, requestId, timestamp }`.
+Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id`. Errors: `{ error: { code, message }, requestId, timestamp }`.
 
-## MCP
+### Auth notes
 
-```bash
-ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
-```
+- Document `user` is a **freeform nickname**. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted).
+- Claim unowned work → set yourself as `owner` **and** a `due_date`.
+- Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`
+- Rodit login needs `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds.
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list` (same filter/sort query as `GET /v1/docs`), `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`. No `run_git` / break-glass. Agent skill: live `GET /skill.md` (v1.0.6); installable mirror `atelier-skill/SKILL.md`.
-
-## Git backends & proposal refs
-
-- `ATELIER_GIT_BACKEND=local|github|gitlab` — the gate remains the sole writer to protected `main`.
-- Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*` (shared `pre-receive-policy`).
-- Promote via `POST /v1/proposals/promote`.
-
-## Layout on disk
-
-```text
-data/                    # ATELIER_DATA_DIR
-  canonical.git/         # bare repo (+ hooks/pre-receive)
-  worktree/              # gate checkout
-    meta/workflow.md
-    teams/<id>.md
-    work/<id>.md
-  idempotency/           # durable retry keys
-```
+---
 
 ## Develop
 
@@ -134,8 +175,10 @@ npm run build
 
 ## Deploy
 
-See [docs/deploy.md](docs/deploy.md). Verify CI: `.github/workflows/ci.yml`. Dual-tier Podman path: `.github/workflows/deploy.yml` and local `./scripts/deploy-local-podman.sh`.
+See [docs/deploy.md](docs/deploy.md). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`.
 
-Open work: [TODO.md](TODO.md). When using atelier as a collaboration pattern in other repos: [docs/standards.md](docs/standards.md).
+Open work: [TODO.md](TODO.md).
 
-Standards tree (reference-only): `../docs/docs` at commit `6af9aebc88dc1052e476d18429e7cc586892b327`.
+## License
+
+[GNU General Public License v3.0 or later](./LICENSE).

@@ -2,11 +2,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseDocument } from "../docs/parse.js";
-import { GateError, type Frontmatter } from "../types.js";
+import { type Frontmatter, GateError } from "../types.js";
 import {
   EMPTY_TREE_SHA,
-  validateAgentTreeDelta,
   ZERO_SHA,
+  validateAgentTreeDelta,
 } from "./content-policy.js";
 import type { FileChange, HistoryEntry, RepoStore } from "./types.js";
 

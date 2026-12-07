@@ -80,8 +80,7 @@ Events: create|complete|abandon|duplicate|unsatisfactory
     service
       .checkWorkflowDrift()
       .some(
-        (f) =>
-          f.severity === "error" && f.message.includes("Authoritative"),
+        (f) => f.severity === "error" && f.message.includes("Authoritative"),
       ),
   );
 

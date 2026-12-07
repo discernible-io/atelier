@@ -56,8 +56,7 @@ export function validateAgentTreeDelta(
   opts: { gitDir?: string; cwd?: string },
 ): ContentVerdict {
   if (!newSha || newSha === ZERO_SHA) return { ok: true };
-  const old =
-    !oldSha || oldSha === ZERO_SHA ? EMPTY_TREE_SHA : oldSha;
+  const old = !oldSha || oldSha === ZERO_SHA ? EMPTY_TREE_SHA : oldSha;
   const env = opts.gitDir ? { GIT_DIR: opts.gitDir } : undefined;
   const cwd = opts.cwd;
   const listed = runGit(
@@ -70,7 +69,10 @@ export function validateAgentTreeDelta(
       message: `atelier: cannot inspect proposal tree: ${listed.stderr}`,
     };
   }
-  const paths = listed.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  const paths = listed.stdout
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
   for (const p of paths) {
     const pathVerdict = validateAgentPath(p);
     if (!pathVerdict.ok) return pathVerdict;

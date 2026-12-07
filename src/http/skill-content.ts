@@ -40,8 +40,7 @@ function ensurePublicPort(
   if (host.includes(":")) return host;
   const port = (forwardedPort || "").trim();
   if (!port) return host;
-  const defaultPort =
-    proto === "https" ? "443" : proto === "http" ? "80" : "";
+  const defaultPort = proto === "https" ? "443" : proto === "http" ? "80" : "";
   if (defaultPort && port === defaultPort) return host;
   return `${host}:${port}`;
 }

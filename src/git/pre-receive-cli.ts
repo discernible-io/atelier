@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { validateAgentTreeDelta, ZERO_SHA } from "./content-policy.js";
+import { ZERO_SHA, validateAgentTreeDelta } from "./content-policy.js";
 import {
   evaluateReceiveBatch,
   parsePreReceiveStdin,
