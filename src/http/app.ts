@@ -9,6 +9,7 @@ import {
   actorFromRoditUser,
   authenticateSync,
 } from "../auth/users.js";
+import { parseListDocsQuery } from "../docs/query.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicDoc } from "../service.js";
 import { GateError } from "../types.js";
@@ -166,15 +167,21 @@ export function createApp(
     res.json({ sha: service.tip() });
   });
 
-  app.get("/v1/docs", (_req, res) => {
-    const docs = service.listAll();
-    res.json({
-      tip: service.tip(),
-      docs: docs.map((d) => ({
-        ...publicDoc(d),
-        warnings: service.docWarnings(d),
-      })),
-    });
+  app.get("/v1/docs", (req, res, next) => {
+    try {
+      const query = parseListDocsQuery(req.query as Record<string, unknown>);
+      const docs = service.list(query);
+      res.json({
+        tip: service.tip(),
+        query,
+        docs: docs.map((d) => ({
+          ...publicDoc(d),
+          warnings: service.docWarnings(d),
+        })),
+      });
+    } catch (e) {
+      next(e);
+    }
   });
 
   app.get("/v1/docs/:id", (req, res, next) => {
@@ -319,10 +326,12 @@ export function createApp(
         {
           id: req.params.id,
           base_sha: req.body.base_sha ?? "",
+          rodit_id: req.body.rodit_id,
           owner: req.body.owner,
           user: req.body.user,
           team: req.body.team,
           due_date: req.body.due_date,
+          approved_by: req.body.approved_by,
           inspired_by: req.body.inspired_by,
           summary: req.body.summary,
           successCriteria:
@@ -345,15 +354,10 @@ export function createApp(
 
   app.post("/v1/work/:id/events/:type", (req, res, next) => {
     try {
-      const type = req.params.type as
-        | "complete"
-        | "abandon"
-        | "duplicate"
-        | "unsatisfactory";
       const out = service.event(
         actorOf(req),
         req.params.id,
-        type,
+        String(req.params.type || ""),
         req.body.base_sha ?? "",
         req.body.duplicate_of,
         bg(req),

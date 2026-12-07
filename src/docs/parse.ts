@@ -22,7 +22,12 @@ function isStatus(v: unknown): v is Status {
 }
 
 function isCloseReason(v: unknown): v is CloseReason {
-  return v === "Completed" || v === "Abandoned" || v === "Duplicated";
+  return (
+    v === "Completed" ||
+    v === "Authoritative" ||
+    v === "Abandoned" ||
+    v === "Duplicated"
+  );
 }
 
 function isKind(v: unknown): v is DocKind {
@@ -113,6 +118,15 @@ export function normalizeFrontmatter(
     throw new GateError("invalid_document", "invalid close_reason");
   }
 
+  const owner = asString(data.owner);
+  const events = parseEvents(data.events);
+  // Legacy docs: backfill rodit_id from owner, then create event actor.
+  const rodit_id =
+    asString(data.rodit_id) ||
+    owner ||
+    (events[0]?.type === "create" ? events[0].by : "") ||
+    "";
+
   const fm: Frontmatter = {
     id: asString(data.id),
     kind: data.kind,
@@ -121,13 +135,15 @@ export function normalizeFrontmatter(
       close === null || close === undefined || close === ""
         ? null
         : (close as CloseReason),
-    owner: asString(data.owner),
+    rodit_id,
+    owner,
     user: asString(data.user),
     team: asString(data.team),
     due_date: asNullableString(data.due_date),
+    approved_by: asNullableString(data.approved_by),
     inspired_by: asNullableString(data.inspired_by),
     duplicate_of: asNullableString(data.duplicate_of),
-    events: parseEvents(data.events),
+    events,
   };
 
   if (!fm.id) throw new GateError("invalid_document", "id is required");
@@ -147,35 +163,38 @@ export function renderDocument(
   frontmatter: Frontmatter,
   body: DocumentBody,
 ): string {
+  // js-yaml rejects `undefined`; coerce so missing fields never 500.
   const data = {
-    id: frontmatter.id,
+    id: frontmatter.id ?? "",
     kind: frontmatter.kind,
     status: frontmatter.status,
-    close_reason: frontmatter.close_reason,
-    owner: frontmatter.owner,
-    user: frontmatter.user,
-    team: frontmatter.team,
-    due_date: frontmatter.due_date,
-    inspired_by: frontmatter.inspired_by,
-    duplicate_of: frontmatter.duplicate_of,
-    events: frontmatter.events,
+    close_reason: frontmatter.close_reason ?? null,
+    rodit_id: frontmatter.rodit_id ?? "",
+    owner: frontmatter.owner ?? "",
+    user: frontmatter.user ?? "",
+    team: frontmatter.team ?? "",
+    due_date: frontmatter.due_date ?? null,
+    approved_by: frontmatter.approved_by ?? null,
+    inspired_by: frontmatter.inspired_by ?? null,
+    duplicate_of: frontmatter.duplicate_of ?? null,
+    events: frontmatter.events ?? [],
   };
   const bodyMd = [
     "## Summary",
     "",
-    body.summary,
+    body.summary ?? "",
     "",
     "## Success Criteria",
     "",
-    body.successCriteria,
+    body.successCriteria ?? "",
     "",
     "## Notes",
     "",
-    body.notes,
+    body.notes ?? "",
     "",
     "## Links",
     "",
-    body.links,
+    body.links ?? "",
     "",
   ].join("\n");
   return matter.stringify(bodyMd, data);

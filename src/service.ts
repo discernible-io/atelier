@@ -5,12 +5,16 @@ import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
 import { appendReciprocalLink, removeReciprocalLink } from "./docs/links.js";
 import { parseDocument, pathFor, renderDocument } from "./docs/parse.js";
+import { type ListDocsQuery, filterAndSortDocs } from "./docs/query.js";
 import type { RepoStore } from "./git/types.js";
 import {
   assertAntiZombie,
+  assertApprovedByActor,
   assertCanAct,
+  assertFireableEventType,
   assertWorkRequiredFields,
   closedEditWarning,
+  type FireableEventType,
   isActive,
   isBacklog,
   isOverdue,
@@ -29,7 +33,6 @@ import {
   type AtelierDocument,
   type AtelierEvent,
   type DocumentBody,
-  type EventType,
   type Frontmatter,
   GateError,
 } from "./types.js";
@@ -60,10 +63,13 @@ export type CreateWorkInput = {
 export type PatchWorkInput = {
   id: string;
   base_sha: string;
+  /** Rejected if present and would change immutable rodit_id. */
+  rodit_id?: string;
   owner?: string;
   user?: string;
   team?: string;
   due_date?: string | null;
+  approved_by?: string | null;
   inspired_by?: string | null;
   summary?: string;
   successCriteria?: string;
@@ -112,6 +118,11 @@ export class AtelierService {
       }
     }
     return docs;
+  }
+
+  /** List with optional filters and sort (default: due_date asc). */
+  list(query: ListDocsQuery = {}): AtelierDocument[] {
+    return filterAndSortDocs(this.listAll(), query);
   }
 
   get(id: string): AtelierDocument {
@@ -225,6 +236,14 @@ export class AtelierService {
     }
   }
 
+  /** Immutable rodit_id: keep existing, else backfill from owner / create event. */
+  private stableRoditId(fm: Frontmatter): string {
+    if (fm.rodit_id) return fm.rodit_id;
+    if (fm.owner) return fm.owner;
+    const created = fm.events.find((e) => e.type === "create");
+    return created?.by || "";
+  }
+
   private idempotencyGet(actor: string, key: string | undefined) {
     return this.idempotency.get(actor, key);
   }
@@ -249,9 +268,35 @@ export class AtelierService {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
 
+    const user = typeof input.user === "string" ? input.user.trim() : "";
+    const team = typeof input.team === "string" ? input.team.trim() : "";
+    const summary =
+      typeof input.summary === "string" ? input.summary.trim() : "";
+    const successCriteria =
+      typeof input.successCriteria === "string"
+        ? input.successCriteria.trim()
+        : "";
+    if (!user) {
+      throw new GateError("invalid_document", "user is required", 400);
+    }
+    if (!team) {
+      throw new GateError("invalid_document", "team is required", 400);
+    }
+    if (!summary) {
+      throw new GateError("invalid_document", "summary is required", 400);
+    }
+    if (!successCriteria) {
+      throw new GateError(
+        "invalid_document",
+        "success_criteria is required",
+        400,
+      );
+    }
+
     const base_sha = this.requireBaseSha(input.base_sha);
-    this.assertActors(actor, input.user, input.owner);
-    this.assertTeamExists(input.team);
+    // `user` is a freeform nickname — not an allowlisted actor.
+    this.assertActors(actor, input.owner);
+    this.assertTeamExists(team);
 
     const id = ulid();
     const owner = input.owner ?? "";
@@ -268,10 +313,12 @@ export class AtelierService {
       kind: "work",
       status: "Open",
       close_reason: null,
+      rodit_id: actor,
       owner,
-      user: input.user,
-      team: input.team,
+      user,
+      team,
       due_date: input.due_date ?? null,
+      approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
       events: [{ at: now, by: actor, type: "create" }],
@@ -281,14 +328,11 @@ export class AtelierService {
     if (fm.inspired_by) this.get(fm.inspired_by);
 
     const body: DocumentBody = {
-      summary: input.summary,
-      successCriteria: input.successCriteria,
+      summary,
+      successCriteria,
       notes: input.notes ?? "",
       links: input.links ?? "",
     };
-    if (!body.successCriteria.trim()) {
-      throw new GateError("invalid_document", "Success Criteria required");
-    }
 
     const path = pathFor("work", id);
     const changes: { path: string; content: string }[] = [
@@ -334,8 +378,31 @@ export class AtelierService {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createTeam"]>;
 
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const user = typeof input.user === "string" ? input.user.trim() : "";
+    const summary =
+      typeof input.summary === "string" ? input.summary.trim() : "";
+    const successCriteria =
+      typeof input.successCriteria === "string"
+        ? input.successCriteria.trim()
+        : "";
+    if (!name) {
+      throw new GateError("invalid_document", "name is required", 400);
+    }
+    if (!user) {
+      throw new GateError("invalid_document", "user is required", 400);
+    }
+    if (!successCriteria) {
+      throw new GateError(
+        "invalid_document",
+        "success_criteria is required",
+        400,
+      );
+    }
+
     const base_sha = this.requireBaseSha(input.base_sha);
-    this.assertActors(actor, input.user, input.owner);
+    // `user` is a freeform nickname — not an allowlisted actor.
+    this.assertActors(actor, input.owner);
 
     const id = ulid();
     const owner = input.owner ?? actor;
@@ -345,17 +412,19 @@ export class AtelierService {
       kind: "team",
       status: "Open",
       close_reason: null,
+      rodit_id: actor,
       owner,
-      user: input.user,
+      user,
       team: id,
       due_date: null,
+      approved_by: null,
       inspired_by: null,
       duplicate_of: null,
       events: [{ at: new Date().toISOString(), by: actor, type: "create" }],
     };
     const body: DocumentBody = {
-      summary: input.summary || input.name,
-      successCriteria: input.successCriteria,
+      summary: summary || name,
+      successCriteria,
       notes: "",
       links: "",
     };
@@ -391,7 +460,12 @@ export class AtelierService {
         "only work docs are claimed this way",
       );
     }
-    const fm = { ...doc.frontmatter, owner: actor, due_date };
+    const fm = {
+      ...doc.frontmatter,
+      rodit_id: this.stableRoditId(doc.frontmatter),
+      owner: actor,
+      due_date,
+    };
     assertAntiZombie(fm);
     return this.writeDoc(actor, doc, fm, doc.body, `claim ${id}`, sha);
   }
@@ -406,9 +480,23 @@ export class AtelierService {
 
     const base_sha = this.requireBaseSha(input.base_sha);
     if (!breakglass) this.assertActors(actor);
-    this.assertActors(input.owner, input.user);
+    // Nickname `user` is not allowlisted; owner/approved_by are.
+    this.assertActors(input.owner);
 
     const doc = this.get(input.id);
+    const rodit_id = this.stableRoditId(doc.frontmatter);
+    if (
+      input.rodit_id !== undefined &&
+      input.rodit_id !== "" &&
+      input.rodit_id !== rodit_id
+    ) {
+      throw new GateError(
+        "invalid_document",
+        "rodit_id is immutable after create",
+        400,
+      );
+    }
+
     if (!breakglass) {
       if (!doc.frontmatter.owner) {
         const onlyOwnerAndDue =
@@ -416,6 +504,7 @@ export class AtelierService {
           input.due_date &&
           input.user === undefined &&
           input.team === undefined &&
+          input.approved_by === undefined &&
           input.inspired_by === undefined &&
           input.summary === undefined &&
           input.successCriteria === undefined &&
@@ -430,8 +519,19 @@ export class AtelierService {
       }
     }
 
+    const nextApprovedBy =
+      input.approved_by !== undefined
+        ? input.approved_by === ""
+          ? null
+          : input.approved_by
+        : doc.frontmatter.approved_by;
+    if (input.approved_by !== undefined) {
+      assertApprovedByActor(actor, nextApprovedBy, breakglass);
+      if (nextApprovedBy) this.assertActors(nextApprovedBy);
+    }
     const fm: Frontmatter = {
       ...doc.frontmatter,
+      rodit_id,
       owner: input.owner !== undefined ? input.owner : doc.frontmatter.owner,
       user: input.user !== undefined ? input.user : doc.frontmatter.user,
       team: input.team !== undefined ? input.team : doc.frontmatter.team,
@@ -439,6 +539,7 @@ export class AtelierService {
         input.due_date !== undefined
           ? input.due_date
           : doc.frontmatter.due_date,
+      approved_by: nextApprovedBy,
       inspired_by:
         input.inspired_by !== undefined
           ? input.inspired_by
@@ -513,7 +614,7 @@ export class AtelierService {
   event(
     actor: string,
     id: string,
-    type: Exclude<EventType, "create">,
+    type: string,
     base_sha: string,
     duplicate_of?: string,
     breakglass = false,
@@ -521,6 +622,9 @@ export class AtelierService {
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["event"]>;
+
+    assertFireableEventType(type);
+    const eventType: FireableEventType = type;
 
     const shaIn = this.requireBaseSha(base_sha);
     if (!breakglass) this.assertActors(actor);
@@ -530,37 +634,53 @@ export class AtelierService {
       throw new GateError("invalid_event", "events apply to work docs");
     }
 
-    if (type === "unsatisfactory") {
+    if (eventType === "unsatisfactory") {
       if (!breakglass) assertCanAct(actor, doc, "event_unsatisfactory");
+      if (
+        doc.frontmatter.status !== "Closed" ||
+        (doc.frontmatter.close_reason !== "Completed" &&
+          doc.frontmatter.close_reason !== "Authoritative")
+      ) {
+        throw new GateError(
+          "invalid_event",
+          "unsatisfactory only from Closed/Completed or Closed/Authoritative",
+        );
+      }
+    } else if (eventType === "communicate") {
+      if (!breakglass) assertCanAct(actor, doc, "event_owner");
       if (
         doc.frontmatter.status !== "Closed" ||
         doc.frontmatter.close_reason !== "Completed"
       ) {
         throw new GateError(
           "invalid_event",
-          "unsatisfactory only from Closed/Completed",
+          "communicate only from Closed/Completed",
         );
       }
     } else {
       if (!breakglass) assertCanAct(actor, doc, "event_owner");
       if (doc.frontmatter.status !== "Open") {
-        throw new GateError("invalid_event", `${type} requires Open status`);
+        throw new GateError(
+          "invalid_event",
+          `${eventType} requires Open status`,
+        );
       }
     }
 
     const fm: Frontmatter = {
       ...doc.frontmatter,
+      rodit_id: this.stableRoditId(doc.frontmatter),
       events: [...doc.frontmatter.events],
     };
     const ev: AtelierEvent = {
       at: new Date().toISOString(),
       by: actor,
-      type,
+      type: eventType,
     };
 
     const changes: { path: string; content: string }[] = [];
 
-    switch (type) {
+    switch (eventType) {
       case "complete":
         fm.status = "Closed";
         fm.close_reason = "Completed";
@@ -589,6 +709,10 @@ export class AtelierService {
           });
         }
         break;
+      case "communicate":
+        fm.status = "Closed";
+        fm.close_reason = "Authoritative";
+        break;
       case "unsatisfactory":
         fm.status = "Open";
         fm.close_reason = null;
@@ -601,7 +725,7 @@ export class AtelierService {
     changes.push({ path: doc.path, content: renderDocument(fm, doc.body) });
     const sha = this.store.writeFiles(
       changes,
-      `event ${type} ${id}`,
+      `event ${eventType} ${id}`,
       actor,
       shaIn,
     );
@@ -656,39 +780,125 @@ export class AtelierService {
     return this.store.listProposalRefs(actorFilter);
   }
 
+  /** System team id referenced by the seeded WORKFLOW document. */
+  static readonly SYSTEM_TEAM_ID = "atelier";
+
   ensureWorkflowMirror(actor: string, base_sha: string): string {
     const existing = this.store.readFile("meta/workflow.md");
-    if (existing) {
-      this.assertWorkflowNoDrift(existing);
-      return this.tip();
+    const changes: { path: string; content: string }[] = [];
+    let message = "seed workflow mirror";
+
+    if (!existing) {
+      const fm: Frontmatter = {
+        id: "WORKFLOW",
+        kind: "workflow",
+        status: "Open",
+        close_reason: null,
+        rodit_id: "atelier",
+        owner: "atelier",
+        user: "atelier",
+        team: AtelierService.SYSTEM_TEAM_ID,
+        due_date: null,
+        approved_by: null,
+        inspired_by: null,
+        duplicate_of: null,
+        events: [],
+      };
+      const body: DocumentBody = {
+        summary:
+          "Normative mirror of the atelier state machine (authority: gate code).",
+        successCriteria: formatWorkflowMirrorSuccessCriteria(),
+        notes: formatWorkflowMirrorNotes(),
+        links: "",
+      };
+      changes.push({
+        path: "meta/workflow.md",
+        content: renderDocument(fm, body),
+      });
+    } else {
+      const findings = checkWorkflowDrift(
+        (() => {
+          const doc = parseDocument("meta/workflow.md", existing);
+          return `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`;
+        })(),
+      );
+      const errors = findings.filter((f) => f.severity === "error");
+      if (errors.length) {
+        const doc = parseDocument("meta/workflow.md", existing);
+        const fm: Frontmatter = {
+          ...doc.frontmatter,
+          rodit_id: this.stableRoditId({
+            ...doc.frontmatter,
+            owner: doc.frontmatter.owner || "atelier",
+          }),
+          owner: doc.frontmatter.owner || "atelier",
+          user: doc.frontmatter.user || "atelier",
+          team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
+          approved_by: doc.frontmatter.approved_by ?? null,
+        };
+        const body: DocumentBody = {
+          summary:
+            doc.body.summary ||
+            "Normative mirror of the atelier state machine (authority: gate code).",
+          successCriteria: formatWorkflowMirrorSuccessCriteria(),
+          notes: formatWorkflowMirrorNotes(),
+          links: doc.body.links ?? "",
+        };
+        changes.push({
+          path: "meta/workflow.md",
+          content: renderDocument(fm, body),
+        });
+        message = "repair workflow mirror drift";
+      }
     }
+
+    const teamPath = pathFor("team", AtelierService.SYSTEM_TEAM_ID);
+    if (!this.store.readFile(teamPath)) {
+      changes.push({
+        path: teamPath,
+        content: this.renderSystemTeam(),
+      });
+      message =
+        changes.length > 1
+          ? `${message} and system team`
+          : "seed system team atelier";
+    }
+
+    if (!changes.length) return this.tip();
+    return this.store.writeFiles(changes, message, actor, base_sha);
+  }
+
+  private renderSystemTeam(): string {
+    const id = AtelierService.SYSTEM_TEAM_ID;
     const fm: Frontmatter = {
-      id: "WORKFLOW",
-      kind: "workflow",
+      id,
+      kind: "team",
       status: "Open",
       close_reason: null,
+      rodit_id: "atelier",
       owner: "atelier",
       user: "atelier",
-      team: "atelier",
+      team: id,
       due_date: null,
+      approved_by: null,
       inspired_by: null,
       duplicate_of: null,
-      events: [],
+      events: [
+        {
+          at: new Date().toISOString(),
+          by: "atelier",
+          type: "create",
+        },
+      ],
     };
     const body: DocumentBody = {
-      summary:
-        "Normative mirror of the atelier state machine (authority: gate code).",
-      successCriteria: formatWorkflowMirrorSuccessCriteria(),
-      notes: formatWorkflowMirrorNotes(),
+      summary: "System team for the atelier workshop gate.",
+      successCriteria:
+        "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
+      notes: "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
       links: "",
     };
-    const raw = renderDocument(fm, body);
-    return this.store.writeFiles(
-      [{ path: "meta/workflow.md", content: raw }],
-      "seed workflow mirror",
-      actor,
-      base_sha,
-    );
+    return renderDocument(fm, body);
   }
 
   checkWorkflowDrift(): ReturnType<typeof checkWorkflowDrift> {
@@ -705,21 +915,6 @@ export class AtelierService {
     return checkWorkflowDrift(
       `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
     );
-  }
-
-  private assertWorkflowNoDrift(raw: string): void {
-    const doc = parseDocument("meta/workflow.md", raw);
-    const findings = checkWorkflowDrift(
-      `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
-    );
-    const errors = findings.filter((f) => f.severity === "error");
-    if (errors.length) {
-      throw new GateError(
-        "workflow_drift",
-        errors.map((e) => e.message).join("; "),
-        409,
-      );
-    }
   }
 
   private writeDoc(

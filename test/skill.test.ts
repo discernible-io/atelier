@@ -20,6 +20,32 @@ test("resolveApiBase prefers forwarded host", () => {
   assert.equal(base, "https://atelier.example:8787");
 });
 
+test("resolveApiBase restores non-default port from X-Forwarded-Port", () => {
+  // nginx sets Host/$host without port and X-Forwarded-Port=$server_port.
+  const base = resolveApiBase({
+    get: (name) => {
+      if (name === "x-forwarded-proto") return "https";
+      if (name === "x-forwarded-host") return "atelier.dihola.io";
+      if (name === "x-forwarded-port") return "8787";
+      if (name === "host") return "atelier.dihola.io";
+      return undefined;
+    },
+  });
+  assert.equal(base, "https://atelier.dihola.io:8787");
+});
+
+test("resolveApiBase omits default https port", () => {
+  const base = resolveApiBase({
+    get: (name) => {
+      if (name === "x-forwarded-proto") return "https";
+      if (name === "x-forwarded-host") return "atelier.example";
+      if (name === "x-forwarded-port") return "443";
+      return undefined;
+    },
+  });
+  assert.equal(base, "https://atelier.example");
+});
+
 test("resolveApiBase falls back to canonical", () => {
   assert.equal(resolveApiBase(), CANONICAL_API_BASE);
 });
@@ -35,6 +61,8 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /ATELIER_MCP/);
   assert.match(md, /base_sha/);
   assert.match(md, /Never.*push protected/i);
+  assert.match(md, /List query/);
+  assert.match(md, /\/v1\/docs\?kind=work/);
   // Must not teach home-only IdentyClaw product paths as atelier routes
   assert.doesNotMatch(md, /GET \$\{.*\}\/api\/me\/identity/);
 });

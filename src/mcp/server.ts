@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { authenticate, loadAuthFromConfig } from "../auth/users.js";
 import { loadConfig } from "../config.js";
+import { LIST_SORT_FIELDS, parseListDocsQuery } from "../docs/query.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
 import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
@@ -132,14 +133,51 @@ async function main() {
     ok({ sha: service.tip() }),
   );
 
-  server.tool("list", desc("list", "List documents"), {}, async () =>
-    ok({
-      tip: service.tip(),
-      docs: service.listAll().map((d) => ({
-        ...publicDoc(d),
-        warnings: service.docWarnings(d),
-      })),
-    }),
+  server.tool(
+    "list",
+    desc("list", "List documents"),
+    {
+      kind: z.enum(["work", "team", "workflow"]).optional(),
+      owner: z.string().optional(),
+      status: z.enum(["Open", "Closed"]).optional(),
+      close_reason: z
+        .enum(["Completed", "Authoritative", "Abandoned", "Duplicated", ""])
+        .optional(),
+      team: z.string().optional(),
+      user: z.string().optional(),
+      rodit_id: z.string().optional(),
+      approved_by: z.string().optional(),
+      due_date: z.string().optional(),
+      due_before: z.string().optional(),
+      due_after: z.string().optional(),
+      event: z
+        .enum([
+          "create",
+          "complete",
+          "abandon",
+          "duplicate",
+          "communicate",
+          "unsatisfactory",
+        ])
+        .optional(),
+      sort: z.enum(LIST_SORT_FIELDS).optional(),
+      order: z.enum(["asc", "desc"]).optional(),
+    },
+    async (input) => {
+      try {
+        const query = parseListDocsQuery(input as Record<string, unknown>);
+        return ok({
+          tip: service.tip(),
+          query,
+          docs: service.list(query).map((d) => ({
+            ...publicDoc(d),
+            warnings: service.docWarnings(d),
+          })),
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
   );
 
   server.tool(
@@ -333,6 +371,7 @@ async function main() {
       user: z.string().optional(),
       team: z.string().optional(),
       due_date: z.string().nullable().optional(),
+      approved_by: z.string().nullable().optional(),
       inspired_by: z.string().nullable().optional(),
       summary: z.string().optional(),
       success_criteria: z.string().optional(),
@@ -349,6 +388,7 @@ async function main() {
           user: input.user,
           team: input.team,
           due_date: input.due_date,
+          approved_by: input.approved_by,
           inspired_by: input.inspired_by,
           summary: input.summary,
           successCriteria: input.success_criteria,
@@ -372,7 +412,13 @@ async function main() {
     desc("event", "Status event"),
     {
       id: z.string(),
-      type: z.enum(["complete", "abandon", "duplicate", "unsatisfactory"]),
+      type: z.enum([
+        "complete",
+        "abandon",
+        "duplicate",
+        "communicate",
+        "unsatisfactory",
+      ]),
       base_sha: z.string(),
       duplicate_of: z.string().optional(),
       idempotency_key: z.string().optional(),
@@ -439,7 +485,13 @@ async function main() {
       base_sha: z.string(),
       due_date: z.string().optional(),
       type: z
-        .enum(["complete", "abandon", "duplicate", "unsatisfactory"])
+        .enum([
+          "complete",
+          "abandon",
+          "duplicate",
+          "communicate",
+          "unsatisfactory",
+        ])
         .optional(),
       duplicate_of: z.string().optional(),
       patch: z.record(z.string(), z.unknown()).optional(),
@@ -490,6 +542,7 @@ async function main() {
           user: p.user as string | undefined,
           team: p.team as string | undefined,
           due_date: p.due_date as string | null | undefined,
+          approved_by: p.approved_by as string | null | undefined,
           inspired_by: p.inspired_by as string | null | undefined,
           summary: p.summary as string | undefined,
           successCriteria: (p.success_criteria ?? p.successCriteria) as

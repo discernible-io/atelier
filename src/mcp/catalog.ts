@@ -30,7 +30,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "list",
     http: "GET /v1/docs",
-    description: "List all documents",
+    description:
+      "List documents (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)",
   },
   {
     name: "read",
@@ -45,7 +46,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "view",
     http: "GET /v1/views/{name}",
-    description: "Named work view",
+    description:
+      "Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|by-owner|by-team); prefer list for custom filter/sort",
   },
   {
     name: "workflow_drift",
@@ -75,7 +77,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "event",
     http: "POST /v1/work/{id}/events/{type}",
-    description: "Fire a work status event",
+    description:
+      "Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory)",
   },
   {
     name: "list_proposals",

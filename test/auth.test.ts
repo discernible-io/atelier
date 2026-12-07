@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { extractPeerSubjectId, roditIdFromUser } from "../src/auth/rodit-id.js";
+import {
+  extractPeerSubjectId,
+  peerRoditIdFromUser,
+  roditIdFromUser,
+} from "../src/auth/rodit-id.js";
 import {
   actorFromRoditUser,
   assertKnownActor,
@@ -91,18 +95,46 @@ test("roditIdFromUser prefers compound sub peer tokenId", () => {
   );
 });
 
-test("actorFromRoditUser maps tokenId to readable name", () => {
+test("peerRoditIdFromUser prefers JWT rodit_id claim", () => {
+  const sub =
+    "bc=near.org;sc=genaaaa-identyclaw-com.near;id=x;sub=AbCdEfGhIjKl";
+  assert.equal(
+    peerRoditIdFromUser({
+      sub,
+      rodit_id: "ldsmchsflnzy",
+    }),
+    "ldsmchsflnzy",
+  );
+  assert.equal(
+    peerRoditIdFromUser({
+      sub,
+      roditId: "ldsmchsflnzy",
+    }),
+    "ldsmchsflnzy",
+  );
+  // Fallback when claim missing.
+  assert.equal(peerRoditIdFromUser({ sub }), "AbCdEfGhIjKl");
+});
+
+test("actorFromRoditUser maps rodit_id to readable name", () => {
   const cfg = authConfigFromParts({
-    users: ["alice"],
+    users: ["alice", "ldsmchsflnzy"],
     userRoditsRaw: "alice=AbCdEfGhIjKl",
     roditAuthEnabled: true,
   });
-  const r = actorFromRoditUser(cfg, {
+  const viaSub = actorFromRoditUser(cfg, {
     sub: "bc=near.org;sub=AbCdEfGhIjKl",
   });
-  assert.equal(r.via, "rodit");
-  assert.equal(r.actor, "alice");
-  assert.equal(r.tokenId, "AbCdEfGhIjKl");
+  assert.equal(viaSub.via, "rodit");
+  assert.equal(viaSub.actor, "alice");
+  assert.equal(viaSub.tokenId, "AbCdEfGhIjKl");
+
+  const viaClaim = actorFromRoditUser(cfg, {
+    sub: "bc=near.org;sub=AbCdEfGhIjKl",
+    rodit_id: "ldsmchsflnzy",
+  });
+  assert.equal(viaClaim.actor, "ldsmchsflnzy");
+  assert.equal(viaClaim.tokenId, "ldsmchsflnzy");
 });
 
 test("authenticateSync defers JWT to rodit when enabled", () => {

@@ -1,5 +1,32 @@
-import type { AtelierDocument, Frontmatter } from "../types.js";
+import type {
+  AtelierDocument,
+  EventType,
+  Frontmatter,
+} from "../types.js";
 import { GateError } from "../types.js";
+
+/** Status events agents may fire via POST /v1/work/{id}/events/{type} (not create). */
+export const FIREABLE_EVENT_TYPES = [
+  "complete",
+  "abandon",
+  "duplicate",
+  "communicate",
+  "unsatisfactory",
+] as const satisfies ReadonlyArray<Exclude<EventType, "create">>;
+
+export type FireableEventType = (typeof FIREABLE_EVENT_TYPES)[number];
+
+const FIREABLE = new Set<string>(FIREABLE_EVENT_TYPES);
+
+export function assertFireableEventType(type: string): asserts type is FireableEventType {
+  if (!FIREABLE.has(type)) {
+    throw new GateError(
+      "invalid_event",
+      `unknown event type "${type}"; allowed: ${FIREABLE_EVENT_TYPES.join("|")}`,
+      400,
+    );
+  }
+}
 
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -40,6 +67,23 @@ export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (fm.kind !== "work") return;
   if (!fm.user) throw new GateError("invalid_document", "user is required");
   if (!fm.team) throw new GateError("invalid_document", "team is required");
+}
+
+/** Owner may set approved_by only to their own actor id (or clear). Break-glass may set any. */
+export function assertApprovedByActor(
+  actor: string,
+  approved_by: string | null,
+  breakglass = false,
+): void {
+  if (approved_by === null) return;
+  if (breakglass) return;
+  if (approved_by !== actor) {
+    throw new GateError(
+      "forbidden",
+      "approved_by must be your own actor id",
+      403,
+    );
+  }
 }
 
 export type AuthzAction =

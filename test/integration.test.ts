@@ -89,6 +89,19 @@ test("CAS required and error envelope", async () => {
   assert.ok(missing.json.requestId);
   assert.ok(missing.json.timestamp);
 
+  const incomplete = await api("POST", "/v1/teams", {
+    name: "t",
+    base_sha: tip.json.sha,
+  });
+  assert.equal(incomplete.status, 400);
+  assert.equal(incomplete.json.error.code, "INVALID_DOCUMENT");
+
+  const emptyBody = await api("POST", "/v1/teams", {
+    base_sha: tip.json.sha,
+  });
+  assert.equal(emptyBody.status, 400);
+  assert.equal(emptyBody.json.error.code, "INVALID_DOCUMENT");
+
   const team = await api("POST", "/v1/teams", {
     name: "platform",
     user: "alice",
@@ -137,19 +150,38 @@ test("CAS required and error envelope", async () => {
   assert.equal(again.status, 201);
   assert.equal(again.json.doc.id, work.json.doc.id);
 
-  const unknownUser = await api("POST", "/v1/work", {
-    user: "eve",
+  const nickWork = await api("POST", "/v1/work", {
+    user: "mateo",
     team: team.json.doc.id,
-    summary: "bad",
+    summary: "nickname ok",
     success_criteria: "x",
     base_sha: work.json.tip,
   });
-  assert.equal(unknownUser.status, 400);
-  assert.equal(unknownUser.json.error.code, "UNKNOWN_ACTOR");
+  assert.equal(nickWork.status, 201);
+  assert.equal(nickWork.json.doc.user, "mateo");
+  assert.equal(nickWork.json.doc.rodit_id, "alice");
+
+  const unknownOwner = await api("POST", "/v1/work", {
+    user: "mateo",
+    owner: "eve",
+    team: team.json.doc.id,
+    summary: "bad owner",
+    success_criteria: "x",
+    base_sha: nickWork.json.tip,
+  });
+  assert.equal(unknownOwner.status, 400);
+  assert.equal(unknownOwner.json.error.code, "UNKNOWN_ACTOR");
+
+  const immutable = await api("PATCH", `/v1/work/${nickWork.json.doc.id}`, {
+    rodit_id: "eve",
+    base_sha: nickWork.json.tip,
+  });
+  assert.equal(immutable.status, 400);
+  assert.equal(immutable.json.error.code, "INVALID_DOCUMENT");
 
   const claimed = await api("POST", `/v1/work/${work.json.doc.id}/claim`, {
     due_date: "2000-01-01",
-    base_sha: work.json.tip,
+    base_sha: nickWork.json.tip,
   });
   assert.equal(claimed.status, 200);
   assert.ok(claimed.json.warnings.includes("overdue_active"));
@@ -161,12 +193,165 @@ test("CAS required and error envelope", async () => {
   assert.ok(hist.json.events.length >= 1);
   assert.ok(Array.isArray(hist.json.commits));
 
+  const bogus = await api(
+    "POST",
+    `/v1/work/${work.json.doc.id}/events/bogus`,
+    { base_sha: claimed.json.tip },
+  );
+  assert.equal(bogus.status, 400);
+  assert.equal(bogus.json.error.code, "INVALID_EVENT");
+  assert.match(bogus.json.error.message, /unknown event type/);
+
+  const tipAfterBogus = await api("GET", "/v1/tip");
+  assert.equal(tipAfterBogus.json.sha, claimed.json.tip);
+
   const done = await api(
     "POST",
     `/v1/work/${work.json.doc.id}/events/complete`,
     { base_sha: claimed.json.tip },
   );
+  assert.equal(done.status, 200);
   assert.equal(done.json.doc.status, "Closed");
+  assert.equal(done.json.doc.close_reason, "Completed");
+
+  const forged = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+    approved_by: "bob",
+    base_sha: done.json.tip,
+  });
+  assert.equal(forged.status, 403);
+
+  const approved = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+    approved_by: "alice",
+    base_sha: done.json.tip,
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.json.doc.approved_by, "alice");
+
+  const authoritative = await api(
+    "POST",
+    `/v1/work/${work.json.doc.id}/events/communicate`,
+    { base_sha: approved.json.tip },
+  );
+  assert.equal(authoritative.status, 200);
+  assert.equal(authoritative.json.doc.status, "Closed");
+  assert.equal(authoritative.json.doc.close_reason, "Authoritative");
+  assert.equal(authoritative.json.doc.approved_by, "alice");
+
+  const reopen = await api(
+    "POST",
+    `/v1/work/${work.json.doc.id}/events/unsatisfactory`,
+    { base_sha: authoritative.json.tip },
+  );
+  assert.equal(reopen.status, 200);
+  assert.equal(reopen.json.doc.status, "Open");
+  assert.equal(reopen.json.doc.close_reason, null);
+  assert.equal(reopen.json.doc.approved_by, "alice");
+});
+
+test("list docs filter and sort", async () => {
+  const tip = await api("GET", "/v1/tip");
+  const team = await api("POST", "/v1/teams", {
+    name: "query-team",
+    user: "alice",
+    summary: "Query team",
+    success_criteria: "ok",
+    base_sha: tip.json.sha,
+  });
+  assert.equal(team.status, 201);
+
+  const w1 = await api("POST", "/v1/work", {
+    user: "alice",
+    team: team.json.doc.id,
+    summary: "Later due",
+    success_criteria: "done",
+    base_sha: team.json.tip,
+  });
+  assert.equal(w1.status, 201);
+  const claim1 = await api("POST", `/v1/work/${w1.json.doc.id}/claim`, {
+    due_date: "2099-06-01",
+    base_sha: w1.json.tip,
+  });
+  assert.equal(claim1.status, 200);
+
+  const w2 = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "bob",
+      team: team.json.doc.id,
+      summary: "Earlier due",
+      success_criteria: "done",
+      base_sha: claim1.json.tip,
+    },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(w2.status, 201);
+  const claim2 = await api(
+    "POST",
+    `/v1/work/${w2.json.doc.id}/claim`,
+    { due_date: "2099-01-01", base_sha: w2.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(claim2.status, 200);
+
+  const byOwner = await api(
+    "GET",
+    "/v1/docs?kind=work&owner=bob&sort=due_date&order=asc",
+  );
+  assert.equal(byOwner.status, 200);
+  assert.equal(byOwner.json.query.owner, "bob");
+  assert.ok(byOwner.json.docs.length >= 1);
+  assert.ok(
+    byOwner.json.docs.every((d: { owner: string }) => d.owner === "bob"),
+  );
+
+  const ordered = await api(
+    "GET",
+    `/v1/docs?kind=work&team=${encodeURIComponent(team.json.doc.id)}&status=Open&sort=due_date&order=asc`,
+  );
+  assert.equal(ordered.status, 200);
+  const ids = ordered.json.docs.map((d: { id: string }) => d.id);
+  const i1 = ids.indexOf(w1.json.doc.id);
+  const i2 = ids.indexOf(w2.json.doc.id);
+  assert.ok(i2 >= 0 && i1 >= 0);
+  assert.ok(i2 < i1, "earlier due_date should sort first");
+
+  const unowned = await api("GET", "/v1/docs?kind=work&owner=&status=Open");
+  assert.equal(unowned.status, 200);
+  assert.equal(unowned.json.query.owner, "");
+  assert.ok(unowned.json.docs.every((d: { owner: string }) => d.owner === ""));
+
+  const bad = await api("GET", "/v1/docs?sort=priority");
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error.code, "INVALID_DOCUMENT");
+});
+
+test("workflow repair seeds system team and clears drift", async () => {
+  const tip = await api("GET", "/v1/tip");
+  assert.equal(tip.status, 200);
+
+  const drift = await api("GET", "/v1/workflow/drift");
+  assert.equal(drift.status, 200);
+  assert.equal(
+    drift.json.findings.filter((f: { severity: string }) => f.severity === "error")
+      .length,
+    0,
+  );
+
+  const systemTeam = await api("GET", "/v1/docs/atelier");
+  assert.equal(systemTeam.status, 200);
+  assert.equal(systemTeam.json.doc.kind, "team");
+  assert.equal(systemTeam.json.doc.id, "atelier");
+
+  const work = await api("POST", "/v1/work", {
+    user: "alice",
+    team: "atelier",
+    summary: "Uses system team",
+    success_criteria: "linked",
+    base_sha: tip.json.sha,
+  });
+  assert.equal(work.status, 201);
+  assert.equal(work.json.doc.team, "atelier");
 });
 
 test("health and openapi", async () => {

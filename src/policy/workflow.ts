@@ -3,6 +3,7 @@
 export const WORKFLOW_STATUSES = ["Open", "Closed"] as const;
 export const WORKFLOW_CLOSE_REASONS = [
   "Completed",
+  "Authoritative",
   "Abandoned",
   "Duplicated",
 ] as const;
@@ -11,6 +12,7 @@ export const WORKFLOW_EVENTS = [
   "complete",
   "abandon",
   "duplicate",
+  "communicate",
   "unsatisfactory",
 ] as const;
 
@@ -28,7 +30,8 @@ export const WORKFLOW_SPEC: WorkflowSpec = {
   transitions: [
     "create → Open",
     "complete|abandon|duplicate → Closed",
-    "unsatisfactory: Completed → Open",
+    "communicate: Completed → Authoritative",
+    "unsatisfactory: Completed|Authoritative → Open",
   ],
 };
 
@@ -90,13 +93,14 @@ export function formatWorkflowMirrorNotes(): string {
     `Events: ${WORKFLOW_EVENTS.join("|")}`,
     ...WORKFLOW_SPEC.transitions.map((t) => `Transition: ${t}`),
     "Active = Open + owner + due_date; Backlog = Open + empty owner; Priority = earlier due_date",
+    "approved_by = optional actor id attestation (owner may set only their own id; persists across owner transfer)",
   ].join("\n");
 }
 
 export function formatWorkflowMirrorSuccessCriteria(): string {
   return [
     "CI/gate rejects drift: statuses Open|Closed;",
-    "close_reason Completed|Abandoned|Duplicated;",
-    "events create|complete|abandon|duplicate|unsatisfactory with documented transitions.",
+    "close_reason Completed|Authoritative|Abandoned|Duplicated;",
+    "events create|complete|abandon|duplicate|communicate|unsatisfactory with documented transitions.",
   ].join(" ");
 }

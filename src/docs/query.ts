@@ -1,0 +1,254 @@
+import type {
+  AtelierDocument,
+  CloseReason,
+  DocKind,
+  EventType,
+  Status,
+} from "../types.js";
+import { GateError } from "../types.js";
+
+export const LIST_SORT_FIELDS = [
+  "due_date",
+  "owner",
+  "status",
+  "close_reason",
+  "team",
+  "user",
+  "rodit_id",
+  "id",
+  "event",
+  "kind",
+  "approved_by",
+] as const;
+
+export type ListSortField = (typeof LIST_SORT_FIELDS)[number];
+
+export type ListDocsQuery = {
+  kind?: DocKind;
+  /** Exact owner; empty string matches unowned. */
+  owner?: string;
+  status?: Status;
+  /** Exact close_reason; empty string matches null. */
+  close_reason?: string;
+  team?: string;
+  user?: string;
+  /** Exact immutable rodit_id. */
+  rodit_id?: string;
+  /** Exact approved_by; empty string matches null. */
+  approved_by?: string;
+  due_date?: string;
+  /** Inclusive: due_date <= due_before (docs with null due_date excluded). */
+  due_before?: string;
+  /** Inclusive: due_date >= due_after (docs with null due_date excluded). */
+  due_after?: string;
+  /** Match the latest frontmatter event type. */
+  event?: EventType;
+  sort?: ListSortField;
+  order?: "asc" | "desc";
+};
+
+const KINDS = new Set<DocKind>(["work", "team", "workflow"]);
+const STATUSES = new Set<Status>(["Open", "Closed"]);
+const CLOSE_REASONS = new Set<CloseReason>([
+  "Completed",
+  "Authoritative",
+  "Abandoned",
+  "Duplicated",
+]);
+const EVENTS = new Set<EventType>([
+  "create",
+  "complete",
+  "abandon",
+  "duplicate",
+  "communicate",
+  "unsatisfactory",
+]);
+const SORTS = new Set<string>(LIST_SORT_FIELDS);
+
+function firstString(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  return undefined;
+}
+
+/** Parse HTTP/MCP list query. Unknown keys ignored; invalid enums throw. */
+export function parseListDocsQuery(
+  raw: Record<string, unknown>,
+): ListDocsQuery {
+  const q: ListDocsQuery = {};
+
+  const kind = firstString(raw.kind);
+  if (kind !== undefined) {
+    if (!KINDS.has(kind as DocKind)) {
+      throw new GateError("invalid_document", `invalid kind: ${kind}`);
+    }
+    q.kind = kind as DocKind;
+  }
+
+  if ("owner" in raw) {
+    const owner = firstString(raw.owner);
+    if (owner !== undefined) q.owner = owner;
+  }
+
+  const status = firstString(raw.status);
+  if (status !== undefined) {
+    if (!STATUSES.has(status as Status)) {
+      throw new GateError("invalid_document", `invalid status: ${status}`);
+    }
+    q.status = status as Status;
+  }
+
+  if ("close_reason" in raw) {
+    const cr = firstString(raw.close_reason);
+    if (cr !== undefined) {
+      if (cr !== "" && !CLOSE_REASONS.has(cr as CloseReason)) {
+        throw new GateError("invalid_document", `invalid close_reason: ${cr}`);
+      }
+      q.close_reason = cr;
+    }
+  }
+
+  const team = firstString(raw.team);
+  if (team !== undefined) q.team = team;
+
+  const user = firstString(raw.user);
+  if (user !== undefined) q.user = user;
+
+  const rodit_id = firstString(raw.rodit_id);
+  if (rodit_id !== undefined) q.rodit_id = rodit_id;
+
+  if ("approved_by" in raw) {
+    const ab = firstString(raw.approved_by);
+    if (ab !== undefined) q.approved_by = ab;
+  }
+
+  const due_date = firstString(raw.due_date);
+  if (due_date !== undefined) q.due_date = due_date;
+
+  const due_before = firstString(raw.due_before);
+  if (due_before !== undefined) q.due_before = due_before;
+
+  const due_after = firstString(raw.due_after);
+  if (due_after !== undefined) q.due_after = due_after;
+
+  const event = firstString(raw.event);
+  if (event !== undefined) {
+    if (!EVENTS.has(event as EventType)) {
+      throw new GateError("invalid_document", `invalid event: ${event}`);
+    }
+    q.event = event as EventType;
+  }
+
+  const sort = firstString(raw.sort);
+  if (sort !== undefined) {
+    if (!SORTS.has(sort)) {
+      throw new GateError("invalid_document", `invalid sort: ${sort}`);
+    }
+    q.sort = sort as ListSortField;
+  }
+
+  const order = firstString(raw.order);
+  if (order !== undefined) {
+    if (order !== "asc" && order !== "desc") {
+      throw new GateError("invalid_document", `invalid order: ${order}`);
+    }
+    q.order = order;
+  }
+
+  return q;
+}
+
+function lastEvent(doc: AtelierDocument) {
+  const events = doc.frontmatter.events;
+  return events.length ? events[events.length - 1] : undefined;
+}
+
+function matches(doc: AtelierDocument, q: ListDocsQuery): boolean {
+  const fm = doc.frontmatter;
+  if (q.kind !== undefined && fm.kind !== q.kind) return false;
+  if (q.owner !== undefined && fm.owner !== q.owner) return false;
+  if (q.status !== undefined && fm.status !== q.status) return false;
+  if (q.close_reason !== undefined) {
+    const want = q.close_reason === "" ? null : q.close_reason;
+    if (fm.close_reason !== want) return false;
+  }
+  if (q.team !== undefined && fm.team !== q.team) return false;
+  if (q.user !== undefined && fm.user !== q.user) return false;
+  if (q.rodit_id !== undefined && fm.rodit_id !== q.rodit_id) return false;
+  if (q.approved_by !== undefined) {
+    const want = q.approved_by === "" ? null : q.approved_by;
+    if (fm.approved_by !== want) return false;
+  }
+  if (q.due_date !== undefined && fm.due_date !== q.due_date) return false;
+  if (q.due_before !== undefined) {
+    if (!fm.due_date || fm.due_date > q.due_before) return false;
+  }
+  if (q.due_after !== undefined) {
+    if (!fm.due_date || fm.due_date < q.due_after) return false;
+  }
+  if (q.event !== undefined) {
+    const last = lastEvent(doc);
+    if (!last || last.type !== q.event) return false;
+  }
+  return true;
+}
+
+function sortKey(doc: AtelierDocument, field: ListSortField): string {
+  const fm = doc.frontmatter;
+  switch (field) {
+    case "due_date":
+      return fm.due_date ?? "";
+    case "owner":
+      return fm.owner;
+    case "status":
+      return fm.status;
+    case "close_reason":
+      return fm.close_reason ?? "";
+    case "team":
+      return fm.team;
+    case "user":
+      return fm.user;
+    case "rodit_id":
+      return fm.rodit_id;
+    case "id":
+      return fm.id;
+    case "kind":
+      return fm.kind;
+    case "approved_by":
+      return fm.approved_by ?? "";
+    case "event": {
+      const last = lastEvent(doc);
+      return last ? `${last.at}\0${last.type}` : "";
+    }
+    default:
+      return fm.id;
+  }
+}
+
+/**
+ * Filter then order documents.
+ * Default sort: due_date asc (empty due_date last), tie-break id.
+ */
+export function filterAndSortDocs(
+  docs: AtelierDocument[],
+  q: ListDocsQuery = {},
+): AtelierDocument[] {
+  const filtered = docs.filter((d) => matches(d, q));
+  const field: ListSortField = q.sort ?? "due_date";
+  const desc = q.order === "desc";
+
+  return [...filtered].sort((a, b) => {
+    const ka = sortKey(a, field);
+    const kb = sortKey(b, field);
+    // Empty keys (null due_date / no event) sort last in asc, first in desc.
+    if (ka === "" && kb === "") {
+      return a.frontmatter.id.localeCompare(b.frontmatter.id);
+    }
+    if (ka === "") return desc ? -1 : 1;
+    if (kb === "") return desc ? 1 : -1;
+    const c = ka.localeCompare(kb);
+    const primary = desc ? -c : c;
+    if (primary !== 0) return primary;
+    return a.frontmatter.id.localeCompare(b.frontmatter.id);
+  });
+}

@@ -28,12 +28,24 @@ const swagger = JSON.parse(
 };
 
 test("swagger info.x-mcpTools matches catalog", () => {
-  const listed = swagger.info["x-mcpTools"];
+  const listed = swagger.info["x-mcpTools"] as
+    | { name: string; http: string | null; description: string }[]
+    | undefined;
   assert.ok(Array.isArray(listed));
   assert.deepEqual(
     listed?.map((e) => e.name),
     mcpToolNames(),
   );
+  for (const entry of MCP_TOOL_CATALOG) {
+    const row = listed?.find((e) => e.name === entry.name);
+    assert.ok(row, entry.name);
+    assert.equal(row?.http, entry.http, `${entry.name} http`);
+    assert.equal(
+      row?.description,
+      entry.description,
+      `${entry.name} description`,
+    );
+  }
   assert.deepEqual(swagger.info["x-httpOnlyOps"], [...HTTP_ONLY_OPS]);
 });
 
@@ -63,6 +75,9 @@ test("skill markdown lists every MCP tool", () => {
     assert.match(md, new RegExp(`\`${name}\``));
   }
   assert.match(md, /break-glass/i);
+  assert.match(md, /filter\/sort/i);
+  assert.match(md, /due_before/);
+  assert.match(md, /`list` accepts the same query fields/);
 });
 
 test("every authenticated workshop path has mcp mapping or http-only", () => {

@@ -1,11 +1,16 @@
 export type Status = "Open" | "Closed";
-export type CloseReason = "Completed" | "Abandoned" | "Duplicated";
+export type CloseReason =
+  | "Completed"
+  | "Authoritative"
+  | "Abandoned"
+  | "Duplicated";
 export type DocKind = "work" | "team" | "workflow";
 export type EventType =
   | "create"
   | "complete"
   | "abandon"
   | "duplicate"
+  | "communicate"
   | "unsatisfactory";
 
 export type AtelierEvent = {
@@ -20,10 +25,19 @@ export type Frontmatter = {
   kind: DocKind;
   status: Status;
   close_reason: CloseReason | null;
+  /**
+   * Immutable subject/creator identity (session actor at create).
+   * Allowlisted rodit_id or API-key actor name; not a nickname.
+   */
+  rodit_id: string;
+  /** Allowlisted ACL principal; transferable. Often equals rodit_id at create. */
   owner: string;
+  /** Freeform nickname; not validated against ATELIER_USERS. */
   user: string;
   team: string;
   due_date: string | null;
+  /** Actor id attestation; persists across owner transfer until voluntarily changed. */
+  approved_by: string | null;
   inspired_by: string | null;
   duplicate_of: string | null;
   events: AtelierEvent[];

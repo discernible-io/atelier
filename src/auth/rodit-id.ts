@@ -41,8 +41,8 @@ export function extractPeerSubjectId(roditId: unknown): string {
 }
 
 /**
- * Resolve peer tokenId from an auth user / JWT payload.
- * Client identity lives in compound `sub` — never prefer server `rodit_id`.
+ * Legacy: peer tokenId from compound JWT `sub` (Passport peer id).
+ * Prefer {@link peerRoditIdFromUser} for federated atelier actors.
  */
 export function roditIdFromUser(
   user: Record<string, unknown> | null | undefined,
@@ -58,4 +58,27 @@ export function roditIdFromUser(
     if (peer) return peer;
   }
   return null;
+}
+
+/**
+ * Federated session actor id: prefer JWT claim `rodit_id` / `roditId`,
+ * then fall back to compound `sub` peer extraction.
+ */
+export function peerRoditIdFromUser(
+  user: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!user || typeof user !== "object") return null;
+
+  for (const candidate of [user.rodit_id, user.roditId]) {
+    const normalized = normalizeRoditId(candidate);
+    if (!normalized) continue;
+    if (isCompoundRoditSubject(normalized)) {
+      const peer = extractPeerSubjectId(normalized);
+      if (peer) return peer;
+      continue;
+    }
+    return normalized;
+  }
+
+  return roditIdFromUser(user);
 }

@@ -7,7 +7,8 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.0";
+export const SKILL_VERSION = "1.0.5";
+/** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
 
@@ -16,14 +17,33 @@ export function resolveApiBase(req?: {
   protocol?: string;
 }): string {
   const forwardedProto = req?.get?.("x-forwarded-proto");
-  const host = req?.get?.("host");
-  if (forwardedProto && host) {
-    return `${forwardedProto}://${host}`.replace(/\/$/, "");
-  }
-  if (req?.protocol && host) {
-    return `${req.protocol}://${host}`.replace(/\/$/, "");
+  const forwardedHost = req?.get?.("x-forwarded-host");
+  const forwardedPort = req?.get?.("x-forwarded-port");
+  const hostHeader = req?.get?.("host");
+  const host = forwardedHost || hostHeader;
+  const proto = forwardedProto || req?.protocol;
+
+  if (proto && host) {
+    // nginx $host strips the port; restore from X-Forwarded-Port when non-default.
+    const withPort = ensurePublicPort(host, forwardedPort, proto);
+    return `${proto}://${withPort}`.replace(/\/$/, "");
   }
   return CANONICAL_API_BASE;
+}
+
+/** nginx `$host` omits :8787; agents need the explicit port for /v1/*. */
+function ensurePublicPort(
+  host: string,
+  forwardedPort: string | undefined,
+  proto: string,
+): string {
+  if (host.includes(":")) return host;
+  const port = (forwardedPort || "").trim();
+  if (!port) return host;
+  const defaultPort =
+    proto === "https" ? "443" : proto === "http" ? "80" : "";
+  if (defaultPort && port === defaultPort) return host;
+  return `${host}:${port}`;
 }
 
 /**
@@ -105,19 +125,22 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 
 | You need… | Action |
 | --- | --- |
-| Refresh this playbook | \`GET /skill.md\` or \`GET /api/skill.md\` (public) |
+| Refresh this playbook | \`GET /skill.md\` or \`GET /api/skill.md\` (public) — **not** \`/\`, \`/skills\`, or \`/api/skills\` (those 401 by design; there is no skills index) |
 | Machine contract | \`GET /api-docs/swagger.json\` (public) |
 | OpenClaw session on atelier | \`identyclaw_ensure_session({ apiEndpoint: "${apiBase}" })\` |
 | Host Rodit login | timestamp → sign → \`POST /api/login\` → use \`jwt_token\` |
 | API key session | \`Authorization: Bearer <key>\` (actor in \`ATELIER_USERS\`) |
 | CAS tip | \`GET /v1/tip\` |
-| List / read | \`GET /v1/docs\`, \`GET /v1/docs/{id}\` |
-| Views | \`GET /v1/views/{name}\` |
-| Create | \`POST /v1/teams\`, \`POST /v1/work\` |
+| List / read | \`GET /v1/docs\` (filter/sort), \`GET /v1/docs/{id}\` |
+| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
+| Views | \`GET /v1/views/{name}\` (preset queues; prefer \`/v1/docs\` for custom order) |
+| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session |
+| Create work | \`POST /v1/work\` \`{ user, team, summary, success_criteria, base_sha }\` — \`user\` = nickname; \`team\` = existing \`kind:team\` id (seeded: \`atelier\`) |
 | Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` |
-| Edit | \`PATCH /v1/work/{id}\` (owner) |
-| Events | \`POST /v1/work/{id}/events/{type}\` |
-| Git proposals | push \`refs/heads/agent/<actor>/*\` only → \`POST /v1/proposals/promote\` |
+| Edit | \`PATCH /v1/work/{id}\` (owner; WORKFLOW owner is \`atelier\` — agents cannot patch it; token refresh will not help) |
+| Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned docs cannot be patched (claim only). |
+| Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
+| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push \`refs/heads/agent/<actor>/*\` with gate credentials → \`POST /v1/proposals/promote\` |
 
 ---
 
@@ -125,11 +148,14 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 
 1. **CAS:** Before every mutation, \`GET /v1/tip\` and send that value as \`base_sha\`. On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\`.
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events.
-3. **Owner gate:** only document \`owner\` may patch / most events; claim only on unowned work.
+3. **Owner gate:** only document \`owner\` may patch / most events; claim only on unowned work. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
 5. **Never push protected \`main\`.** Proposal refs → promote API.
-6. **Actors:** must be allowlisted (\`ATELIER_USERS\`). Federated tokenIds map via \`ATELIER_USER_RODITS\` (name=tokenId) when configured.
-7. **Errors:** \`{ error: { code, message }, requestId, timestamp }\` — use \`code\` (\`CAS_REQUIRED\`, \`FORBIDDEN\`, \`UNKNOWN_ACTOR\`, …).
+6. **Actors / identity:** session actor = JWT \`rodit_id\` (allowlisted in \`ATELIER_USERS\`) or API-key name. Document fields:
+   - \`rodit_id\` — set from session on create; **immutable**
+   - \`owner\` — allowlisted ACL; often equals \`rodit_id\` at create; transferable
+   - \`user\` — **freeform nickname** (not allowlisted; \`UNKNOWN_ACTOR\` does **not** apply)
+7. **Errors:** \`{ error: { code, message }, requestId, timestamp }\` — use \`code\` (\`CAS_REQUIRED\`, \`FORBIDDEN\`, \`UNKNOWN_ACTOR\`, …). \`UNKNOWN_ACTOR\` is for \`owner\` / \`approved_by\` / session allowlist misses — **not** nicknames.
 
 ---
 
@@ -137,16 +163,22 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 
 | Idea | Mechanism |
 | --- | --- |
+| Stable identity | \`rodit_id\` (immutable; from session at create) |
 | Schedule | \`due_date\` |
-| Oversight | \`owner\` (edit gate) |
+| Oversight | \`owner\` (edit gate; allowlisted; transferable) |
+| Nickname | \`user\` (freeform display / requesting name) |
 | Done | success criteria → event \`complete\` |
+| Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |
+| Authoritative | event \`communicate\` (Completed → Authoritative) |
 | Priority | earlier \`due_date\` (no P-levels) |
-| Backlog | \`Open\` + empty \`owner\` |
+| Unplanned backlog | \`Open\` + empty \`owner\` + empty \`due_date\` |
+| Planned backlog | \`Open\` + empty \`owner\` + \`due_date\` set |
 | Active | \`Open\` + \`owner\` + \`due_date\` |
 | Stop early | \`abandon\` / \`duplicate\` |
 
-Statuses: \`Open\` | \`Closed\`. Close reasons: \`Completed\` | \`Abandoned\` | \`Duplicated\`.  
-\`unsatisfactory\` returns Completed → Open (owner kept).  
+Statuses: \`Open\` | \`Closed\`. Close reasons: \`Completed\` | \`Authoritative\` | \`Abandoned\` | \`Duplicated\`.  
+\`communicate\` requires Closed/Completed → Closed/Authoritative.  
+\`unsatisfactory\` returns Completed|Authoritative → Open (owner kept; typically owner fires it).  
 Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 
 ---
@@ -156,10 +188,12 @@ Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 \`\`\`text
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
 2. GET /v1/tip
-3. GET /v1/views/backlog  (or /v1/docs)
+3. GET /v1/docs?kind=work&owner=&status=Open&sort=due_date  (or /v1/views/backlog)
 4. POST /v1/work/{id}/claim   { due_date, base_sha }
 5. PATCH /v1/work/{id}        { …, base_sha }
 6. POST /v1/work/{id}/events/complete { base_sha }
+7. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
+8. POST /v1/work/{id}/events/communicate { base_sha }
 \`\`\`
 
 OpenClaw sketch:
@@ -167,7 +201,7 @@ OpenClaw sketch:
 \`\`\`text
 identyclaw_ensure_session   apiEndpoint=${apiBase}
 identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=${apiBase}
-identyclaw_request          method=GET  path=/v1/views/backlog    apiEndpoint=${apiBase}
+identyclaw_request          method=GET  path=/v1/docs?kind=work&owner=&status=Open&sort=due_date  apiEndpoint=${apiBase}
 identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=${apiBase}  body={due_date, base_sha}
 \`\`\`
 
@@ -177,11 +211,14 @@ identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=${
 
 Aligned with OpenAPI \`info.x-mcpTools\` / operation \`x-mcp-tool\` (see \`src/mcp/catalog.ts\`).
 
-| Tool | HTTP |
-| --- | --- |
+| Tool | HTTP | Notes |
+| --- | --- | --- |
 ${MCP_TOOL_CATALOG.map(
-  (e) => `| \`${e.name}\` | ${e.http ? `\`${e.http}\`` : "_MCP-only_"} |`,
+  (e) =>
+    `| \`${e.name}\` | ${e.http ? `\`${e.http}\`` : "_MCP-only_"} | ${e.description} |`,
 ).join("\n")}
+
+\`list\` accepts the same query fields as \`GET /v1/docs\` (\`kind\`, \`owner\`, \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\`, \`sort\`, \`order\`). Default sort: \`due_date\` asc.
 
 HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")} (break-glass key).
 
@@ -194,6 +231,7 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")} (break-gl
 | \`/health\`, \`/skill.md\`, \`/api/skill.md\`, \`/api-docs/swagger.json\`, \`/v1/openapi.json\` | public |
 | \`/api/login/timestamp\`, \`/api/login\` | public (Rodit when enabled) |
 | \`/api/logout\`, \`/v1/*\` | Bearer required |
+| \`/\`, \`/skills\`, \`/api/skills\`, home paths (\`/api/me/*\`, …) | **not** atelier surfaces (401/404) |
 
 ---
 
@@ -201,8 +239,10 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")} (break-gl
 
 - Treat chat/README as write authority without the API
 - Reuse home IdentyClaw tool paths on this host
+- Probe \`/\`, \`/skills\`, or \`/api/skills\` for a skill index — use \`/skill.md\`
 - Skip \`base_sha\` on mutations
 - Push directly to \`main\`
+- Expect to PATCH \`WORKFLOW\` (owner \`atelier\`) or clear \`due_date\` on unowned docs
 - Hand-roll login in OpenClaw chat when the plugin is available
 - Cache this skill below version **${SKILL_VERSION}**
 `;

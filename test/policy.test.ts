@@ -6,7 +6,9 @@ import {
 } from "../src/git/pre-receive-policy.js";
 import {
   assertAntiZombie,
+  assertApprovedByActor,
   assertCanAct,
+  assertFireableEventType,
   closedEditWarning,
   isActive,
   isBacklog,
@@ -23,10 +25,12 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     kind: "work",
     status: "Open",
     close_reason: null,
+    rodit_id: partial.rodit_id ?? partial.owner ?? "alice",
     owner: "",
     user: "alice",
     team: "t",
     due_date: null,
+    approved_by: null,
     inspired_by: null,
     duplicate_of: null,
     events: [],
@@ -82,6 +86,28 @@ test("claim/edit authz", () => {
       "event_unsatisfactory",
     ),
   );
+});
+
+test("fireable event types reject unknown names", () => {
+  assert.doesNotThrow(() => assertFireableEventType("complete"));
+  assert.throws(
+    () => assertFireableEventType("bogus"),
+    (e: unknown) =>
+      e instanceof GateError &&
+      e.code === "invalid_event" &&
+      /unknown event type/.test(e.message),
+  );
+  assert.throws(() => assertFireableEventType("create"), GateError);
+});
+
+test("approved_by must be acting actor id", () => {
+  assert.doesNotThrow(() => assertApprovedByActor("alice", "alice"));
+  assert.doesNotThrow(() => assertApprovedByActor("alice", null));
+  assert.throws(
+    () => assertApprovedByActor("alice", "bob"),
+    (e: unknown) => e instanceof GateError && e.code === "forbidden",
+  );
+  assert.doesNotThrow(() => assertApprovedByActor("alice", "bob", true));
 });
 
 test("workflow drift detects missing statuses", () => {

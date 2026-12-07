@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import type { AtelierConfig } from "../config.js";
 import { GateError } from "../types.js";
-import { roditIdFromUser } from "./rodit-id.js";
+import { peerRoditIdFromUser } from "./rodit-id.js";
 
 export type AuthConfig = {
   users: string[];
@@ -261,11 +261,11 @@ export function actorFromRoditUser(
   cfg: AuthConfig,
   user: Record<string, unknown>,
 ): AuthResult {
-  const tokenId = roditIdFromUser(user);
+  const tokenId = peerRoditIdFromUser(user);
   if (!tokenId) {
     throw new GateError(
       "unauthorized",
-      "rodit token missing peer subject",
+      "rodit token missing rodit_id / peer subject",
       401,
     );
   }

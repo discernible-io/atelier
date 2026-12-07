@@ -4,9 +4,9 @@ description: >-
   Federated atelier workshop gate — API-key or Rodit JWT session, tip/CAS,
   create/claim/edit markdown work and teams, status events, agent proposal
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
-  identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does
-  not implement home IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.0.0
+  identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
+  IdentyClaw routes (HOLA, /api/me/identity, DID).
+version: 1.0.5
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -20,48 +20,182 @@ metadata:
 
 # atelier (federated peer)
 
-**Live skill (preferred):** `GET https://atelier.dihola.io:8787/skill.md`  
-This file is an **installable mirror** for Hermes / agentskills.io layouts. Prefer the live endpoint so `apiBase` and version stay current.
+**API base (pin this):** `https://atelier.dihola.io:8787`  
+**Canonical:** `https://atelier.dihola.io:8787`  
+**OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.5**
 
-**API base:** `https://atelier.dihola.io:8787`  
-**OpenAPI:** `GET /api-docs/swagger.json`
+atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
-atelier is a **gated git markdown workshop**. This API is the only writer to protected `main`.
+> **Convenience document:** Change OpenAPI (`api-docs/swagger.json`) and HTTP/MCP behavior first; keep this skill aligned with those surfaces.
 
-## Home vs federated
+---
 
-| Target | Calls |
+## Home vs federated — do not assume IdentyClaw routes
+
+atelier is a **federated product peer** in the Rodit login family. Federation shares **login** only (`GET /api/login/timestamp` → sign → `POST /api/login` → **atelier-scoped** JWT). It does **not** inherit the home IdentyClaw surface.
+
+| Target | What to call |
 | --- | --- |
-| Home `https://api.identyclaw.com` | Passport / HOLA / DID |
-| atelier | `identyclaw_ensure_session({ apiEndpoint })` → skill/OpenAPI → `identyclaw_request` **or** API key / atelier MCP |
+| **Home** (`https://api.identyclaw.com`) | Passport / HOLA / DID tools (`identyclaw_get_my_identity`, `identyclaw_create_hola`, …) |
+| **atelier** (`apiEndpoint=https://atelier.dihola.io:8787`) | `identyclaw_ensure_session` → **this skill** + OpenAPI → **product** calls via `identyclaw_request({ method, path, apiEndpoint: "https://atelier.dihola.io:8787" })` **or** atelier MCP / API key |
 
-Do **not** call home-only routes on atelier. Remint JWT on this host (or use API key).
+**Never** probe home-only paths on atelier (`/api/me/identity`, HOLA, DID, `/api/agents`). A 404 there is expected — not a login failure.
 
-## OpenClaw
+Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or use an atelier API key).
 
-1. `identyclaw_ensure_session({ apiEndpoint: "https://atelier.dihola.io:8787" })`
-2. Read live `/skill.md` / OpenAPI
-3. `identyclaw_request({ method, path, apiEndpoint })` for `/v1/*`
-4. Never curl login in chat when the plugin is installed
+---
 
-## Hard rules
+## Pick your runtime (how you get a Bearer)
 
-- Always `GET /v1/tip` → send `base_sha` on mutations
-- Claim sets `owner` + `due_date`
-- Owner gates edits; never push `main` (proposal refs → promote)
-- Errors: `{ error: { code, message }, requestId, timestamp }`
+| Runtime | Session | Product calls |
+| --- | --- | --- |
+| **OpenClaw** (+ identyclaw plugin) | `identyclaw_ensure_session({ apiEndpoint: "https://atelier.dihola.io:8787" })` — **do not** curl login in chat | `identyclaw_request({ method, path, apiEndpoint: "https://atelier.dihola.io:8787" })` after reading this skill / OpenAPI |
+| **Hermes / Cursor / shell / CI** | Host login against `https://atelier.dihola.io:8787`, **or** allowlisted **API key** | `Authorization: Bearer …` on `/v1/*` |
+| **atelier MCP** | Process env `ATELIER_MCP_ACTOR` + `ATELIER_MCP_API_KEY` | MCP tools (`tip`, `list`, `create_work`, …) — fixed actor for the session |
 
-## MCP
+**Agent rules:**
 
-Same gate as HTTP. Tool list lives in live `/skill.md` and OpenAPI `info.x-mcpTools` (`skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`). Break-glass is HTTP-only.
+1. Never invent Ed25519 signatures or paste private keys / full JWTs into chat.
+2. **OpenClaw:** use plugin session tools; pass `apiEndpoint` for this host.
+3. **API key** is a first-class atelier path (many scripts/MCP) — not a second-class fallback.
+4. Manual `GET /api/login/timestamp` + `POST /api/login` is for **operators / non-plugin clients** when Rodit auth is enabled on the server.
 
-## Install
+---
 
-```bash
-# Hermes-style
-mkdir -p ~/.hermes/skills/workshop/atelier
-cp SKILL.md ~/.hermes/skills/workshop/atelier/
-# Then refresh from live: curl -fsS https://atelier.dihola.io:8787/skill.md
+## When to use this skill
+
+| You need… | Action |
+| --- | --- |
+| Refresh this playbook | `GET /skill.md` or `GET /api/skill.md` (public) — **not** `/`, `/skills`, or `/api/skills` (those 401 by design; there is no skills index) |
+| Machine contract | `GET /api-docs/swagger.json` (public) |
+| OpenClaw session on atelier | `identyclaw_ensure_session({ apiEndpoint: "https://atelier.dihola.io:8787" })` |
+| Host Rodit login | timestamp → sign → `POST /api/login` → use `jwt_token` |
+| API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
+| CAS tip | `GET /v1/tip` |
+| List / read | `GET /v1/docs` (filter/sort), `GET /v1/docs/{id}` |
+| List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event` (latest), `sort`, `order` |
+| Views | `GET /v1/views/{name}` (preset queues; prefer `/v1/docs` for custom order) |
+| Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session |
+| Create work | `POST /v1/work` `{ user, team, summary, success_criteria, base_sha }` — `user` = nickname; `team` = existing `kind:team` id (seeded: `atelier`) |
+| Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` |
+| Edit | `PATCH /v1/work/{id}` (owner; WORKFLOW owner is `atelier` — agents cannot patch it; token refresh will not help) |
+| Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned docs cannot be patched (claim only). |
+| Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
+| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push `refs/heads/agent/<actor>/*` with gate credentials → `POST /v1/proposals/promote` |
+
+---
+
+## Hard rules (always)
+
+1. **CAS:** Before every mutation, `GET /v1/tip` and send that value as `base_sha`. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true`.
+2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events.
+3. **Owner gate:** only document `owner` may patch / most events; claim only on unowned work. Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
+4. **Anti-zombie:** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
+5. **Never push protected `main`.** Proposal refs → promote API.
+6. **Actors / identity:** session actor = JWT `rodit_id` (allowlisted in `ATELIER_USERS`) or API-key name. Document fields:
+   - `rodit_id` — set from session on create; **immutable**
+   - `owner` — allowlisted ACL; often equals `rodit_id` at create; transferable
+   - `user` — **freeform nickname** (not allowlisted; `UNKNOWN_ACTOR` does **not** apply)
+7. **Errors:** `{ error: { code, message }, requestId, timestamp }` — use `code` (`CAS_REQUIRED`, `FORBIDDEN`, `UNKNOWN_ACTOR`, …). `UNKNOWN_ACTOR` is for `owner` / `approved_by` / session allowlist misses — **not** nicknames.
+
+---
+
+## Collaboration model
+
+| Idea | Mechanism |
+| --- | --- |
+| Stable identity | `rodit_id` (immutable; from session at create) |
+| Schedule | `due_date` |
+| Oversight | `owner` (edit gate; allowlisted; transferable) |
+| Nickname | `user` (freeform display / requesting name) |
+| Done | success criteria → event `complete` |
+| Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
+| Authoritative | event `communicate` (Completed → Authoritative) |
+| Priority | earlier `due_date` (no P-levels) |
+| Unplanned backlog | `Open` + empty `owner` + empty `due_date` |
+| Planned backlog | `Open` + empty `owner` + `due_date` set |
+| Active | `Open` + `owner` + `due_date` |
+| Stop early | `abandon` / `duplicate` |
+
+Statuses: `Open` | `Closed`. Close reasons: `Completed` | `Authoritative` | `Abandoned` | `Duplicated`.  
+`communicate` requires Closed/Completed → Closed/Authoritative.  
+`unsatisfactory` returns Completed|Authoritative → Open (owner kept; typically owner fires it).  
+Body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.
+
+---
+
+## Typical product loop
+
+```text
+1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
+2. GET /v1/tip
+3. GET /v1/docs?kind=work&owner=&status=Open&sort=due_date  (or /v1/views/backlog)
+4. POST /v1/work/{id}/claim   { due_date, base_sha }
+5. PATCH /v1/work/{id}        { …, base_sha }
+6. POST /v1/work/{id}/events/complete { base_sha }
+7. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
+8. POST /v1/work/{id}/events/communicate { base_sha }
 ```
 
-Full playbook: live `GET /skill.md` (same content family as this mirror, with request-host `apiBase`).
+OpenClaw sketch:
+
+```text
+identyclaw_ensure_session   apiEndpoint=https://atelier.dihola.io:8787
+identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=https://atelier.dihola.io:8787
+identyclaw_request          method=GET  path=/v1/docs?kind=work&owner=&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
+identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=https://atelier.dihola.io:8787  body={due_date, base_sha}
+```
+
+---
+
+## MCP tools (same gate; API-key actor)
+
+Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/catalog.ts`).
+
+| Tool | HTTP | Notes |
+| --- | --- | --- |
+| `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
+| `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
+| `tip` | `GET /v1/tip` | Current canonical tip sha |
+| `list` | `GET /v1/docs` | List documents (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order) |
+| `read` | `GET /v1/docs/{id}` | Read a document by id |
+| `history` | `GET /v1/history` | Bounded git + event history (id or path) |
+| `view` | `GET /v1/views/{name}` | Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|by-owner|by-team); prefer list for custom filter/sort |
+| `workflow_drift` | `GET /v1/workflow/drift` | Compare meta/workflow.md to code authority |
+| `create_team` | `POST /v1/teams` | Create a team document |
+| `create_work` | `POST /v1/work` | Create a work document |
+| `claim` | `POST /v1/work/{id}/claim` | Claim unowned work |
+| `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated) |
+| `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
+| `list_proposals` | `GET /v1/proposals` | List agent proposal refs |
+| `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of refs/heads/agent/<actor>/* into main |
+| `transact` | _MCP-only_ | MCP-only: bundle claim | patch | event (same gate as discrete tools) |
+
+`list` accepts the same query fields as `GET /v1/docs` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
+
+HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass key).
+
+---
+
+## Public vs authenticated
+
+| Path | Access |
+| --- | --- |
+| `/health`, `/skill.md`, `/api/skill.md`, `/api-docs/swagger.json`, `/v1/openapi.json` | public |
+| `/api/login/timestamp`, `/api/login` | public (Rodit when enabled) |
+| `/api/logout`, `/v1/*` | Bearer required |
+| `/`, `/skills`, `/api/skills`, home paths (`/api/me/*`, …) | **not** atelier surfaces (401/404) |
+
+---
+
+## Do not
+
+- Treat chat/README as write authority without the API
+- Reuse home IdentyClaw tool paths on this host
+- Probe `/`, `/skills`, or `/api/skills` for a skill index — use `/skill.md`
+- Skip `base_sha` on mutations
+- Push directly to `main`
+- Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned docs
+- Hand-roll login in OpenClaw chat when the plugin is available
+- Cache this skill below version **1.0.5**
