@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.5";
+export const SKILL_VERSION = "1.0.6";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -140,7 +140,7 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | Edit | \`PATCH /v1/work/{id}\` (owner; WORKFLOW owner is \`atelier\` — agents cannot patch it; token refresh will not help) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned docs cannot be patched (claim only). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
-| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push \`refs/heads/agent/<actor>/*\` with gate credentials → \`POST /v1/proposals/promote\` |
+| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** \`refs/heads/agent/<actor>/*\` (markdown under \`work/\` or \`teams/\` only) → \`POST /v1/proposals/promote\` (own refs only). \`GET /v1/proposals\` lists **your** refs by default. |
 
 ---
 
@@ -150,7 +150,7 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events.
 3. **Owner gate:** only document \`owner\` may patch / most events; claim only on unowned work. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
-5. **Never push protected \`main\`.** Proposal refs → promote API.
+5. **Never push protected \`main\`.** Proposal refs → promote API. Promote/list only **your** \`refs/heads/agent/<actor>/*\` (cross-actor = \`FORBIDDEN\` unless break-glass list). Agent pushes: \`work/**/*.md\` / \`teams/**/*.md\` only.
 6. **Actors / identity:** session actor = JWT \`rodit_id\` (allowlisted in \`ATELIER_USERS\`) or API-key name. Document fields:
    - \`rodit_id\` — set from session on create; **immutable**
    - \`owner\` — allowlisted ACL; often equals \`rodit_id\` at create; transferable

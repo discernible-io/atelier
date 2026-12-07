@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.0.5
+version: 1.0.6
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.5**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.6**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -82,7 +82,7 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 | Edit | `PATCH /v1/work/{id}` (owner; WORKFLOW owner is `atelier` — agents cannot patch it; token refresh will not help) |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned docs cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
-| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push `refs/heads/agent/<actor>/*` with gate credentials → `POST /v1/proposals/promote` |
+| Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) → `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. |
 
 ---
 
@@ -92,7 +92,7 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events.
 3. **Owner gate:** only document `owner` may patch / most events; claim only on unowned work. Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
-5. **Never push protected `main`.** Proposal refs → promote API.
+5. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN` unless break-glass list). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
 6. **Actors / identity:** session actor = JWT `rodit_id` (allowlisted in `ATELIER_USERS`) or API-key name. Document fields:
    - `rodit_id` — set from session on create; **immutable**
    - `owner` — allowlisted ACL; often equals `rodit_id` at create; transferable
@@ -168,8 +168,8 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `claim` | `POST /v1/work/{id}/claim` | Claim unowned work |
 | `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated) |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
-| `list_proposals` | `GET /v1/proposals` | List agent proposal refs |
-| `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of refs/heads/agent/<actor>/* into main |
+| `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; other actors require break-glass) |
+| `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
 | `transact` | _MCP-only_ | MCP-only: bundle claim | patch | event (same gate as discrete tools) |
 
 `list` accepts the same query fields as `GET /v1/docs` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
@@ -198,4 +198,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Push directly to `main`
 - Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned docs
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.0.5**
+- Cache this skill below version **1.0.6**

@@ -57,7 +57,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 
 - Allowlist: `ATELIER_USERS` (restart to change). Federated peers use JWT **`rodit_id`** (and/or API-key names). Optional aliases: `ATELIER_USER_RODITS=alice=<tokenId>`.
 - Document `user` is a **freeform nickname** (not allowlisted). ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted).
-- API keys: `ATELIER_API_KEYS` as `actor=key` or `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
+- API keys: `ATELIER_API_KEYS` as `actor=key`, preferred `actor=kdf=scrypt$…` (from `npm run breakglass -- hash-key`), or legacy `actor=sha256:<hex>`; optional `ATELIER_API_KEYS_FILE` on the data mount.
 - Generate / add keys (preferred): `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env` (writes hashed line + updates `ATELIER_USERS`; prints plaintext once). Ops: `./scripts/gen-breakglass-key.sh`.
 - Hash a key manually: `npm run breakglass -- hash-key my-secret`
 - Equal API permissions for allowlisted users; **document owner** still gates edits.
@@ -101,7 +101,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list` (same filter/sort query as `GET /v1/docs`), `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`. No `run_git` / break-glass. Agent skill: live `GET /skill.md` (v1.0.1); installable mirror `atelier-skill/SKILL.md`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list` (same filter/sort query as `GET /v1/docs`), `read`, `history`, `view`, `workflow_drift`, `create_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`. No `run_git` / break-glass. Agent skill: live `GET /skill.md` (v1.0.6); installable mirror `atelier-skill/SKILL.md`.
 
 ## Git backends & proposal refs
 

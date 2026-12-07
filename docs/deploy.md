@@ -52,7 +52,7 @@ Provision `secrets/secrets.env` and TLS PEMs on the host before the first Action
 | `ATELIER_PORT` | Pod-local API listen (default **8080**) |
 | `ATELIER_USERS` | Allowlisted actor ids (names and/or tokenIds) |
 | `ATELIER_USER_RODITS` | `name=tokenId` map for federated login readability |
-| `ATELIER_API_KEYS` | `actor=key` or `actor=sha256:<hex>` |
+| `ATELIER_API_KEYS` | `actor=key`, preferred `actor=kdf=scrypt$…`, or legacy `actor=sha256:<hex>` |
 | `ATELIER_API_KEYS_FILE` | Secrets file on the data mount |
 
 Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`, `./scripts/gen-breakglass-key.sh`. Restart the API after editing secrets.
@@ -79,7 +79,7 @@ docker build -t atelier .
 docker run --rm -p 8080:8080 \
   -e NODE_ENV=main \
   -e ATELIER_USERS=alice,bob \
-  -e ATELIER_API_KEYS=alice=sha256:... \
+  -e ATELIER_API_KEYS=alice=kdf=scrypt\$... \
   -v atelier-data:/data \
   atelier
 ```

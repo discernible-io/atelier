@@ -73,12 +73,12 @@
       {
         "name": "list_proposals",
         "http": "GET /v1/proposals",
-        "description": "List agent proposal refs"
+        "description": "List own agent proposal refs (defaults to caller; other actors require break-glass)"
       },
       {
         "name": "promote_proposal",
         "http": "POST /v1/proposals/promote",
-        "description": "Gated merge of refs/heads/agent/<actor>/* into main"
+        "description": "Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden)"
       },
       {
         "name": "transact",
@@ -90,7 +90,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.0.1",
+      "version": "1.0.6",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -106,7 +106,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API key (plaintext or sha256 hash), break-glass key, atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT"
+        "description": "API key (plaintext, preferred kdf=scrypt$… hash, or legacy sha256:<hex>), break-glass key, atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT"
       }
     },
     "parameters": {
@@ -1048,11 +1048,13 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "List agent proposal refs",
+        "summary": "List own agent proposal refs",
+        "description": "Defaults to the authenticated actor's refs/heads/agent/<actor>/*. Query actor= must match the caller unless using the break-glass key.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
+            "description": "Optional actor filter; defaults to caller. Cross-actor listing requires break-glass.",
             "schema": {
               "type": "string"
             }
@@ -1064,6 +1066,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         },
         "x-mcp-tool": "list_proposals"
@@ -1077,7 +1082,8 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Gated merge of refs/heads/agent/<actor>/* into main",
+        "summary": "Gated merge of own refs/heads/agent/<actor>/* into main",
+        "description": "ref must be under refs/heads/agent/<caller>/*. Cross-actor promote is forbidden. Proposal trees may only add/modify work/**/*.md and teams/**/*.md; promoted frontmatter must be attributable to the caller.",
         "requestBody": {
           "required": true,
           "content": {

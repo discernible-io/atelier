@@ -83,12 +83,14 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "list_proposals",
     http: "GET /v1/proposals",
-    description: "List agent proposal refs",
+    description:
+      "List own agent proposal refs (defaults to caller; other actors require break-glass)",
   },
   {
     name: "promote_proposal",
     http: "POST /v1/proposals/promote",
-    description: "Gated merge of refs/heads/agent/<actor>/* into main",
+    description:
+      "Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden)",
   },
   {
     name: "transact",
