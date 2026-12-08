@@ -14,7 +14,8 @@
     "check": "biome check .",
     "test": "tsx --test test/*.test.ts",
     "check:workflow-drift": "node scripts/check-workflow-drift.mjs",
-    "check:package-age": "node scripts/enforce-minimum-package-age.mjs"
+    "check:package-age": "node scripts/enforce-minimum-package-age.mjs",
+    "sync:skill": "tsx scripts/sync-skill-swagger.mjs"
   },
   "keywords": [],
   "author": "",

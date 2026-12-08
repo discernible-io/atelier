@@ -254,12 +254,6 @@ export class AtelierService {
     this.assertActors(owner);
   }
 
-  private isTeamMember(teamId: string, actor: string): boolean {
-    const team = this.findTeam(teamId);
-    if (!team) return false;
-    return hasMember(team.body.links, actor);
-  }
-
   /** Immutable rodit_id: keep existing, else backfill from owner / create event. */
   private stableRoditId(fm: Frontmatter): string {
     if (fm.rodit_id) return fm.rodit_id;
@@ -510,9 +504,7 @@ export class AtelierService {
         "only work docs are claimed this way",
       );
     }
-    const owner = doc.frontmatter.owner;
-    const teamMember = Boolean(owner && this.isTeamMember(owner, actor));
-    assertCanAct(actor, doc, "claim_self", { teamMember });
+    assertCanAct(actor, doc, "claim_self");
     const fm = {
       ...doc.frontmatter,
       rodit_id: this.stableRoditId(doc.frontmatter),
@@ -562,12 +554,8 @@ export class AtelierService {
         input.successCriteria === undefined &&
         input.notes === undefined &&
         input.links === undefined;
-      const canClaimViaPatch =
-        onlyOwnerAndDue &&
-        input.due_date &&
-        (!doc.frontmatter.owner ||
-          this.isTeamMember(doc.frontmatter.owner, actor));
-      if (canClaimViaPatch && input.due_date) {
+      // Same takeover rule as POST claim: any allowlisted actor may take ownership.
+      if (onlyOwnerAndDue && input.due_date) {
         return this.claim(actor, input.id, input.due_date, base_sha);
       }
       assertCanAct(actor, doc, "edit");

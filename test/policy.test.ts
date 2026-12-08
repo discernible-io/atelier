@@ -77,6 +77,12 @@ test("views helpers", () => {
 
 test("claim/edit authz", () => {
   assert.doesNotThrow(() => assertCanAct("alice", doc({}), "claim_self"));
+  assert.doesNotThrow(() =>
+    assertCanAct("alice", doc({ owner: "bob" }), "claim_self"),
+  );
+  assert.doesNotThrow(() =>
+    assertCanAct("alice", doc({ owner: "team1" }), "claim_self"),
+  );
   assert.throws(() => assertCanAct("alice", doc({ owner: "bob" }), "edit"));
   assert.doesNotThrow(() => assertCanAct("bob", doc({ owner: "bob" }), "edit"));
   assert.doesNotThrow(() =>
@@ -85,14 +91,6 @@ test("claim/edit authz", () => {
       doc({ owner: "bob", user: "alice" }),
       "event_unsatisfactory",
     ),
-  );
-  assert.throws(() =>
-    assertCanAct("alice", doc({ owner: "team1" }), "claim_self"),
-  );
-  assert.doesNotThrow(() =>
-    assertCanAct("alice", doc({ owner: "team1" }), "claim_self", {
-      teamMember: true,
-    }),
   );
 });
 

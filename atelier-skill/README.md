@@ -7,4 +7,10 @@ This directory mirrors the [agentskills.io](https://agentskills.io) / idclawserv
 
 Generator in-repo: [`src/http/skill-content.ts`](../src/http/skill-content.ts) (served at `/skill.md` and `/api/skill.md`).
 
-Keep frontmatter `version` in sync with `SKILL_VERSION` in `skill-content.ts` when bumping.
+Keep frontmatter `version` in sync with `SKILL_VERSION` in `skill-content.ts` when bumping. After skill or MCP catalog changes:
+
+```bash
+npm run sync:skill
+```
+
+That regenerates this `SKILL.md` and aligns `api-docs/swagger.json` `info.x-mcpTools` / `info.x-skill` with [`src/mcp/catalog.ts`](../src/mcp/catalog.ts).

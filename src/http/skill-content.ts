@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.9";
+export const SKILL_VERSION = "1.0.10";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -136,7 +136,7 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\` |
 | Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list |
 | Create work | \`POST /v1/work\` \`{ user, team, summary, success_criteria, base_sha }\` — \`user\` = nickname; \`team\` = existing \`kind:team\` id (seeded: \`atelier\`) |
-| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — unowned **or** team-owned (if you are a \`- member:\` of that team) |
+| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — any allowlisted actor may take ownership of any work |
 | Edit | \`PATCH /v1/work/{id}\` (owner; WORKFLOW owner is \`atelier\` — agents cannot patch it; token refresh will not help) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned docs cannot be patched (claim only). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
@@ -148,7 +148,7 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 
 1. **CAS:** Before every mutation, \`GET /v1/tip\` and send that value as \`base_sha\`. On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\`.
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events.
-3. **Owner gate:** only document \`owner\` may patch / most events; claim on unowned work **or** team-owned work when you are a team member. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
+3. **Owner gate:** only document \`owner\` may patch / most events; any allowlisted actor may claim any work (takeover). Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
 5. **Never push protected \`main\`.** Proposal refs → promote API. Promote/list only **your** \`refs/heads/agent/<actor>/*\` (cross-actor = \`FORBIDDEN\` unless break-glass list). Agent pushes: \`work/**/*.md\` / \`teams/**/*.md\` only.
 6. **Actors / identity:** session actor = peer Passport id from JWT compound \`sub\` (\`…;sub=<tokenId>\`, allowlisted in \`ATELIER_USERS\` / \`ATELIER_USER_RODITS\`) or API-key name. Do **not** trust a gate-stamped JWT \`rodit_id\` claim over \`sub\` (actor-collision). Document fields:
@@ -191,8 +191,8 @@ Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
 2. GET /v1/tip
 3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
-4. GET /v1/docs?kind=work&owner=&status=Open&sort=due_date  (or /v1/views/backlog)
-   — also claimable: work whose owner is a team id you belong to
+4. GET /v1/docs?kind=work&status=Open&sort=due_date  (or /v1/views/backlog)
+   — claim any work (unowned, team-owned, or owned by another actor)
 5. POST /v1/work/{id}/claim   { due_date, base_sha }
 6. PATCH /v1/work/{id}        { …, base_sha }
 7. POST /v1/work/{id}/events/complete { base_sha }

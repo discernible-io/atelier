@@ -72,7 +72,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "claim",
     http: "POST /v1/work/{id}/claim",
-    description: "Claim unowned or team-owned work (if you are a team member)",
+    description: "Claim any work document (sets owner to caller + due_date)",
   },
   {
     name: "patch_work",

@@ -26,7 +26,7 @@ Atelier is for **shared work that must stay coherent** when both humans and agen
 - Let agents propose changes on side refs, then promote into `main` through the gate
 - Keep an auditable git history as the database
 
-Typical shape: join a team (optional) → claim open or team-owned work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
+Typical shape: join a team (optional) → claim any work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
 
 When other repos adopt the same collaboration pattern, see [docs/standards.md](docs/standards.md).
 
@@ -146,7 +146,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
 | POST | `/v1/work` | create work |
-| POST | `/v1/work/:id/claim` | claim unowned or team-owned work |
+| POST | `/v1/work/:id/claim` | claim any work (take ownership + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
@@ -159,7 +159,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 
 - Document `user` is a **freeform nickname**. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
 - Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
-- Claim unowned work **or** team-owned work (if you are a member) → set yourself as `owner` **and** a `due_date`.
+- Claim any work → set yourself as `owner` **and** a `due_date` (takeover allowed; edit stays owner-gated).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`
 - Rodit login needs `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds.
 

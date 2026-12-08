@@ -63,7 +63,7 @@
       {
         "name": "claim",
         "http": "POST /v1/work/{id}/claim",
-        "description": "Claim unowned or team-owned work (if you are a team member)"
+        "description": "Claim any work document (sets owner to caller + due_date)"
       },
       {
         "name": "patch_work",
@@ -95,7 +95,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.0.9",
+      "version": "1.0.10",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -179,7 +179,7 @@
           },
           "owner": {
             "type": "string",
-            "description": "Allowlisted actor or kind:team id; transferable. Team-owned work may be claimed by team members."
+            "description": "Allowlisted actor or kind:team id; transferable. Any allowlisted actor may claim work (take ownership)."
           },
           "user": {
             "type": "string",
@@ -1005,8 +1005,8 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Claim unowned or team-owned work",
-        "description": "Sets owner to caller + due_date. Allowed when owner is empty, or when owner is a kind:team id and caller is listed as `- member:` in that team's Links.",
+        "summary": "Claim any work document",
+        "description": "Sets owner to caller + due_date. Any allowlisted actor may claim any kind:work document (takeover). Edit remains owner-gated after claim.",
         "parameters": [
           {
             "name": "id",

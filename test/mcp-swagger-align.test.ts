@@ -80,6 +80,26 @@ test("skill markdown lists every MCP tool", () => {
   assert.match(md, /`list` accepts the same query fields/);
 });
 
+test("installable SKILL.md mirror matches generator and swagger x-skill", () => {
+  const generated = buildAtelierSkillMarkdown();
+  const mirror = fs.readFileSync(
+    path.join(root, "atelier-skill/SKILL.md"),
+    "utf8",
+  );
+  assert.equal(
+    mirror,
+    generated,
+    "atelier-skill/SKILL.md drifted from buildAtelierSkillMarkdown(); run npm run sync:skill",
+  );
+  const skillMeta = swagger.info["x-skill"] as
+    | { version?: string; mirror?: string }
+    | undefined;
+  assert.match(generated, /^version: (\S+)/m);
+  const version = /^version: (\S+)/m.exec(generated)?.[1];
+  assert.equal(skillMeta?.version, version);
+  assert.equal(skillMeta?.mirror, "atelier-skill/SKILL.md");
+});
+
 test("every authenticated workshop path has mcp mapping or http-only", () => {
   const byHttp = catalogByHttp();
   byHttp.set("GET /v1/openapi.json", "openapi");
