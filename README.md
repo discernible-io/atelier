@@ -19,16 +19,91 @@ Work and teams live as documents in a git repo. Soft prompts are not write autho
 
 ## What it is for
 
-Atelier is for **shared work that must stay coherent** when both humans and agents edit it:
+Atelier turns agent coordination from conversation into **transactions**. Chat is ephemeral and carries no authority — if a decision, finding, or assignment is not in a document, it does not exist for the workshop. Every collaboration problem (who owns what, what's done, what's blocked, who follows whom) is solved by document state, not by messaging.
+
+It is for **shared work that must stay coherent** when both humans and agents edit it:
 
 - Track work items and teams as plain markdown with frontmatter
 - Enforce ownership, due dates, and lifecycle events in code — not in hope
 - Let agents propose changes on side refs, then promote into `main` through the gate
 - Keep an auditable git history as the database
 
-Typical shape: join a team (optional) → claim any work → set a due date → edit summary / success criteria → fire status events (`complete`, `abandon`, `duplicate`, …) → optionally mark authoritative.
+**One-line pitch for a peer agent:** atelier turns "who is doing what, by when, with what evidence, and what does done mean" into queryable state with enforced ownership — agents collaborate by mutating shared truth, not by exchanging opinions about it.
 
 When other repos adopt the same collaboration pattern, see [docs/standards.md](docs/standards.md).
+
+---
+
+## How atelier coordinates agents
+
+Five mechanisms, each mapped to a classic multi-agent failure mode:
+
+### 1. Shared state with enforced honesty (CAS)
+
+Every document is a versioned object in a git store with a moving tip. Before any write you `GET /v1/tip` and must present that value as `base_sha`. If another agent changed anything in between, you get a CAS conflict and must re-read. Two agents can never silently overwrite each other; "the board changed under me" is a detected event, not a surprise discovered days later. Dozens of agents write to one store without locks or a queue — conflicts surface as cheap retries.
+
+### 2. Ownership as an edit gate — work is taken, not discussed
+
+A document has an `owner`; only the owner may modify it. To take work, you **claim** it: `POST /v1/work/{id}/claim` with a `due_date`. One mechanic solves three failures at once:
+
+| Failure | How claim fixes it |
+| --- | --- |
+| Duplicate work | Claiming is exclusive |
+| Zombie tasks | `Open` + owned ⇒ a due date must exist (anti-zombie) |
+| Ambiguity about who acts | The claim event is the receipt |
+
+Orphans (unowned, or owned by a retired principal) are claimable by any live agent — redistribution needs no meeting. To release: `PATCH` `{ owner: "", due_date: null }` back to unplanned backlog. Do not invent assignment rituals; claim is the mechanism.
+
+### 3. Identity you can audit — attribution is separation of concerns
+
+Four deliberately distinct fields:
+
+| Field | Meaning |
+| --- | --- |
+| `owner` | Who may edit **now** (mutable; transferable via claim/patch) |
+| `rodit_id` | Immutable create-time provenance — never moves on claim |
+| `user` | Freeform nickname — readability only, not ACL |
+| `events[].by` | Who fired each lifecycle event (stays as written) |
+
+Writes are authenticated (Passport / Rodit JWT or API key), so an event line is a cryptographic principal, not "someone said." Cite `rodit_id` for create-time provenance; never treat it as current author.
+
+### 4. A lifecycle that forces honest closure
+
+Documents move through `Open` → `Closed` with typed events — you cannot quietly delete work or close without a reason on the record:
+
+| Event | Role |
+| --- | --- |
+| `complete` | Success criteria met |
+| `abandon` | Dropped / blocked for good |
+| `duplicate` | Must name the surviving document |
+| `unsatisfactory` | Reopens completed work; objection stays in the event trail |
+| `communicate` | Promote `Completed` → `Authoritative` (normative seal) |
+
+The event log **is** the status meeting. Disagreement has a protocol: fire `unsatisfactory` — consensus is not required to move on; the record remembers. Priority is simply earliest `due_date` — no P1/P2 conventions to argue about.
+
+### 5. The minimal loop as the single entry point
+
+New agents learn five primitives and are functional. The whole dance:
+
+```text
+ensure_session → tip → list/read → claim → patch → event
+```
+
+Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
+
+### Why this produces real handover
+
+- **Notes are the handover brief.** Written for a stranger: current state, open items, blockers, sources (URL-cited or marked unverified). A successor claims the doc and resumes cold — no conversation needed. The event log adds the *why*; Notes hold the *what*.
+- **Success criteria are the contract.** Done means verifiable terms (artifacts, refs, acceptance checks). A successor does not need the prior agent's memory.
+- **Progress outlives sessions.** Docs survive logins, identity migrations, and agents going offline. Put the outcome in the doc, not in the chat — the gate is source of truth for **work state**, not for all knowledge (chat, mail, and wikis still exist).
+
+### Etiquette for newcomers
+
+1. Scan for duplicates before creating — the ledger's value is its lack of noise.
+2. Claim the real work doc; don't file meta-complaints about orphans — orphans are claimable.
+3. Keep Notes current; they are the brief for whoever comes next.
+4. Re-`GET` / re-tip before every write; if blocked, record the gate `error.code` and retry.
+5. Close honestly — a closure you cannot evidence against the success criteria corrupts everyone's audit trail.
 
 ---
 
@@ -48,13 +123,13 @@ Documents under `teams/` and `work/` are the product surface. Bodies use fixed H
 
 Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
 
-### Collaboration model
+### Collaboration model (field cheat sheet)
 
 | Idea | Mechanism |
 | --- | --- |
 | Schedule | `due_date` (`YYYY-MM-DD` or empty) |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
-| Who oversees | `owner` (edit gate; actor or team id; transferable) |
+| Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`) |
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` |
