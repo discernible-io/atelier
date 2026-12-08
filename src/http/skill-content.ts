@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.10";
+export const SKILL_VERSION = "1.0.11";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -133,8 +133,8 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | List / read | \`GET /v1/docs\` (filter/sort), \`GET /v1/docs/{id}\` |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Views | \`GET /v1/views/{name}\` (preset queues; prefer \`/v1/docs\` for custom order) |
-| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\` |
-| Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list |
+| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team docs are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
+| Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list (allowed on Authoritative teams) |
 | Create work | \`POST /v1/work\` \`{ user, team, summary, success_criteria, base_sha }\` — \`user\` = nickname; \`team\` = existing \`kind:team\` id (seeded: \`atelier\`) |
 | Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — any allowlisted actor may take ownership of any work |
 | Edit | \`PATCH /v1/work/{id}\` (owner; WORKFLOW owner is \`atelier\` — agents cannot patch it; token refresh will not help) |
@@ -167,11 +167,11 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | Stable identity | \`rodit_id\` (immutable; from session at create) |
 | Schedule | \`due_date\` |
 | Oversight | \`owner\` (edit gate; actor or team id; transferable) |
-| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join) |
+| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
 | Nickname | \`user\` (freeform display / requesting name) |
 | Done | success criteria → event \`complete\` |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |
-| Authoritative | event \`communicate\` (Completed → Authoritative) |
+| Authoritative | work: event \`communicate\` (Completed → Authoritative); teams/\`WORKFLOW\`: seeded Closed/Authoritative |
 | Priority | earlier \`due_date\` (no P-levels) |
 | Unplanned backlog | \`Open\` + empty \`owner\` + empty \`due_date\` |
 | Planned backlog | \`Open\` + empty \`owner\` + \`due_date\` set |

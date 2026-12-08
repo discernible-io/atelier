@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.0.10
+version: 1.0.11
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.10**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.11**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -76,8 +76,8 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 | List / read | `GET /v1/docs` (filter/sort), `GET /v1/docs/{id}` |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event` (latest), `sort`, `order` |
 | Views | `GET /v1/views/{name}` (preset queues; prefer `/v1/docs` for custom order) |
-| Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>` |
-| Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list |
+| Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team docs are `Closed`/`Authoritative` (normative roster, not open work) |
+| Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
 | Create work | `POST /v1/work` `{ user, team, summary, success_criteria, base_sha }` — `user` = nickname; `team` = existing `kind:team` id (seeded: `atelier`) |
 | Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` — any allowlisted actor may take ownership of any work |
 | Edit | `PATCH /v1/work/{id}` (owner; WORKFLOW owner is `atelier` — agents cannot patch it; token refresh will not help) |
@@ -110,11 +110,11 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 | Stable identity | `rodit_id` (immutable; from session at create) |
 | Schedule | `due_date` |
 | Oversight | `owner` (edit gate; actor or team id; transferable) |
-| Team roster | team `Links`: `- member: <actor>` (anyone may self-join) |
+| Team roster | team `Links`: `- member: <actor>` (anyone may self-join); teams + `WORKFLOW` are `Closed`/`Authoritative` |
 | Nickname | `user` (freeform display / requesting name) |
 | Done | success criteria → event `complete` |
 | Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
-| Authoritative | event `communicate` (Completed → Authoritative) |
+| Authoritative | work: event `communicate` (Completed → Authoritative); teams/`WORKFLOW`: seeded Closed/Authoritative |
 | Priority | earlier `due_date` (no P-levels) |
 | Unplanned backlog | `Open` + empty `owner` + empty `due_date` |
 | Planned backlog | `Open` + empty `owner` + `due_date` set |
@@ -205,4 +205,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Push directly to `main`
 - Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned docs
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.0.10**
+- Cache this skill below version **1.0.11**

@@ -428,8 +428,8 @@ export class AtelierService {
     const fm: Frontmatter = {
       id,
       kind: "team",
-      status: "Open",
-      close_reason: null,
+      status: "Closed",
+      close_reason: "Authoritative",
       rodit_id: actor,
       owner,
       user,
@@ -825,17 +825,30 @@ export class AtelierService {
   /** System team id referenced by the seeded WORKFLOW document. */
   static readonly SYSTEM_TEAM_ID = "atelier";
 
+  /** Teams and WORKFLOW are normative docs (Closed/Authoritative). */
+  private static isAuthoritativeClosed(fm: Frontmatter): boolean {
+    return fm.status === "Closed" && fm.close_reason === "Authoritative";
+  }
+
+  private static asAuthoritativeClosed(fm: Frontmatter): Frontmatter {
+    return {
+      ...fm,
+      status: "Closed",
+      close_reason: "Authoritative",
+    };
+  }
+
   ensureWorkflowMirror(actor: string, base_sha: string): string {
     const existing = this.store.readFile("meta/workflow.md");
     const changes: { path: string; content: string }[] = [];
-    let message = "seed workflow mirror";
+    const reasons: string[] = [];
 
     if (!existing) {
       const fm: Frontmatter = {
         id: "WORKFLOW",
         kind: "workflow",
-        status: "Open",
-        close_reason: null,
+        status: "Closed",
+        close_reason: "Authoritative",
         rodit_id: "atelier",
         owner: "atelier",
         user: "atelier",
@@ -857,17 +870,18 @@ export class AtelierService {
         path: "meta/workflow.md",
         content: renderDocument(fm, body),
       });
+      reasons.push("seed workflow mirror");
     } else {
+      const doc = parseDocument("meta/workflow.md", existing);
       const findings = checkWorkflowDrift(
-        (() => {
-          const doc = parseDocument("meta/workflow.md", existing);
-          return `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`;
-        })(),
+        `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
       );
-      const errors = findings.filter((f) => f.severity === "error");
-      if (errors.length) {
-        const doc = parseDocument("meta/workflow.md", existing);
-        const fm: Frontmatter = {
+      const driftErrors = findings.filter((f) => f.severity === "error");
+      const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
+        doc.frontmatter,
+      );
+      if (driftErrors.length || needsAuthoritative) {
+        const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
           ...doc.frontmatter,
           rodit_id: this.stableRoditId({
             ...doc.frontmatter,
@@ -877,20 +891,28 @@ export class AtelierService {
           user: doc.frontmatter.user || "atelier",
           team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
           approved_by: doc.frontmatter.approved_by ?? null,
-        };
+        });
         const body: DocumentBody = {
           summary:
             doc.body.summary ||
             "Normative mirror of the atelier state machine (authority: gate code).",
-          successCriteria: formatWorkflowMirrorSuccessCriteria(),
-          notes: formatWorkflowMirrorNotes(),
+          successCriteria: driftErrors.length
+            ? formatWorkflowMirrorSuccessCriteria()
+            : doc.body.successCriteria,
+          notes: driftErrors.length
+            ? formatWorkflowMirrorNotes()
+            : doc.body.notes,
           links: doc.body.links ?? "",
         };
         changes.push({
           path: "meta/workflow.md",
           content: renderDocument(fm, body),
         });
-        message = "repair workflow mirror drift";
+        reasons.push(
+          driftErrors.length
+            ? "repair workflow mirror drift"
+            : "close WORKFLOW as Authoritative",
+        );
       }
     }
 
@@ -900,13 +922,30 @@ export class AtelierService {
         path: teamPath,
         content: this.renderSystemTeam(),
       });
-      message =
-        changes.length > 1
-          ? `${message} and system team`
-          : "seed system team atelier";
+      reasons.push("seed system team atelier");
+    }
+
+    // Normative repair: every kind:team should be Closed/Authoritative.
+    for (const doc of this.listAll()) {
+      if (doc.frontmatter.kind !== "team") continue;
+      if (AtelierService.isAuthoritativeClosed(doc.frontmatter)) continue;
+      // Skip if we already queued a write for this path (fresh system team).
+      if (changes.some((c) => c.path === doc.path)) continue;
+      const fm = AtelierService.asAuthoritativeClosed({
+        ...doc.frontmatter,
+        rodit_id: this.stableRoditId(doc.frontmatter),
+      });
+      changes.push({
+        path: doc.path,
+        content: renderDocument(fm, doc.body),
+      });
+      reasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
     }
 
     if (!changes.length) return this.tip();
+    const message = reasons.length
+      ? reasons.join("; ")
+      : "seed workflow mirror";
     return this.store.writeFiles(changes, message, actor, base_sha);
   }
 
@@ -915,8 +954,8 @@ export class AtelierService {
     const fm: Frontmatter = {
       id,
       kind: "team",
-      status: "Open",
-      close_reason: null,
+      status: "Closed",
+      close_reason: "Authoritative",
       rodit_id: "atelier",
       owner: "atelier",
       user: "atelier",

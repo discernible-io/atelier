@@ -111,6 +111,8 @@ test("CAS required and error envelope", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(team.status, 201);
+  assert.equal(team.json.doc.status, "Closed");
+  assert.equal(team.json.doc.close_reason, "Authoritative");
 
   const badTeam = await api("POST", "/v1/work", {
     user: "alice",
@@ -342,6 +344,14 @@ test("workflow repair seeds system team and clears drift", async () => {
   assert.equal(systemTeam.status, 200);
   assert.equal(systemTeam.json.doc.kind, "team");
   assert.equal(systemTeam.json.doc.id, "atelier");
+  assert.equal(systemTeam.json.doc.status, "Closed");
+  assert.equal(systemTeam.json.doc.close_reason, "Authoritative");
+
+  const workflow = await api("GET", "/v1/docs/WORKFLOW");
+  assert.equal(workflow.status, 200);
+  assert.equal(workflow.json.doc.kind, "workflow");
+  assert.equal(workflow.json.doc.status, "Closed");
+  assert.equal(workflow.json.doc.close_reason, "Authoritative");
 
   const work = await api("POST", "/v1/work", {
     user: "alice",

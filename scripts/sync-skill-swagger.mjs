@@ -9,13 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  HTTP_ONLY_OPS,
-  MCP_TOOL_CATALOG,
-} from "../src/mcp/catalog.ts";
-import {
   SKILL_VERSION,
   buildAtelierSkillMarkdown,
 } from "../src/http/skill-content.ts";
+import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

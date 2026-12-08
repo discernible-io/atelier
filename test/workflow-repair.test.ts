@@ -100,7 +100,70 @@ Events: create|complete|abandon|duplicate|unsatisfactory
   assert.ok(raw.includes(formatWorkflowMirrorSuccessCriteria().slice(0, 40)));
   assert.ok(raw.includes(formatWorkflowMirrorNotes().split("\n")[0]));
 
+  const workflow = service.get("WORKFLOW");
+  assert.equal(workflow.frontmatter.kind, "workflow");
+  assert.equal(workflow.frontmatter.status, "Closed");
+  assert.equal(workflow.frontmatter.close_reason, "Authoritative");
+
   const team = service.get("atelier");
   assert.equal(team.frontmatter.kind, "team");
   assert.equal(team.frontmatter.id, "atelier");
+  assert.equal(team.frontmatter.status, "Closed");
+  assert.equal(team.frontmatter.close_reason, "Authoritative");
+});
+
+test("ensureWorkflowMirror closes Open teams as Authoritative", () => {
+  service.ensureWorkflowMirror("atelier", service.tip());
+  const created = service.createTeam("alice", {
+    name: "open-squad",
+    user: "alice",
+    summary: "Squad",
+    successCriteria: "ship",
+    base_sha: service.tip(),
+  });
+  assert.equal(created.doc.frontmatter.status, "Closed");
+  assert.equal(created.doc.frontmatter.close_reason, "Authoritative");
+
+  // Plant an Open team (legacy) and repair via ensureWorkflowMirror.
+  const openTeam = `---
+id: LEGACYTEAM
+kind: team
+status: Open
+close_reason: null
+rodit_id: alice
+owner: alice
+user: alice
+team: LEGACYTEAM
+due_date: null
+approved_by: null
+inspired_by: null
+duplicate_of: null
+events: []
+---
+## Summary
+
+Legacy open team.
+
+## Success Criteria
+
+exists
+
+## Notes
+
+## Links
+
+- member: alice
+`;
+  store.writeFiles(
+    [{ path: "teams/LEGACYTEAM.md", content: openTeam }],
+    "plant open team",
+    "atelier",
+    "",
+  );
+
+  service.ensureWorkflowMirror("atelier", service.tip());
+  const repaired = service.get("LEGACYTEAM");
+  assert.equal(repaired.frontmatter.status, "Closed");
+  assert.equal(repaired.frontmatter.close_reason, "Authoritative");
+  assert.match(repaired.body.links, /- member: alice/);
 });
