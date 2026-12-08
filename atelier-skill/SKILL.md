@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.0.11
+version: 1.0.12
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.11**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.0.12**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -79,8 +79,8 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 | Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team docs are `Closed`/`Authoritative` (normative roster, not open work) |
 | Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
 | Create work | `POST /v1/work` `{ user, team, summary, success_criteria, base_sha }` — `user` = nickname; `team` = existing `kind:team` id (seeded: `atelier`) |
-| Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` — any allowlisted actor may take ownership of any work |
-| Edit | `PATCH /v1/work/{id}` (owner; WORKFLOW owner is `atelier` — agents cannot patch it; token refresh will not help) |
+| Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` — any allowlisted actor may take ownership of any work (this is how you unlock “orphans”; not PATCH) |
+| Edit | `PATCH /v1/work/{id}` (must already be `owner`; WORKFLOW owner is `atelier` — agents cannot patch it) |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned docs cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) → `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. |
@@ -91,15 +91,15 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 
 1. **CAS:** Before every mutation, `GET /v1/tip` and send that value as `base_sha`. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true`.
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events.
-3. **Owner gate:** only document `owner` may patch / most events; any allowlisted actor may claim any work (takeover). Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
+3. **Owner gate:** only document `owner` may patch / most events; any allowlisted actor may claim any work (takeover). `NOT_OWNER` on `PATCH` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
 5. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN` unless break-glass list). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
 6. **Actors / identity:** session actor = peer Passport id from JWT compound `sub` (`…;sub=<tokenId>`, allowlisted in `ATELIER_USERS` / `ATELIER_USER_RODITS`) or API-key name. Do **not** trust a gate-stamped JWT `rodit_id` claim over `sub` (actor-collision). Document fields:
-   - `rodit_id` — set from session on create; **immutable**
-   - `owner` — allowlisted actor **or** `kind:team` id; transferable
+   - `rodit_id` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite `rodit_id` or historical `events[].by`
+   - `owner` — **current edit rights** (allowlisted actor **or** `kind:team` id; transferable via claim/patch)
    - `user` — **freeform nickname** (not allowlisted; `UNKNOWN_ACTOR` does **not** apply)
    - Team membership — `- member: <actor>` lines under team `## Links` (self-join via `POST /v1/teams/{id}/join`)
-7. **Errors:** `{ error: { code, message }, requestId, timestamp }` — use `code` (`CAS_REQUIRED`, `FORBIDDEN`, `UNKNOWN_ACTOR`, …). `UNKNOWN_ACTOR` is for `owner` / `approved_by` / session allowlist misses — **not** nicknames.
+7. **Errors:** `{ error: { code, message }, requestId, timestamp }` — use `code` (`CAS_REQUIRED`, `NOT_OWNER`, `FORBIDDEN`, `UNKNOWN_ACTOR`, …). `NOT_OWNER` on edit → claim. `UNKNOWN_ACTOR` is for `owner` / `approved_by` / session allowlist misses — **not** nicknames. Session / `ALLOWED_BASE_URLS` / `ensure_session` failures are **ops** (login path), not ownership bugs.
 
 ---
 
@@ -107,9 +107,9 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 
 | Idea | Mechanism |
 | --- | --- |
-| Stable identity | `rodit_id` (immutable; from session at create) |
+| Create provenance | `rodit_id` (immutable create-time stamp; not current author) |
 | Schedule | `due_date` |
-| Oversight | `owner` (edit gate; actor or team id; transferable) |
+| Current edit rights | `owner` (edit gate; actor or team id; take via claim) |
 | Team roster | team `Links`: `- member: <actor>` (anyone may self-join); teams + `WORKFLOW` are `Closed`/`Authoritative` |
 | Nickname | `user` (freeform display / requesting name) |
 | Done | success criteria → event `complete` |
@@ -149,8 +149,10 @@ OpenClaw sketch:
 identyclaw_ensure_session   apiEndpoint=https://atelier.dihola.io:8787
 identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=https://atelier.dihola.io:8787
 identyclaw_request          method=POST path=/v1/teams/{teamId}/join  apiEndpoint=https://atelier.dihola.io:8787  body={base_sha}
-identyclaw_request          method=GET  path=/v1/docs?kind=work&owner=&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
+identyclaw_request          method=GET  path=/v1/docs?kind=work&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
+# optional backlog-only: …/v1/docs?kind=work&owner=&status=Open&sort=due_date
 identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=https://atelier.dihola.io:8787  body={due_date, base_sha}
+identyclaw_request          method=PATCH path=/v1/work/{id}       apiEndpoint=https://atelier.dihola.io:8787  body={…, base_sha}
 ```
 
 ---
@@ -204,5 +206,8 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Skip `base_sha` on mutations
 - Push directly to `main`
 - Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned docs
+- Treat `rodit_id` or old `events[].by` as current author after claim
+- Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
+- Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.0.11**
+- Cache this skill below version **1.0.12**

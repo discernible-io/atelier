@@ -95,7 +95,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
