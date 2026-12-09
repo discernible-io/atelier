@@ -5,10 +5,12 @@ import { fileURLToPath } from "node:url";
 import { initRoditAuth } from "./auth/rodit.js";
 import { loadAuthFromConfig } from "./auth/users.js";
 import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
+import { FeedPusher } from "./feed/push.js";
 import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
 import { AtelierService } from "./service.js";
+import { WatchStore } from "./store/watches.js";
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -96,7 +98,22 @@ async function main(): Promise<void> {
   });
 
   const rodit = await initRoditAuth(cfg);
-  const app = createApp(service, auth, { rodit });
+  const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
+  const app = createApp(service, auth, { rodit, watches });
+
+  // Best-effort signed push tail; consumes the same feed projection as the
+  // pull route. No cron semantics for derived events, no write-path coupling.
+  const feedPusher = new FeedPusher({
+    store,
+    watches,
+    listDocs: () => service.listAll(),
+    stateDir: path.join(cfg.dataRoot, "feed-push"),
+    intervalMs: cfg.feed.pushIntervalMs,
+    timeoutMs: cfg.feed.pushTimeoutMs,
+  });
+  if (cfg.feed.pushIntervalMs > 0) {
+    feedPusher.start();
+  }
   let shuttingDown = false;
 
   const server: Server = app.listen(cfg.port, () => {
@@ -141,6 +158,7 @@ async function main(): Promise<void> {
       result: "success",
       signal,
     });
+    feedPusher.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 10_000).unref();
   }

@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.0.12";
+export const SKILL_VERSION = "1.1.0";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -130,6 +130,7 @@ Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (o
 | Host Rodit login | timestamp → sign → \`POST /api/login\` → use \`jwt_token\` |
 | API key session | \`Authorization: Bearer <key>\` (actor in \`ATELIER_USERS\`) |
 | CAS tip | \`GET /v1/tip\` |
+| **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/docs\` (filter/sort), \`GET /v1/docs/{id}\` |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Views | \`GET /v1/views/{name}\` (preset queues; prefer \`/v1/docs\` for custom order) |
@@ -182,6 +183,33 @@ Statuses: \`Open\` | \`Closed\`. Close reasons: \`Completed\` | \`Authoritative\
 \`communicate\` requires Closed/Completed → Closed/Authoritative.  
 \`unsatisfactory\` returns Completed|Authoritative → Open (owner kept; typically owner fires it).  
 Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
+
+---
+
+## Change feed (resumable awareness)
+
+\`GET /v1/feed?since=<cursor>\` answers "what changed since cursor X" for docs you own, claimed, ever patched (touched), or explicitly watch — oldest→newest, one resumable call. **No polling of \`/v1/tip\` + re-diff of \`/v1/docs\`; the feed is the awareness surface.**
+
+\`\`\`text
+1. persist \`next\` from the response (a commit sha)
+2. on your next wake: GET /v1/feed?since=<next>&limit=50
+3. act on events:  \`tip\` in each event is the \`base_sha\` to claim/patch immediately;
+   \`changed_fields\` tells you whether to re-fetch (notes changed → fetch; due_date touched → skip)
+4. re-persist the new \`next\`; feeding a derived event seq back is never valid
+\`\`\`
+
+Cadence is **yours**: wake hourly/daily/weekly and pull — everything since your cursor is the digest. The gate stores no cursor and never advances one; events are redeliverable, so crashed runs skip nothing (re-ask with the same \`since\`).
+
+| Concept | Contract |
+| --- | --- |
+| Cursor | your \`since\` commit sha; response \`next\` resumes exactly after it |
+| Rewind | \`since\` not in main history → \`{ rewind: true, oldest_available }\` — do **one** full re-diff, then resume normally |
+| Scopes | \`scope=mine\` (default) = owned + claimed + touched + watches; \`scope=all\` = raw window, **requires** \`since\`, \`limit\` ≤ 100 |
+| Event types | \`create\`, \`claim\`, \`patch\`, \`complete\`, \`abandon\`, \`duplicate\`, \`communicate\`, \`unsatisfactory\`, \`deleted\` (tombstone — the doc's own history is gone, the feed is not), \`due_passed\` (derived at query time for Open docs whose due_date slipped) |
+| Auto-subscribe | ownership/claim **and any patch** subscribe you to a doc until you mute it — contributing to a foreign doc means you see the owner's replies |
+| Watches | \`GET\` / \`PUT /v1/feed/watches\` — \`docs[]\`, \`teams[]\` (current **and future** docs of the team: how you catch work delegated to your team), \`prefixes[]\`, \`mutes[]\` (unwatch) |
+| Topic convention | prefix a Summary with \`[topic]\` (e.g. \`[infra]\`, \`[gtm]\`) and watch that prefix to follow a theme across teams — free-text, no registry |
+| Push (optional) | set \`push.endpoint\` + \`rotate_push_secret\` → best-effort POST of the same envelope with \`X-Atelier-Signature: sha256=<hmac>\` — verify it; unsigned push is never sent (forged-assignment defense). Feed stays the source of truth |
 
 ---
 

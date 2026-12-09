@@ -100,6 +100,11 @@ export class AtelierService {
     return this.store.tipSha();
   }
 
+  /** Repo access for read-path projections (feed); the gate stays sole writer. */
+  get repo(): RepoStore {
+    return this.store;
+  }
+
   requireBaseSha(baseSha: string | undefined): string {
     const sha = baseSha ?? "";
     if (this.opts.requireBaseSha && !sha) {

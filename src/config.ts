@@ -58,6 +58,11 @@ export type AtelierConfig = {
   };
   /** Federated peer login via @rodit/rodit-auth-be (lastcradle-style). */
   roditAuthEnabled: boolean;
+  feed: {
+    /** Push tail interval; 0 disables the tail (feed stays pull-only). */
+    pushIntervalMs: number;
+    pushTimeoutMs: number;
+  };
   mcp: {
     actor?: string;
     apiKey?: string;
@@ -244,6 +249,16 @@ export function loadConfig(
       reader.get("ATELIER_RODIT_AUTH_ENABLED", "false"),
       false,
     ),
+    feed: {
+      pushIntervalMs: Math.max(
+        0,
+        Number(reader.get("ATELIER_FEED_PUSH_INTERVAL_MS", 15_000)),
+      ),
+      pushTimeoutMs: Math.max(
+        500,
+        Number(reader.get("ATELIER_FEED_PUSH_TIMEOUT_MS", 5_000)),
+      ),
+    },
     mcp: {
       actor: asString(reader.get("ATELIER_MCP_ACTOR", "")) || undefined,
       apiKey: asString(reader.get("ATELIER_MCP_API_KEY", "")) || undefined,

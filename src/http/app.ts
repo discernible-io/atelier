@@ -1,3 +1,5 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, {
   type Request,
   type Response,
@@ -10,8 +12,11 @@ import {
   authenticateSync,
 } from "../auth/users.js";
 import { parseListDocsQuery } from "../docs/query.js";
+import { type FeedScope, projectFeed } from "../feed/project.js";
+import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicDoc } from "../service.js";
+import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
 import { createLoginRouter } from "./login-routes.js";
@@ -27,6 +32,8 @@ type Authed = Request & {
 
 export type CreateAppOptions = {
   rodit?: RoditRuntime | null;
+  /** Feed watch store; defaults to data/watches on the local mount. */
+  watches?: WatchStore;
 };
 
 function idemKey(req: Request): string | undefined {
@@ -44,6 +51,14 @@ export function createApp(
 ) {
   const app = express();
   let roditRuntime: RoditRuntime | null = options.rodit ?? null;
+  const watches =
+    options.watches ??
+    new WatchStore(
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../../data/watches",
+      ),
+    );
   app.locals.getRoditRuntime = () => roditRuntime;
   app.locals.setRoditRuntime = (runtime: RoditRuntime | null) => {
     roditRuntime = runtime;
@@ -216,6 +231,92 @@ export function createApp(
       const limit = Number(req.query.limit || 20);
       const hist = service.history(pathOrId, limit);
       res.json({ tip: service.tip(), ...hist });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  const parseFeedQuery = (
+    req: Request,
+  ): {
+    sinceSha?: string;
+    scope: FeedScope;
+    limit: number;
+  } => {
+    const since =
+      typeof req.query.since === "string" && req.query.since.trim()
+        ? req.query.since.trim()
+        : undefined;
+    const scopeRaw =
+      typeof req.query.scope === "string" ? req.query.scope : "mine";
+    if (scopeRaw !== "mine" && scopeRaw !== "all") {
+      throw new GateError("invalid_document", "scope must be mine|all");
+    }
+    // scope=all is the raw window: only explicit per-call requests (A7).
+    if (scopeRaw === "all" && !since) {
+      throw new GateError(
+        "invalid_document",
+        "since is required for scope=all",
+      );
+    }
+    const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
+    return { sinceSha: since, scope: scopeRaw, limit };
+  };
+
+  /**
+   * Change feed: typed events since a client-held cursor, projected from
+   * main's first-parent history. Stateless — the gate never advances a
+   * cursor; events are redeliverable by construction.
+   */
+  app.get("/v1/feed", (req, res, next) => {
+    try {
+      const actor = actorOf(req);
+      const query = parseFeedQuery(req);
+      const out = projectFeed(
+        service.repo,
+        service.listAll(),
+        actor,
+        watches.get(actor),
+        query,
+      );
+      res.json({
+        tip: service.tip(),
+        events: out.events,
+        next: out.next,
+        ...(out.rewind
+          ? { rewind: true, oldest_available: out.rewind.oldest_available }
+          : {}),
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.get("/v1/feed/watches", (req, res) => {
+    const actor = actorOf(req);
+    const w = watches.get(actor);
+    res.json({
+      actor,
+      watches: publicWatches(w, watches.hasSecret(actor)),
+    });
+  });
+
+  app.put("/v1/feed/watches", (req, res, next) => {
+    try {
+      const actor = actorOf(req);
+      const parsed = parseWatchesUpdate(
+        service,
+        (req.body ?? {}) as Record<string, unknown>,
+      );
+      const saved = watches.set(actor, parsed.watches);
+      const pushSecret = parsed.rotatePushSecret
+        ? watches.rotateSecret(actor)
+        : undefined;
+      res.json({
+        actor,
+        watches: publicWatches(saved, watches.hasSecret(actor)),
+        ...(pushSecret ? { push_secret: pushSecret } : {}),
+      });
     } catch (e) {
       next(e);
     }

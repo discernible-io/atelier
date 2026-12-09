@@ -8,7 +8,13 @@ import {
   ZERO_SHA,
   validateAgentTreeDelta,
 } from "./content-policy.js";
-import type { FileChange, HistoryEntry, RepoStore } from "./types.js";
+import type {
+  CommitChange,
+  CommitLogEntry,
+  FileChange,
+  HistoryEntry,
+  RepoStore,
+} from "./types.js";
 
 export type GitStoreConfig = {
   bareDir: string;
@@ -223,6 +229,143 @@ export class GitStore implements RepoStore {
           ...(actorMatch ? { actor: actorMatch[1] } : {}),
         };
       });
+  }
+
+  /**
+   * Parse `git log --first-parent --name-status` blocks. Format places
+   * sha/date/body between block starts and a FEED_END marker; merge commits
+   * report their delta vs first parent (what actually landed on main).
+   */
+  logCommits(
+    opts: { sinceSha?: string; maxCommits?: number } = {},
+  ): CommitLogEntry[] {
+    const max = Math.max(1, Math.min(opts.maxCommits ?? 5000, 20_000));
+    const END = "@@ATELIER_FEED_END@@";
+    const format = `%H%x09%aI%x09%B%x09${END}`;
+    const args = [
+      "log",
+      "--first-parent",
+      "--diff-merges=first-parent",
+      "--name-status",
+      `--max-count=${max}`,
+      `--format=${format}`,
+      "--",
+    ];
+    let out: string;
+    try {
+      out = runGit(args, { cwd: this.cfg.workTree });
+    } catch {
+      // Older git without --diff-merges: -m + --first-parent is equivalent.
+      try {
+        out = runGit(
+          [
+            "log",
+            "--first-parent",
+            "-m",
+            "--name-status",
+            `--max-count=${max}`,
+            `--format=${format}`,
+            "--",
+          ],
+          { cwd: this.cfg.workTree },
+        );
+      } catch {
+        return [];
+      }
+    }
+
+    const entries: CommitLogEntry[] = [];
+    let current: CommitLogEntry | null = null;
+    let inChanges = false;
+    const flush = () => {
+      if (current) entries.push(current);
+    };
+    for (const line of out.split("\n")) {
+      if (line === `\t${END}`) {
+        inChanges = true;
+        continue;
+      }
+      if (/^[0-9a-f]{40}\t/.test(line)) {
+        flush();
+        inChanges = false;
+        const [sha, at, firstBody = ""] = line.split("\t");
+        current = {
+          sha,
+          at,
+          message: firstBody,
+          changes: [],
+        };
+        continue;
+      }
+      if (!current) continue;
+      if (inChanges) {
+        const m = /^([AMD])\t(.+)$/.exec(line);
+        if (m) {
+          current.changes.push({
+            status: m[1] as CommitChange["status"],
+            path: m[2],
+          });
+        }
+        continue;
+      }
+      current.message += (current.message ? "\n" : "") + line;
+    }
+    flush();
+
+    for (const e of entries) {
+      const actorMatch = /Actor:\s*(\S+)/.exec(e.message);
+      if (actorMatch) e.actor = actorMatch[1];
+    }
+
+    if (!opts.sinceSha) return entries;
+    const window: CommitLogEntry[] = [];
+    for (const e of entries) {
+      if (e.sha === opts.sinceSha) break;
+      window.push(e);
+    }
+    return window;
+  }
+
+  pathsTouchedByActor(actor: string, maxCommits = 20_000): string[] {
+    const all = this.logCommits({ maxCommits });
+    const paths = new Set<string>();
+    for (const c of all) {
+      if (c.actor !== actor) continue;
+      for (const ch of c.changes) paths.add(ch.path);
+    }
+    return [...paths];
+  }
+
+  showFile(sha: string, relPath: string): string | null {
+    try {
+      return runGit(["show", `${sha}:${relPath}`], {
+        cwd: this.cfg.workTree,
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  isAncestorOfTip(sha: string): boolean {
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) return false;
+    const res = spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {
+      cwd: this.cfg.workTree,
+      encoding: "utf8",
+    });
+    return res.status === 0;
+  }
+
+  oldestSha(): string {
+    try {
+      const out = runGit(
+        ["log", "--first-parent", "--format=%H", "--max-count=20000"],
+        { cwd: this.cfg.workTree },
+      );
+      const lines = out.split("\n").filter(Boolean);
+      return lines.length ? lines[lines.length - 1] : "";
+    } catch {
+      return "";
+    }
   }
 
   installPreReceiveHook(cliAbsolutePath: string, runner = "node"): void {

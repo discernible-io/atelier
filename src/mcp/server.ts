@@ -1,3 +1,4 @@
+import path from "node:path";
 /**
  * MCP server — same ops as HTTP (+ skill/openapi discovery). Auth via ATELIER_MCP_*.
  * Catalog: ./catalog.ts (aligned with swagger x-mcp-tool). No run_git / breakglass.
@@ -8,15 +9,22 @@ import { z } from "zod";
 import { authenticate, loadAuthFromConfig } from "../auth/users.js";
 import { loadConfig } from "../config.js";
 import { LIST_SORT_FIELDS, parseListDocsQuery } from "../docs/query.js";
+import { type FeedScope, projectFeed } from "../feed/project.js";
+import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
 import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
 import { AtelierService, publicDoc } from "../service.js";
+import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { MCP_TOOL_CATALOG } from "./catalog.js";
 
-function bootService(): { service: AtelierService; actor: string } {
+function bootService(): {
+  service: AtelierService;
+  actor: string;
+  watches: WatchStore;
+} {
   const cfg = loadConfig();
   const store = createRepoStore(cfg);
   store.initIfNeeded();
@@ -76,7 +84,11 @@ function bootService(): { service: AtelierService; actor: string } {
     process.exit(1);
   }
 
-  return { service, actor };
+  return {
+    service,
+    actor,
+    watches: new WatchStore(path.join(cfg.dataRoot, "watches")),
+  };
 }
 
 function toolError(e: unknown) {
@@ -120,7 +132,7 @@ function desc(name: string, fallback: string): string {
 }
 
 async function main() {
-  const { service, actor } = bootService();
+  const { service, actor, watches } = bootService();
   const server = new McpServer({ name: "atelier", version: "0.2.0" });
 
   server.tool("skill", desc("skill", "Agent skill playbook"), {}, async () =>
@@ -591,6 +603,96 @@ async function main() {
           tip: out.sha,
           doc: publicDoc(out.doc),
           warnings: out.warnings,
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
+    "feed",
+    desc("feed", "Change feed since cursor"),
+    {
+      since: z.string().optional(),
+      scope: z.enum(["mine", "all"]).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    async (input) => {
+      try {
+        const scope: FeedScope = input.scope ?? "mine";
+        const sinceSha = input.since?.trim() || undefined;
+        if (scope === "all" && !sinceSha) {
+          throw new GateError(
+            "invalid_document",
+            "since is required for scope=all",
+          );
+        }
+        const out = projectFeed(
+          service.repo,
+          service.listAll(),
+          actor,
+          watches.get(actor),
+          { sinceSha, scope, limit: input.limit ?? 50 },
+        );
+        return ok({
+          tip: service.tip(),
+          events: out.events,
+          next: out.next,
+          ...(out.rewind
+            ? { rewind: true, oldest_available: out.rewind.oldest_available }
+            : {}),
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
+    "watches",
+    desc("watches", "Show your feed watches"),
+    {},
+    async () => {
+      const w = watches.get(actor);
+      return ok({
+        actor,
+        watches: publicWatches(w, watches.hasSecret(actor)),
+      });
+    },
+  );
+
+  server.tool(
+    "watch",
+    desc("watch", "Set feed watches"),
+    {
+      docs: z.array(z.string()).optional(),
+      teams: z.array(z.string()).optional(),
+      prefixes: z.array(z.string()).optional(),
+      mutes: z.array(z.string()).optional(),
+      push_endpoint: z.string().optional(),
+      rotate_push_secret: z.boolean().optional(),
+    },
+    async (input) => {
+      try {
+        const parsed = parseWatchesUpdate(service, {
+          docs: input.docs,
+          teams: input.teams,
+          prefixes: input.prefixes,
+          mutes: input.mutes,
+          push: input.push_endpoint
+            ? { endpoint: input.push_endpoint }
+            : undefined,
+          rotate_push_secret: input.rotate_push_secret,
+        });
+        const saved = watches.set(actor, parsed.watches);
+        const pushSecret = parsed.rotatePushSecret
+          ? watches.rotateSecret(actor)
+          : undefined;
+        return ok({
+          actor,
+          watches: publicWatches(saved, watches.hasSecret(actor)),
+          ...(pushSecret ? { push_secret: pushSecret } : {}),
         });
       } catch (e) {
         return toolError(e);

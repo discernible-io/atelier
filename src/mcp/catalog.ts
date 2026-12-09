@@ -104,6 +104,24 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     description:
       "MCP-only: bundle claim | patch | event (same gate as discrete tools)",
   },
+  {
+    name: "feed",
+    http: "GET /v1/feed",
+    description:
+      "Change feed since cursor (typed events, oldest→newest; scope=mine|all — all requires since; limit≤100). Resume by passing returned next as since",
+  },
+  {
+    name: "watches",
+    http: "GET /v1/feed/watches",
+    description:
+      "Show your feed watches (docs/teams/prefixes/mutes) and push config",
+  },
+  {
+    name: "watch",
+    http: "PUT /v1/feed/watches",
+    description:
+      "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key",
+  },
 ] as const;
 
 /** HTTP ops that intentionally have no MCP tool */

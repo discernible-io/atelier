@@ -89,13 +89,28 @@
         "name": "transact",
         "http": null,
         "description": "MCP-only: bundle claim | patch | event (same gate as discrete tools)"
+      },
+      {
+        "name": "feed",
+        "http": "GET /v1/feed",
+        "description": "Change feed since cursor (typed events, oldest→newest; scope=mine|all — all requires since; limit≤100). Resume by passing returned next as since"
+      },
+      {
+        "name": "watches",
+        "http": "GET /v1/feed/watches",
+        "description": "Show your feed watches (docs/teams/prefixes/mutes) and push config"
+      },
+      {
+        "name": "watch",
+        "http": "PUT /v1/feed/watches",
+        "description": "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key"
       }
     ],
     "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.0.12",
+      "version": "1.1.0",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -323,6 +338,108 @@
           "owner": { "type": "string" },
           "due_date": { "type": ["string", "null"] },
           "clear_owner": { "type": "boolean" }
+        }
+      },
+      "FeedEvent": {
+        "type": "object",
+        "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
+        "required": ["seq", "at", "by", "type", "doc", "path", "tip"],
+        "properties": {
+          "seq": {
+            "type": "string",
+            "description": "Commit sha; derived events use due:<id> and are never valid cursors"
+          },
+          "at": { "type": "string", "format": "date-time" },
+          "by": { "type": "string", "description": "Actor from the commit's Actor: trailer" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "create",
+              "claim",
+              "patch",
+              "complete",
+              "abandon",
+              "duplicate",
+              "communicate",
+              "unsatisfactory",
+              "deleted",
+              "due_passed"
+            ]
+          },
+          "doc": { "type": "string" },
+          "path": { "type": "string" },
+          "team": { "type": ["string", "null"] },
+          "tip": {
+            "type": "string",
+            "description": "Commit sha at event time — send as base_sha to act immediately"
+          },
+          "changed_fields": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Frontmatter/body fields changed by this commit (read-time diff; triage without re-fetching)"
+          },
+          "summary": { "type": "string" },
+          "derived": {
+            "type": "boolean",
+            "description": "True for query-time derived events (due_passed)"
+          }
+        }
+      },
+      "FeedWatchesView": {
+        "type": "object",
+        "properties": {
+          "actor": { "type": "string" },
+          "watches": {
+            "type": "object",
+            "properties": {
+              "docs": { "type": "array", "items": { "type": "string" } },
+              "teams": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Team watches match current AND future docs of the team"
+              },
+              "prefixes": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Summary-prefix watches ([topic] convention on Summary lines)"
+              },
+              "mutes": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Docs suppressed from touched/owned auto-subscription (unwatch)"
+              },
+              "push": {
+                "type": "object",
+                "properties": {
+                  "endpoint": { "type": "string" },
+                  "has_push_secret": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "FeedWatchesPutRequest": {
+        "type": "object",
+        "description": "Full replacement of watch arrays; omitted fields clear.",
+        "properties": {
+          "docs": { "type": "array", "items": { "type": "string" } },
+          "teams": { "type": "array", "items": { "type": "string" } },
+          "prefixes": { "type": "array", "items": { "type": "string" } },
+          "mutes": { "type": "array", "items": { "type": "string" } },
+          "push": {
+            "type": "object",
+            "properties": {
+              "endpoint": {
+                "type": "string",
+                "description": "Best-effort signed webhook target; API-key actors receive X-Atelier-Signature: sha256=HMAC(secret, body)"
+              }
+            }
+          },
+          "rotate_push_secret": {
+            "type": "boolean",
+            "description": "Mint a new per-agent HMAC push secret (returned once in push_secret)"
+          }
         }
       }
     },
@@ -847,6 +964,105 @@
           }
         },
         "x-mcp-tool": "view"
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Change feed: typed events since cursor (resumable, per-agent)",
+        "description": "Projects main's first-parent history into per-agent events. Default scope=mine covers docs the caller owns, claimed, or ever patched (touched) plus explicit watches (docs/teams/prefixes). Cursor = client-supplied since commit sha; the gate never advances state server-side. since not in main history → rewind:true + oldest_available (do one full re-diff). due_passed events are derived at query time.",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Resume cursor: last seen commit sha (the returned next)",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["mine", "all"],
+              "default": "mine"
+            },
+            "description": "mine = owned+claimed+touched+watches (default); all = raw window, requires since"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "default": 50, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "tip, events (oldest→newest), next cursor; rewind+oldest_available when since is unknown"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "x-mcp-tool": "feed"
+      }
+    },
+    "/v1/feed/watches": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Show your feed watches and push config",
+        "responses": {
+          "200": {
+            "description": "actor + watches (push secret never returned; only has_push_secret)"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "x-mcp-tool": "watches"
+      },
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Set feed watches (full replacement of arrays)",
+        "description": "docs must exist; teams must be kind:team; prefixes follow the [topic] summary convention; mutes suppress touched/owned auto-subscription (unwatch). Ownership/claim/patch imply auto-subscription. rotate_push_secret mints a per-agent HMAC secret for signed push (returned once as push_secret).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedWatchesPutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "saved watches (+ push_secret when rotated)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "x-mcp-tool": "watch"
       }
     },
     "/v1/workflow/drift": {

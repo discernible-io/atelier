@@ -9,6 +9,18 @@ export type HistoryEntry = {
   actor?: string;
 };
 
+/** Per-commit changed path from --name-status (rename detection off: A/M/D only). */
+export type CommitChange = { status: "A" | "M" | "D"; path: string };
+
+/** One first-parent main commit — the gate's global append-only event record. */
+export type CommitLogEntry = {
+  sha: string;
+  at: string;
+  message: string;
+  actor?: string;
+  changes: CommitChange[];
+};
+
 export interface RepoStore {
   readonly bareDir: string;
   initIfNeeded(): void;
@@ -24,6 +36,23 @@ export interface RepoStore {
   ): string;
   /** Bounded path history from git log (newest first). */
   pathHistory(relPath: string, limit?: number): HistoryEntry[];
+  /**
+   * Global first-parent commit log on main, newest first, with per-commit
+   * changed paths. This is the gate's append-only ordered event record:
+   * every mutation is exactly one commit with an `Actor:` trailer.
+   */
+  logCommits(opts?: {
+    sinceSha?: string;
+    maxCommits?: number;
+  }): CommitLogEntry[];
+  /** Doc paths whose commit history includes a commit by the given actor. */
+  pathsTouchedByActor(actor: string, maxCommits?: number): string[];
+  /** Blob content of a path at a commit (accepts `sha` or `sha^`); null when absent. */
+  showFile(sha: string, relPath: string): string | null;
+  /** True when sha resolves and is an ancestor of (or equal to) the current main tip. */
+  isAncestorOfTip(sha: string): boolean;
+  /** Oldest first-parent commit sha on main (rewind boundary for the feed). */
+  oldestSha(): string;
   /**
    * Install/update pre-receive hook that execs the shared policy CLI
    * (absolute path to pre-receive-cli entry).
