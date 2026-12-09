@@ -350,7 +350,10 @@
             "description": "Commit sha; derived events use due:<id> and are never valid cursors"
           },
           "at": { "type": "string", "format": "date-time" },
-          "by": { "type": "string", "description": "Actor from the commit's Actor: trailer" },
+          "by": {
+            "type": "string",
+            "description": "Actor from the commit's Actor: trailer"
+          },
           "type": {
             "type": "string",
             "enum": [
