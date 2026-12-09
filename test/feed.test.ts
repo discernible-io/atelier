@@ -604,7 +604,9 @@ test("offline recovery: rewind + oldest_available + one /v1/docs pass restores f
   // latest event is live is listed, and broken ones are named in broken[].
   const docs = await api("GET", "/v1/docs", undefined, aliceAuth);
   assert.ok(Array.isArray(docs.json.docs) && docs.json.docs.length >= 2);
-  const listedPaths = new Set(docs.json.docs.map((d: { path: string }) => d.path));
+  const listedPaths = new Set(
+    docs.json.docs.map((d: { path: string }) => d.path),
+  );
   const brokenPaths = new Set(
     (docs.json.broken ?? []).map((b: { path: string }) => b.path),
   );
@@ -784,7 +786,11 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     { base_sha: t4, duplicate_of: survivor.json.doc.id },
     aliceAuth,
   );
-  assert.equal(dup.status, 200, `duplicate: ${JSON.stringify(dup.json.error ?? {})}`);
+  assert.equal(
+    dup.status,
+    200,
+    `duplicate: ${JSON.stringify(dup.json.error ?? {})}`,
+  );
   assert.equal(dup.json.doc.close_reason, "Duplicated");
   const t5 = await tip();
   const dupReopen = await api(
