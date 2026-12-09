@@ -1,0 +1,253 @@
+/**
+ * Best-effort push delivery for the change feed.
+ *
+ * Design (per feature review A6/A8):
+ * - The pull feed is the source of truth; push is a convenience tail. The
+ *   write path is never touched: the tail consumes the same git-log
+ *   projection as GET /v1/feed, with its own bookkeeping sha. This
+ *   bookkeeping cursor is delivery state only — it never gates the pull
+ *   contract, and events stay redeliverable (A10).
+ * - API-key actors: per-agent HMAC secret (minted at watch time via
+ *   rotate_push_secret) -> `X-Atelier-Signature: sha256=<hex>` over the raw
+ *   body. An unsigned "you have been assigned work" webhook is a
+ *   forged-assignment social-engineering surface, so unsigned push is
+ *   never sent.
+ * - Passport/RODiT holders: digitally signed, self-addressed delivery via
+ *   the injected `roditSigner` (rodit-auth-be integration). Without a
+ *   signer these actors are skipped with a logged warning — never silently
+ *   sent untrusted.
+ * - Delivery failures are logged and retried on the next tick; the feed
+ *   recovers everything on the next pull either way.
+ */
+import { createHmac } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { CommitLogEntry, RepoStore } from "../git/types.js";
+import { logger } from "../logging/logger.js";
+import type { WatchStore } from "../store/watches.js";
+import type { AtelierDocument } from "../types.js";
+import { eventsFromWindow } from "./project.js";
+
+/** Returns signed headers for a rodit-auth-be (self-addressed) delivery. */
+export type RoditWebhookSigner = (input: {
+  actor: string;
+  body: string;
+  endpoint: string;
+}) => Promise<Record<string, string>> | Record<string, string>;
+
+export type PushOutcome = {
+  actor: string;
+  endpoint: string;
+  delivered: number;
+  skipped?: string;
+  error?: string;
+};
+
+type PushState = { lastSha?: string };
+
+const MAX_PUSH_COMMITS = 500;
+
+export class FeedPusher {
+  private timer: NodeJS.Timeout | undefined;
+  private running = false;
+
+  constructor(
+    private readonly deps: {
+      store: RepoStore;
+      watches: WatchStore;
+      listDocs: () => AtelierDocument[];
+      stateDir: string;
+      intervalMs?: number;
+      timeoutMs?: number;
+      roditSigner?: RoditWebhookSigner;
+    },
+  ) {}
+
+  start(): void {
+    if (this.timer) return;
+    const interval = Math.max(1000, this.deps.intervalMs ?? 15_000);
+    this.timer = setInterval(() => {
+      this.tick().catch((e) => {
+        logger.warn("Feed push tick failed", {
+          component: "feed",
+          operation: "push.tick",
+          sourceId: "feed/push",
+          result: "failure",
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      });
+    }, interval);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private stateFile(): string {
+    return path.join(this.deps.stateDir, "state.json");
+  }
+
+  private loadState(): PushState {
+    try {
+      return JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as PushState;
+    } catch {
+      return {};
+    }
+  }
+
+  private saveState(state: PushState): void {
+    fs.mkdirSync(this.deps.stateDir, { recursive: true });
+    fs.writeFileSync(
+      this.stateFile(),
+      `${JSON.stringify(state, null, 2)}\n`,
+      "utf8",
+    );
+  }
+
+  /** One delivery pass. Exported for tests; never throws. */
+  async tick(): Promise<PushOutcome[]> {
+    if (this.running) return [];
+    this.running = true;
+    try {
+      return await this.tickInner();
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async tickInner(): Promise<PushOutcome[]> {
+    const { store, watches } = this.deps;
+    const actors = watches.actorsWithPush();
+    const tip = store.tipSha();
+    const state = this.loadState();
+
+    if (!actors.length) {
+      if (state.lastSha !== tip) this.saveState({ lastSha: tip });
+      return [];
+    }
+
+    const lastSha = state.lastSha ?? tip; // first run starts from now
+    if (tip === lastSha) {
+      // Persist the starting point, or the next tick would again see no
+      // state and start "from now", silently skipping commits in between.
+      this.saveState({ lastSha: tip });
+      return [];
+    }
+
+    const log = store.logCommits({ maxCommits: MAX_PUSH_COMMITS });
+    const window: CommitLogEntry[] = [];
+    for (const c of log) {
+      if (c.sha === lastSha) break;
+      window.push(c);
+    }
+    if (!window.length) {
+      this.saveState({ lastSha: tip });
+      return [];
+    }
+
+    const docs = this.deps.listDocs();
+    const outcomes: PushOutcome[] = [];
+    for (const actor of actors) {
+      const rec = watches.get(actor);
+      const endpoint = rec.push.endpoint;
+      if (!endpoint) continue;
+      const secret = watches.getSecret(actor);
+      const events = eventsFromWindow(
+        store,
+        window,
+        docs,
+        actor,
+        rec,
+        "mine",
+        100,
+      );
+      if (!events.length) continue;
+
+      const body = JSON.stringify({ actor, events });
+      const outcome = await this.deliver(actor, endpoint, body, secret);
+      outcomes.push(outcome);
+    }
+
+    this.saveState({ lastSha: window[0].sha });
+    return outcomes;
+  }
+
+  private async deliver(
+    actor: string,
+    endpoint: string,
+    body: string,
+    hmacSecret: string | undefined,
+  ): Promise<PushOutcome> {
+    let headers: Record<string, string>;
+    if (hmacSecret) {
+      headers = {
+        "content-type": "application/json",
+        "x-atelier-signature": `sha256=${createHmac("sha256", hmacSecret)
+          .update(body)
+          .digest("hex")}`,
+      };
+    } else if (this.deps.roditSigner) {
+      try {
+        const signed = await this.deps.roditSigner({ actor, body, endpoint });
+        headers = { "content-type": "application/json", ...signed };
+      } catch (e) {
+        return {
+          actor,
+          endpoint,
+          delivered: 0,
+          skipped: `rodit signer unavailable: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        };
+      }
+    } else {
+      // No HMAC secret and no rodit signer: refuse to send untrusted push.
+      return {
+        actor,
+        endpoint,
+        delivered: 0,
+        skipped:
+          "no signer configured (rotate_push_secret for HMAC, or rodit integration for passport actors)",
+      };
+    }
+
+    const timeoutMs = Math.max(500, this.deps.timeoutMs ?? 5000);
+    let lastError = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          logger.info("Feed push delivered", {
+            component: "feed",
+            operation: "push.deliver",
+            sourceId: "feed/push",
+            result: "success",
+            actor,
+            endpoint,
+          });
+          return { actor, endpoint, delivered: 1 };
+        }
+        lastError = `http ${res.status}`;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    logger.warn("Feed push delivery failed", {
+      component: "feed",
+      operation: "push.deliver",
+      sourceId: "feed/push",
+      result: "failure",
+      resultText: lastError,
+      actor,
+      endpoint,
+    });
+    return { actor, endpoint, delivered: 0, error: lastError };
+  }
+}

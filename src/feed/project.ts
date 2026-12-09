@@ -1,0 +1,399 @@
+/**
+ * Feed projection — turns the gate's git history into per-agent typed events.
+ *
+ * The gate already linearizes every mutation into exactly one first-parent
+ * commit on main with an `Actor:` trailer (base_sha CAS + pre-receive hook).
+ * That history IS the append-only ordered event log; this module is a
+ * read-time projection of it. No feed state is stored server-side: the
+ * cursor is the client's `since` commit sha, and events are redeliverable
+ * by construction (A5/A10).
+ *
+ * Event envelope per (commit × changed doc path):
+ * - seq/tip: the commit sha (== the base_sha needed to act immediately, A9)
+ * - at/by:   commit date + `Actor:` trailer (JWT-derived attribution)
+ * - type:    create | deleted (name-status A/D, A4) else the newest
+ *            frontmatter event added, else claim (owner changed), else patch
+ * - changed_fields: frontmatter/body diff between commit and parent (A1)
+ * - team/summary: doc state at event time (watch matching + triage)
+ *
+ * `due_passed` is a derived event computed at query time for in-scope docs
+ * whose due_date has slipped (A11) — no cron, no storage.
+ */
+import { parseDocument } from "../docs/parse.js";
+import type { CommitLogEntry, RepoStore } from "../git/types.js";
+import type { FeedWatches } from "../store/watches.js";
+import type { AtelierDocument, DocumentBody, Frontmatter } from "../types.js";
+
+export type FeedEventType =
+  | "create"
+  | "claim"
+  | "patch"
+  | "complete"
+  | "abandon"
+  | "duplicate"
+  | "communicate"
+  | "unsatisfactory"
+  | "deleted"
+  | "due_passed";
+
+export type FeedEvent = {
+  /** Resume cursor component: the commit sha (derived events use `due:<id>`). */
+  seq: string;
+  at: string;
+  by: string;
+  type: FeedEventType;
+  doc: string;
+  path: string;
+  /** Doc team at event time (null for tombstones without a parent blob). */
+  team: string | null;
+  /** Tip at event time == base_sha for immediate claim/patch (A9). */
+  tip: string;
+  changed_fields: string[];
+  summary: string;
+  /** True for query-time derived events (due_passed). */
+  derived?: boolean;
+};
+
+export type FeedScope = "mine" | "all";
+
+export type FeedProjection = {
+  /** Oldest → newest. */
+  events: FeedEvent[];
+  /** Feed this back as `since` to resume with no gaps and no skips. */
+  next: string;
+  /** `since` is not part of main's history: do exactly one full re-diff. */
+  rewind: { oldest_available: string } | null;
+};
+
+type FeedScopeState = {
+  scope: FeedScope;
+  actor: string;
+  watches: FeedWatches;
+  /** Paths with any commit by the actor (A3 auto-subscribe, derived). */
+  touched: Set<string>;
+  /** Doc ids the actor currently owns. */
+  owned: Set<string>;
+};
+
+const MAX_WALK_COMMITS = 5000;
+
+export function feedDocIdFromPath(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  return base.endsWith(".md") ? base.slice(0, -3) : base;
+}
+
+function isDocPath(path: string): boolean {
+  return (
+    (path.startsWith("work/") || path.startsWith("teams/")) &&
+    path.endsWith(".md")
+  );
+}
+
+function parseFm(
+  raw: string | null,
+): { fm: Frontmatter; body: DocumentBody; summary: string } | null {
+  if (raw === null) return null;
+  try {
+    const doc = parseDocument("", raw);
+    return { fm: doc.frontmatter, body: doc.body, summary: doc.body.summary };
+  } catch {
+    return null;
+  }
+}
+
+function diffChangedFields(
+  prev: Frontmatter | null,
+  next: Frontmatter,
+  prevBody: DocumentBody | null,
+  nextBody: DocumentBody,
+): string[] {
+  const fields: string[] = [];
+  const scalarKeys: (keyof Frontmatter)[] = [
+    "status",
+    "close_reason",
+    "owner",
+    "user",
+    "team",
+    "due_date",
+    "approved_by",
+    "inspired_by",
+    "duplicate_of",
+  ];
+  if (!prev) return fields;
+  for (const k of scalarKeys) {
+    if (prev[k] !== next[k]) fields.push(k);
+  }
+  const bodyPairs: [string, keyof DocumentBody][] = [
+    ["summary", "summary"],
+    ["success_criteria", "successCriteria"],
+    ["notes", "notes"],
+    ["links", "links"],
+  ];
+  for (const [name, key] of bodyPairs) {
+    if (!prevBody || !nextBody) continue;
+    if (prevBody[key] !== nextBody[key]) fields.push(name);
+  }
+  return fields;
+}
+
+/** Latest state triple for relevance + envelope, resolving tombstones via parent blob. */
+function docStateAt(
+  store: RepoStore,
+  commit: CommitLogEntry,
+  path: string,
+  status: "A" | "M" | "D",
+): { fm: Frontmatter; body: DocumentBody; summary: string } | null {
+  if (status === "D") {
+    return parseFm(store.showFile(`${commit.sha}^`, path));
+  }
+  return parseFm(store.showFile(commit.sha, path));
+}
+
+function newestAddedEventType(
+  prev: Frontmatter | null,
+  next: Frontmatter,
+): FeedEventType | null {
+  const seen = new Set(
+    (prev?.events ?? []).map((e) => `${e.at}|${e.by}|${e.type}`),
+  );
+  for (let i = next.events.length - 1; i >= 0; i--) {
+    const e = next.events[i];
+    if (!seen.has(`${e.at}|${e.by}|${e.type}`)) {
+      return e.type as FeedEventType;
+    }
+  }
+  return null;
+}
+
+function isRelevant(
+  state: { fm: Frontmatter; summary: string } | null,
+  path: string,
+  id: string,
+  ctx: FeedScopeState,
+): boolean {
+  if (ctx.scope === "all") return true;
+  if (ctx.watches.mutes.includes(id)) return false;
+  if (ctx.touched.has(path)) return true;
+  if (ctx.owned.has(id)) return true;
+  if (ctx.watches.docs.includes(id)) return true;
+  if (!state) return false;
+  if (state.fm.team && ctx.watches.teams.includes(state.fm.team)) return true;
+  if (
+    state.summary &&
+    ctx.watches.prefixes.some((p) => state.summary.startsWith(p))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Project a window of commits (oldest → newest, exclusive of sinceSha) into
+ * relevant events for one actor. Shared by the pull feed and the push tail.
+ */
+export function eventsFromWindow(
+  store: RepoStore,
+  window: CommitLogEntry[],
+  docs: AtelierDocument[],
+  actor: string,
+  watches: FeedWatches,
+  scope: FeedScope,
+  limit: number,
+): FeedEvent[] {
+  const owned = new Set(
+    docs
+      .filter((d) => d.frontmatter.owner === actor)
+      .map((d) => d.frontmatter.id),
+  );
+  const ctx: FeedScopeState = {
+    scope,
+    actor,
+    watches,
+    touched:
+      scope === "all" ? new Set() : new Set(store.pathsTouchedByActor(actor)),
+    owned,
+  };
+
+  const events: FeedEvent[] = [];
+  const seenSeqDoc = new Set<string>();
+  for (let i = window.length - 1; i >= 0; i--) {
+    const commit = window[i];
+    for (const change of commit.changes) {
+      if (!isDocPath(change.path)) continue;
+      const id = feedDocIdFromPath(change.path);
+      if (seenSeqDoc.has(`${commit.sha}|${id}`)) continue;
+
+      // Cheap path-based pre-filter before any blob parse: for scope=mine
+      // without team/prefix watches, relevance is decidable from path sets.
+      const needsParse =
+        scope === "all" ||
+        watches.teams.length > 0 ||
+        watches.prefixes.length > 0 ||
+        ctx.touched.has(change.path) ||
+        owned.has(id) ||
+        watches.docs.includes(id);
+      if (!needsParse) continue;
+
+      const state = docStateAt(store, commit, change.path, change.status);
+      if (!state && change.status !== "D") continue;
+      if (
+        !isRelevant(
+          state ? { fm: state.fm, summary: state.summary } : null,
+          change.path,
+          id,
+          ctx,
+        )
+      ) {
+        continue;
+      }
+
+      let type: FeedEventType;
+      let changedFields: string[] = [];
+      if (change.status === "D") {
+        // Tombstone; `state` (parent blob) may be null — emit regardless (A4).
+        type = "deleted";
+      } else if (!state) {
+        type = "create";
+      } else {
+        const parentFm = parseFm(store.showFile(`${commit.sha}^`, change.path));
+        const added = newestAddedEventType(parentFm?.fm ?? null, state.fm);
+        if (added) {
+          type = added;
+        } else if (parentFm && parentFm.fm.owner !== state.fm.owner) {
+          type = "claim";
+        } else {
+          type = "patch";
+        }
+        changedFields = diffChangedFields(
+          parentFm?.fm ?? null,
+          state.fm,
+          parentFm?.body ?? null,
+          state.body,
+        );
+      }
+
+      events.push({
+        seq: commit.sha,
+        at: commit.at,
+        by: commit.actor ?? "unknown",
+        type,
+        doc: id,
+        path: change.path,
+        team: state?.fm.team ?? null,
+        tip: commit.sha,
+        changed_fields: changedFields,
+        summary: state?.summary ?? "",
+      });
+      seenSeqDoc.add(`${commit.sha}|${id}`);
+      if (events.length >= limit) return events;
+    }
+  }
+  return events;
+}
+
+/** Query-time due-date crossings for in-scope docs (A11) — never stored. */
+function duePassedEvents(
+  docs: AtelierDocument[],
+  actor: string,
+  watches: FeedWatches,
+  tip: string,
+  limit: number,
+): FeedEvent[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const out: FeedEvent[] = [];
+  for (const d of docs) {
+    const fm = d.frontmatter;
+    if (fm.kind !== "work" || fm.status !== "Open") continue;
+    if (!fm.due_date || fm.due_date >= today) continue;
+    if (fm.due_date && !/^\d{4}-\d{2}-\d{2}$/.test(fm.due_date)) continue;
+    if (watches.mutes.includes(fm.id)) continue;
+    const watched =
+      fm.owner === actor ||
+      watches.docs.includes(fm.id) ||
+      watches.teams.includes(fm.team) ||
+      watches.prefixes.some((p) => d.body.summary.startsWith(p));
+    if (!watched) continue;
+    out.push({
+      seq: `due:${fm.id}`,
+      at: now,
+      by: "atelier",
+      type: "due_passed",
+      doc: fm.id,
+      path: d.path,
+      team: fm.team || null,
+      tip,
+      changed_fields: [],
+      summary: d.body.summary,
+      derived: true,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export type FeedQuery = {
+  sinceSha?: string;
+  scope: FeedScope;
+  limit: number;
+};
+
+/**
+ * Full pull-feed projection for one actor. Stateless: nothing advances
+ * server-side; pass the returned `next` back as `since` to resume.
+ */
+export function projectFeed(
+  store: RepoStore,
+  docs: AtelierDocument[],
+  actor: string,
+  watches: FeedWatches,
+  query: FeedQuery,
+): FeedProjection {
+  const tip = store.tipSha();
+
+  if (query.sinceSha && !store.isAncestorOfTip(query.sinceSha)) {
+    // Cursor predates retained history (or is unknown): hand the agent the
+    // rewind contract instead of silently skipping events (A5).
+    return {
+      events: [],
+      next: query.sinceSha,
+      rewind: { oldest_available: store.oldestSha() },
+    };
+  }
+
+  const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
+  const window: CommitLogEntry[] = [];
+  for (const c of log) {
+    if (query.sinceSha && c.sha === query.sinceSha) break;
+    window.push(c);
+  }
+
+  const events = eventsFromWindow(
+    store,
+    window,
+    docs,
+    actor,
+    watches,
+    query.scope,
+    query.limit,
+  );
+
+  if (query.scope === "mine") {
+    events.push(
+      ...duePassedEvents(
+        docs,
+        actor,
+        watches,
+        tip,
+        query.limit - events.length,
+      ),
+    );
+  }
+
+  // Resume cursor = last REAL event's commit sha; derived events (due:<id>)
+  // are never valid cursors.
+  const lastReal = [...events].reverse().find((e) => !e.derived);
+  const next = lastReal ? lastReal.seq : query.sinceSha ? query.sinceSha : tip;
+
+  return { events, next, rewind: null };
+}
