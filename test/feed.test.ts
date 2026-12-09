@@ -581,7 +581,9 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
 
   // …and GET /v1/docs names it in broken[] instead of silent 404.
   const list = await api("GET", "/v1/docs", undefined, aliceAuth);
-  const broken = list.json.broken.filter((b: { path: string }) => b.path === path);
+  const broken = list.json.broken.filter(
+    (b: { path: string }) => b.path === path,
+  );
   assert.equal(broken.length, 1);
   assert.match(broken[0].error, /Unexpected headings/);
 });

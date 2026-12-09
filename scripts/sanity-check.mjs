@@ -89,7 +89,11 @@ function git(repo, args_, { allowCommit = false } = {}) {
         : process.env,
     },
   );
-  return { ok: res.status === 0, out: (res.stdout || "").trim(), err: (res.stderr || "").trim() };
+  return {
+    ok: res.status === 0,
+    out: (res.stdout || "").trim(),
+    err: (res.stderr || "").trim(),
+  };
 }
 
 // ---- layout -------------------------------------------------------------
@@ -309,7 +313,7 @@ for (const rel of docFiles) {
       continue;
     }
   }
-  if ((rel.startsWith("work/") || rel.startsWith("teams/"))) {
+  if (rel.startsWith("work/") || rel.startsWith("teams/")) {
     const base = rel.split("/").pop().replace(/\.md$/, "");
     if (fm.id !== base) {
       fail(`id mismatch: ${rel} has frontmatter id=${fm.id}`);
@@ -343,7 +347,9 @@ for (const rel of docFiles) {
   }
 }
 if (!brokenCount && !policyCount) {
-  info(`content: ${ids.size} docs parse clean (ids unique, events well-formed)`);
+  info(
+    `content: ${ids.size} docs parse clean (ids unique, events well-formed)`,
+  );
 }
 if (!fs.existsSync(path.join(workTree, "meta", "workflow.md"))) {
   fail("meta/workflow.md missing (workflow mirror not seeded)");
@@ -375,7 +381,9 @@ if (repaired.length) {
       /* ignore */
     }
     if (push.ok) {
-      info(`repair: pushed ${repaired.length} repaired doc(s) as Actor: atelier`);
+      info(
+        `repair: pushed ${repaired.length} repaired doc(s) as Actor: atelier`,
+      );
     } else {
       fail(`repair push failed: ${push.err}`);
     }
