@@ -16,8 +16,11 @@
  *   the injected `roditSigner` (rodit-auth-be integration). Without a
  *   signer these actors are skipped with a logged warning — never silently
  *   sent untrusted.
- * - Delivery failures are logged and retried on the next tick; the feed
- *   recovers everything on the next pull either way.
+ * - Delivery failures are logged; the tail's cursor advances regardless, so
+ *   a persistently failing endpoint misses batches (best-effort, not
+ *   at-least-once) — the pull feed recovers everything either way. An
+ *   ambiguous timeout after the receiver processed the POST can still
+ *   duplicate a batch; consumers dedupe on seq.
  */
 import { createHmac } from "node:crypto";
 import fs from "node:fs";

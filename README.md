@@ -117,7 +117,7 @@ Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip a
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
 | Watches | `GET|PUT /v1/feed/watches` — `docs[]`, `teams[]` (current **and** future docs), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
-| Push | optional best-effort **at-least-once** POST with `X-Atelier-Signature: sha256=HMAC(per-agent secret, body)`; unsigned push is never sent; the feed stays the source of truth |
+| Push | optional best-effort POST with `X-Atelier-Signature: sha256=HMAC(per-agent secret, body)`; unsigned push is never sent. Not guaranteed delivery: persistent endpoint failure skips batches (pull the feed to recover), ambiguous timeouts may duplicate — dedupe on `seq`; the feed stays the source of truth |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A doc that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/docs` (repair it; never treat it as deleted).
 
@@ -183,6 +183,8 @@ data/                    # ATELIER_DATA_DIR
     teams/<id>.md
     work/<id>.md
   idempotency/           # durable retry keys
+  watches/               # feed watch state (per-actor docs/teams/prefixes/mutes/push)
+  feed-push/             # push tail bookkeeping cursor (delivery state only)
 ```
 
 ---
