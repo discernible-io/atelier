@@ -587,3 +587,212 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
   assert.equal(broken.length, 1);
   assert.match(broken[0].error, /Unexpected headings/);
 });
+
+test("offline recovery: rewind + oldest_available + one /v1/docs pass restores full state", async () => {
+  // The agent's cursor is lost/invalid (equivalent to weeks offline).
+  const lost = await feed("due:not-a-cursor", aliceAuth);
+  assert.equal(lost.json.rewind, true);
+  assert.equal(lost.json.cursor_invalid, true);
+  const oldest = lost.json.next as string;
+  assert.ok(/^[0-9a-f]{40}$/.test(oldest));
+
+  // Resume from oldest_available: the feed replays reachable history…
+  const page = await feed(oldest, aliceAuth, "&limit=100");
+  assert.ok(page.json.events.length > 0, "history replays after rewind");
+
+  // …and ONE /v1/docs pass restores full current state: every doc whose
+  // latest event is live is listed, and broken ones are named in broken[].
+  const docs = await api("GET", "/v1/docs", undefined, aliceAuth);
+  assert.ok(Array.isArray(docs.json.docs) && docs.json.docs.length >= 2);
+  const listedPaths = new Set(docs.json.docs.map((d: { path: string }) => d.path));
+  const brokenPaths = new Set(
+    (docs.json.broken ?? []).map((b: { path: string }) => b.path),
+  );
+  const lastByDoc = new Map();
+  for (const ev of page.json.events) {
+    if (!ev.derived) lastByDoc.set(ev.doc, ev);
+  }
+  for (const [docId, ev] of lastByDoc) {
+    if (ev.type === "deleted") continue;
+    assert.ok(
+      listedPaths.has(ev.path) || brokenPaths.has(ev.path),
+      `doc ${docId} recoverable after one pass`,
+    );
+  }
+});
+
+test("claim-vs-delete race: tombstone carries close_reason, awareness never trails", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "race casualty",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+  const path = doc.json.doc.path as string;
+
+  // bob claims (collision window opens)…
+  const t1 = await tip();
+  const claimed = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2030-06-01", base_sha: t1 },
+    bobAuth,
+  );
+  assert.equal(claimed.status, 200);
+
+  // …then completes, then the doc is torn down at git level (the only
+  // deletion path — there is no DELETE route by design).
+  const t2 = await tip();
+  const done = await api(
+    "POST",
+    `/v1/work/${id}/events/complete`,
+    { base_sha: t2 },
+    bobAuth,
+  );
+  assert.equal(done.status, 200);
+  const t3 = await tip();
+  store.writeFiles([{ path, content: null }], `teardown ${id}`, "atelier", t3);
+
+  // ONE page walk from before the race shows claim AND tombstone, and the
+  // tombstone carries the doc's close_reason at deletion time.
+  const f = await feed(t, aliceAuth);
+  const evs = f.json.events.filter((e: { doc: string }) => e.doc === id);
+  assert.deepEqual(
+    eventTypes(evs),
+    ["create", "claim", "complete", "deleted"],
+    "full collision story in one walk",
+  );
+  assert.equal(evs[3].close_reason, "Completed");
+});
+
+test("restore after deletion surfaces as restored, not create", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "phoenix doc",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+  const path = doc.json.doc.path as string;
+  const rawBefore = store.readFile(path) ?? "";
+
+  const t1 = await tip();
+  store.writeFiles([{ path, content: null }], `teardown ${id}`, "atelier", t1);
+
+  // Restore: re-added later with its ORIGINAL create event (backdated here
+  // to simulate a real late restore — the test runs in milliseconds).
+  const restoredRaw = rawBefore.replace(
+    /^(\s*(?:-\s*)?at:).*$/m,
+    '$1 "2026-01-01T00:00:00.000Z"',
+  );
+  assert.notEqual(restoredRaw, rawBefore, "backdate applied");
+  const t2 = await tip();
+  store.writeFiles(
+    [{ path, content: restoredRaw }],
+    `restore ${id}`,
+    "atelier",
+    t2,
+  );
+
+  const f = await feed(t, aliceAuth);
+  const evs = f.json.events.filter((e: { doc: string }) => e.doc === id);
+  assert.deepEqual(
+    eventTypes(evs),
+    ["create", "deleted", "restored"],
+    "restore is not misreported as create",
+  );
+});
+
+test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "reopen candidate",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+
+  // Own it first, then abandon, then reopen with unsatisfactory (owner fires).
+  const t0 = await tip();
+  await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2030-01-01", base_sha: t0 },
+    aliceAuth,
+  );
+  const t1 = await tip();
+  await api(
+    "POST",
+    `/v1/work/${id}/events/abandon`,
+    { base_sha: t1 },
+    aliceAuth,
+  );
+  const t2 = await tip();
+  const reopen = await api(
+    "POST",
+    `/v1/work/${id}/events/unsatisfactory`,
+    { base_sha: t2 },
+    aliceAuth,
+  );
+  assert.equal(reopen.status, 200);
+  assert.equal(reopen.json.doc.status, "Open");
+  assert.equal(reopen.json.doc.owner, "alice");
+
+  // Duplicated never reopens — it points at the surviving doc. Build a
+  // Closed/Duplicated doc: duplicate fires from OPEN (stop-early semantics),
+  // pointing at the surviving doc.
+  const t3 = await tip();
+  const survivor = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "duplicate survivor",
+      success_criteria: "sc",
+      base_sha: t3,
+    },
+    aliceAuth,
+  );
+  assert.equal(survivor.status, 201);
+  const t4 = await tip();
+  const dup = await api(
+    "POST",
+    `/v1/work/${id}/events/duplicate`,
+    { base_sha: t4, duplicate_of: survivor.json.doc.id },
+    aliceAuth,
+  );
+  assert.equal(dup.status, 200, `duplicate: ${JSON.stringify(dup.json.error ?? {})}`);
+  assert.equal(dup.json.doc.close_reason, "Duplicated");
+  const t5 = await tip();
+  const dupReopen = await api(
+    "POST",
+    `/v1/work/${id}/events/unsatisfactory`,
+    { base_sha: t5 },
+    aliceAuth,
+  );
+  assert.equal(dupReopen.status, 400);
+  assert.match(dupReopen.json.error.message, /never reopens/);
+});

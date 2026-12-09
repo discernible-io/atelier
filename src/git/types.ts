@@ -18,6 +18,8 @@ export type CommitLogEntry = {
   at: string;
   message: string;
   actor?: string;
+  /** Number of parents (2 = merge commit, e.g. a proposal promotion). */
+  parents: number;
   changes: CommitChange[];
 };
 

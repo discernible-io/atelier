@@ -110,7 +110,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -460,6 +460,7 @@
               "communicate",
               "unsatisfactory",
               "deleted",
+              "restored",
               "due_passed"
             ]
           },
@@ -485,6 +486,10 @@
           },
           "summary": {
             "type": "string"
+          },
+          "close_reason": {
+            "type": ["string", "null"],
+            "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
             "type": "boolean",
@@ -1474,7 +1479,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Fire status event (communicate: Completed→Authoritative)",
+        "summary": "Fire status event (communicate: Completed→Authoritative; unsatisfactory reopens Completed|Authoritative|Abandoned → Open)",
         "parameters": [
           {
             "name": "id",

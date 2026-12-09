@@ -241,7 +241,7 @@ export class GitStore implements RepoStore {
   ): CommitLogEntry[] {
     const max = Math.max(1, Math.min(opts.maxCommits ?? 5000, 20_000));
     const END = "@@ATELIER_FEED_END@@";
-    const format = `%H%x09%aI%x09%B%x09${END}`;
+    const format = `%H%x09%aI%x09%P%x09%B%x09${END}`;
     const args = [
       "log",
       "--first-parent",
@@ -288,11 +288,12 @@ export class GitStore implements RepoStore {
       if (/^[0-9a-f]{40}\t/.test(line)) {
         flush();
         inChanges = false;
-        const [sha, at, firstBody = ""] = line.split("\t");
+        const [sha, at, parents = "", firstBody = ""] = line.split("\t");
         current = {
           sha,
           at,
           message: firstBody,
+          parents: parents ? parents.split(" ").filter(Boolean).length : 1,
           changes: [],
         };
         continue;

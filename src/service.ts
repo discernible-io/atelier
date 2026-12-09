@@ -725,14 +725,16 @@ export class AtelierService {
 
     if (eventType === "unsatisfactory") {
       if (!breakglass) assertCanAct(actor, doc, "event_unsatisfactory");
+      // Reopen path: Completed/Authoritative (objection to completion) and
+      // Abandoned (revive with outstanding items) may return to Open.
+      // Duplicated never reopens — it points at the surviving doc.
       if (
         doc.frontmatter.status !== "Closed" ||
-        (doc.frontmatter.close_reason !== "Completed" &&
-          doc.frontmatter.close_reason !== "Authoritative")
+        doc.frontmatter.close_reason === "Duplicated"
       ) {
         throw new GateError(
           "invalid_event",
-          "unsatisfactory only from Closed/Completed or Closed/Authoritative",
+          "unsatisfactory from Closed/Completed, Closed/Authoritative, or Closed/Abandoned only (Duplicated never reopens)",
         );
       }
     } else if (eventType === "communicate") {

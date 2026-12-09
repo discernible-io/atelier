@@ -34,6 +34,7 @@ export type FeedEventType =
   | "communicate"
   | "unsatisfactory"
   | "deleted"
+  | "restored"
   | "due_passed";
 
 export type FeedEvent = {
@@ -50,6 +51,8 @@ export type FeedEvent = {
   tip: string;
   changed_fields: string[];
   summary: string;
+  /** Close reason at event time (deleted/restored events; from the parent blob). */
+  close_reason?: string | null;
   /** True for query-time derived events (due_passed). */
   derived?: boolean;
   /**
@@ -260,15 +263,37 @@ export function eventsFromWindow(
       let type: FeedEventType;
       let changedFields: string[] = [];
       let unparseable: boolean | undefined;
+      let closeReason: string | null | undefined;
       if (change.status === "D") {
         // Tombstone; `state` (parent blob) may be null — emit regardless (A4).
         type = "deleted";
+        closeReason = state?.fm.close_reason ?? undefined;
       } else if (!state) {
         // Unparseable content at event time: the mutation still surfaces
         // (awareness never trails a bricking patch), but team/summary and
         // field diffs are unavailable.
         type = change.status === "A" ? "create" : "patch";
         unparseable = true;
+      } else if (change.status === "A") {
+        // A re-added doc whose original create event predates this commit
+        // is a RESTORE (out-of-band deletion later healed), not a create.
+        // Merge commits (proposal promotions) are excluded: their create
+        // events legitimately predate the merge.
+        const firstCreate = state.fm.events.find((e) => e.type === "create");
+        const createAgeMs = firstCreate
+          ? Date.parse(commit.at) - Date.parse(firstCreate.at)
+          : 0;
+        if (
+          commit.parents === 1 &&
+          firstCreate &&
+          Number.isFinite(createAgeMs) &&
+          createAgeMs > 120_000
+        ) {
+          type = "restored";
+          closeReason = state.fm.close_reason;
+        } else {
+          type = "create";
+        }
       } else {
         const parentFm = parseFm(store.showFile(`${commit.sha}^`, change.path));
         const added = newestAddedEventType(parentFm?.fm ?? null, state.fm);
@@ -298,6 +323,7 @@ export function eventsFromWindow(
         tip: commit.sha,
         changed_fields: changedFields,
         summary: state?.summary ?? "",
+        ...(closeReason !== undefined ? { close_reason: closeReason } : {}),
         ...(unparseable ? { unparseable } : {}),
       });
       seenSeqDoc.add(`${commit.sha}|${id}`);

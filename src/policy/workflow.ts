@@ -31,7 +31,7 @@ export const WORKFLOW_SPEC: WorkflowSpec = {
     "create → Open",
     "complete|abandon|duplicate → Closed",
     "communicate: Completed → Authoritative",
-    "unsatisfactory: Completed|Authoritative → Open",
+    "unsatisfactory: Completed|Authoritative|Abandoned → Open",
   ],
 };
 
