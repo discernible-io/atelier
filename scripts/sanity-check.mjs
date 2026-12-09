@@ -27,6 +27,17 @@
  *                                           # (unparseable docs) are never
  *                                           # automatic — they need judgment.
  *
+ * Unparseable-doc repair (mechanical, lossless):
+ *   npm run sanity -- --repair-docs         # demote non-canonical '## '
+ *                                           # headings to '### ' in docs whose
+ *                                           # ONLY damage is unexpected
+ *                                           # headings (text is preserved —
+ *                                           # H3 lines are body text to the
+ *                                           # parser); commit + push each
+ *                                           # repair as Actor: atelier.
+ *                                           # Docs with other damage stay
+ *                                           # FAIL for hand-repair.
+ *
  * Exit code 0 = sane, 1 = findings. Run while the gate is idle (or accept
  * that a concurrent write may race the drift check).
  */
@@ -42,6 +53,7 @@ import {
 
 const args = process.argv.slice(2);
 const fix = args.includes("--fix");
+const repairDocs = args.includes("--repair-docs");
 const dataFlag = args.includes("--data")
   ? args[args.indexOf("--data") + 1]
   : undefined;
@@ -101,13 +113,26 @@ for (const [label, repo] of [
   else fail(`${label}: fsck reported problems:\n${fsck.out || fsck.err}`);
 }
 
-const bareMain = git(bareDir, ["rev-parse", "refs/heads/main"]).out;
-const bareHead = git(bareDir, ["rev-parse", "HEAD"]).out;
-if (bareMain && bareMain === bareHead) info("bare: main == HEAD");
-else fail(`bare: main (${bareMain}) != HEAD (${bareHead})`);
+const bareMain = git(bareDir, ["rev-parse", "--verify", "refs/heads/main"]).out;
+const bareHeadRes = git(bareDir, ["rev-parse", "--verify", "HEAD"]);
+const bareHead = bareHeadRes.ok ? bareHeadRes.out : "";
+if (!bareMain) fail("bare: refs/heads/main missing");
+if (!bareHead) {
+  fail(
+    "bare: HEAD does not resolve (default branch misconfigured; gate expects refs/heads/main)",
+  );
+} else if (bareMain && bareHead !== bareMain) {
+  fail(`bare: main (${bareMain}) != HEAD (${bareHead})`);
+}
+const bareSymref = git(bareDir, ["symbolic-ref", "HEAD"]).out;
+if (bareSymref && bareSymref !== "refs/heads/main") {
+  fail(
+    `bare: HEAD symref is ${bareSymref}, expect refs/heads/main (fresh clones default to it)`,
+  );
+}
 
-const wtHead = git(workTree, ["rev-parse", "HEAD"]).out;
-const wtOrigin = git(workTree, ["rev-parse", "origin/main"]).out;
+const wtHead = git(workTree, ["rev-parse", "--verify", "HEAD"]).out;
+const wtOrigin = git(workTree, ["rev-parse", "--verify", "origin/main"]).out;
 if (wtHead && wtHead === bareMain && wtOrigin === bareMain) {
   info("sync: bare main == worktree HEAD == origin/main");
 } else {
@@ -154,21 +179,38 @@ if (!drift.length) {
           )
         : { ok: false, err: "staging failed" };
       if (commit.ok) {
-        warn(
-          `fixed: committed tombstone(s) for ${deleted.length} out-of-band deletion(s)`,
-        );
+        // Publish through the bare's pre-receive via the gate allow-file
+        // (same mechanism the gate itself uses). Without the push, a later
+        // reset to origin/main would resurrect the deleted doc.
+        const allow = path.join(bareDir, "atelier-gate.allow");
+        fs.writeFileSync(allow, `${Date.now()}\n`, "utf8");
+        const push = git(workTree, ["push", "origin", "HEAD:main"]);
+        try {
+          fs.unlinkSync(allow);
+        } catch {
+          /* ignore */
+        }
+        if (push.ok) {
+          warn(
+            `fixed: committed + pushed tombstone(s) for ${deleted.length} out-of-band deletion(s)`,
+          );
+        } else {
+          fail(`tombstone push failed: ${push.err}`);
+        }
       } else {
         fail(`tombstone commit failed: ${commit.err}`);
       }
     }
-    if (other.length || (deleted.length && false)) {
-      // Anything else (modified/untracked/unstaged content) is not an
-      // authorized write: the gate is the sole writer and always commits.
+    // Anything remaining (modified/untracked content) is not an authorized
+    // write: the gate is the sole writer and always commits.
+    const rest = git(workTree, ["status", "--porcelain"]).out;
+    if (rest) {
+      const count = rest.split("\n").filter(Boolean).length;
       const reset = git(workTree, ["reset", "--hard", "origin/main"]);
       const clean = git(workTree, ["clean", "-fd"]);
       if (reset.ok && clean.ok) {
         warn(
-          `fixed: reset worktree to origin/main (discarded ${other.length} unauthorized edit(s)/untracked file(s))`,
+          `fixed: reset worktree to origin/main (discarded ${count} unauthorized edit(s)/untracked file(s))`,
         );
       } else {
         fail(`worktree reset failed: ${reset.err} ${clean.err}`);
@@ -204,6 +246,8 @@ const walk = (dir, rel = "") => {
 walk(workTree);
 docFiles.sort();
 
+const CANONICAL_H2 = /^## (Summary|Success Criteria|Notes|Links)\s*$/;
+const repaired = [];
 const ids = new Map();
 let brokenCount = 0;
 let policyCount = 0;
@@ -216,13 +260,54 @@ for (const rel of docFiles) {
     fm = doc.frontmatter;
     body = doc.body;
   } catch (e) {
-    brokenCount++;
-    fail(
-      `unparseable doc: ${rel} — ${
-        e instanceof Error ? e.message : String(e)
-      } (404 by id today; repair the content, e.g. demote stray heading lines)`,
-    );
-    continue;
+    const msg = e instanceof Error ? e.message : String(e);
+    let handled = false;
+    if (repairDocs && /Unexpected headings/.test(msg)) {
+      // Mechanical, lossless repair: demote non-canonical '## ' headings
+      // (after the frontmatter close) to '### ' — text is preserved; H3
+      // lines are body text to the parser.
+      const lines = raw.split("\n");
+      let closes = 0;
+      let closeIdx = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^---\s*$/.test(lines[i])) {
+          closes++;
+          if (closes === 2) {
+            closeIdx = i;
+            break;
+          }
+        }
+      }
+      if (closeIdx >= 0) {
+        const fixedRaw = lines
+          .map((line, i) =>
+            i > closeIdx && /^##\s+/.test(line) && !CANONICAL_H2.test(line)
+              ? line.replace(/^##\s+/, "### ")
+              : line,
+          )
+          .join("\n");
+        try {
+          const doc = parseDocument(rel, fixedRaw);
+          fs.writeFileSync(path.join(workTree, rel), fixedRaw, "utf8");
+          fm = doc.frontmatter;
+          body = doc.body;
+          repaired.push(rel);
+          handled = true;
+          warn(
+            `repaired: demoted stray '##' headings in ${rel} (text preserved, hierarchy flattened)`,
+          );
+        } catch {
+          handled = false; // fall through to FAIL
+        }
+      }
+    }
+    if (!handled) {
+      brokenCount++;
+      fail(
+        `unparseable doc: ${rel} — ${msg} (404 by id today; hand-repair, or rerun with --repair-docs when the only damage is stray headings)`,
+      );
+      continue;
+    }
   }
   if ((rel.startsWith("work/") || rel.startsWith("teams/"))) {
     const base = rel.split("/").pop().replace(/\.md$/, "");
@@ -264,6 +349,45 @@ if (!fs.existsSync(path.join(workTree, "meta", "workflow.md"))) {
   fail("meta/workflow.md missing (workflow mirror not seeded)");
 } else {
   info("workflow mirror present");
+}
+
+// ---- publish doc repairs -------------------------------------------------
+if (repaired.length) {
+  const add = git(workTree, ["add", "-A", "--", ...repaired]);
+  const commit = add.ok
+    ? git(
+        workTree,
+        [
+          "commit",
+          "-m",
+          `repair: demote stray headings in ${repaired.length} unparseable doc(s)\n\nActor: atelier`,
+        ],
+        { allowCommit: true },
+      )
+    : { ok: false, err: "staging failed" };
+  if (commit.ok) {
+    const allow = path.join(bareDir, "atelier-gate.allow");
+    fs.writeFileSync(allow, `${Date.now()}\n`, "utf8");
+    const push = git(workTree, ["push", "origin", "HEAD:main"]);
+    try {
+      fs.unlinkSync(allow);
+    } catch {
+      /* ignore */
+    }
+    if (push.ok) {
+      info(`repair: pushed ${repaired.length} repaired doc(s) as Actor: atelier`);
+    } else {
+      fail(`repair push failed: ${push.err}`);
+    }
+  } else {
+    fail(`repair commit failed: ${commit.err}`);
+  }
+} else if (!repairDocs) {
+  if (brokenCount > 0) {
+    console.log(
+      "\n# tip: if every broken doc's only damage is stray '##' headings, `--repair-docs` fixes them mechanically",
+    );
+  }
 }
 
 // ---- sidecars -----------------------------------------------------------
