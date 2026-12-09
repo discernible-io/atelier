@@ -87,7 +87,7 @@ export function extractSections(markdownBody: string): DocumentBody {
   if (extra.length) {
     throw new GateError(
       "invalid_document",
-      `Unexpected headings: ${extra.join(", ")}`,
+      `Unexpected headings: ${extra.join(", ")} — body fields must not contain markdown heading lines (lines starting with #); those are reserved for the Summary/Success Criteria/Notes/Links sections. Move logs under Notes as plain text or lists`,
     );
   }
 

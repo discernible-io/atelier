@@ -149,6 +149,45 @@ export class AtelierService {
     ];
   }
 
+  /**
+   * Round-trip guard: reject content that would render an unparseable
+   * document BEFORE the commit lands. A committed-but-unparseable doc is
+   * skipped by listAll (404 while the file exists) and invisible to the
+   * feed — a silent-loss failure class we refuse to ship (see the W73B
+   * incident: a patch adding a `## ` heading inside Notes bricked a doc).
+   */
+  private assertRenderable(fm: Frontmatter, body: DocumentBody): void {
+    try {
+      parseDocument("", renderDocument(fm, body));
+    } catch (e) {
+      throw new GateError(
+        "invalid_document",
+        `content rejected before commit: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+        400,
+      );
+    }
+  }
+
+  /** Docs present on disk but failing to parse — visible for repair, never silent. */
+  listBroken(): { path: string; error: string }[] {
+    const broken: { path: string; error: string }[] = [];
+    for (const p of this.store.listMarkdownFiles()) {
+      const raw = this.store.readFile(p);
+      if (!raw) continue;
+      try {
+        parseDocument(p, raw);
+      } catch (e) {
+        broken.push({
+          path: p,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    return broken;
+  }
+
   history(
     idOrPath: string,
     limit = 20,
@@ -356,6 +395,7 @@ export class AtelierService {
       notes: input.notes ?? "",
       links: input.links ?? "",
     };
+    this.assertRenderable(fm, body);
 
     const path = pathFor("work", id);
     const changes: { path: string; content: string }[] = [
@@ -451,6 +491,7 @@ export class AtelierService {
       notes: "",
       links: memberLine(actor),
     };
+    this.assertRenderable(fm, body);
     const path = pathFor("team", id);
     const raw = renderDocument(fm, body);
     const sha = this.store.writeFiles(
@@ -614,6 +655,7 @@ export class AtelierService {
       notes: input.notes ?? doc.body.notes,
       links: input.links ?? doc.body.links,
     };
+    this.assertRenderable(fm, body);
 
     const changes: { path: string; content: string }[] = [];
     const oldInspired = doc.frontmatter.inspired_by;
@@ -769,6 +811,7 @@ export class AtelierService {
     fm.events.push(ev);
     if (fm.kind === "work" && fm.status === "Open") assertAntiZombie(fm);
 
+    this.assertRenderable(fm, doc.body);
     changes.push({ path: doc.path, content: renderDocument(fm, doc.body) });
     const sha = this.store.writeFiles(
       changes,
@@ -1011,6 +1054,7 @@ export class AtelierService {
     message: string,
     base_sha: string,
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
+    this.assertRenderable(fm, body);
     const raw = renderDocument(fm, body);
     const sha = this.store.writeFiles(
       [{ path: doc.path, content: raw }],

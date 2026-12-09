@@ -448,3 +448,140 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }
 });
+
+test("rewind never echoes an invalid cursor — resume from next terminates (no loop)", async () => {
+  // A derived seq (due:<id>) is not a valid cursor…
+  const f = await feed("due:01M9EDQVBRTWYYZV5RTNQ5MDR8", aliceAuth);
+  assert.equal(f.status, 200);
+  assert.equal(f.json.rewind, true);
+  assert.equal(f.json.cursor_invalid, true);
+  // …and next must be oldest_available, NOT the echoed invalid cursor.
+  assert.ok(/^[0-9a-f]{40}$/.test(f.json.next));
+  assert.equal(f.json.next, f.json.oldest_available);
+  // Resume from next → 200 with events: the loop is broken.
+  const resume = await feed(f.json.next, aliceAuth);
+  assert.equal(resume.status, 200);
+  assert.ok(Array.isArray(resume.json.events));
+});
+
+test("scope=watched: poll-side filter over watches (docs, minus mutes)", async () => {
+  const t = await tip();
+  const x = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "watched target X",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const t2 = await tip();
+  const y = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "unwatched doc Y",
+      success_criteria: "sc",
+      base_sha: t2,
+    },
+    aliceAuth,
+  );
+
+  // Bob (non-owner) watches only X — no ownership required (R1).
+  const w = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { docs: [x.json.doc.id] },
+    bobAuth,
+  );
+  assert.equal(w.status, 200);
+
+  const f = await feed(t, bobAuth, "&scope=watched");
+  const docs = f.json.events.map((e: { doc: string }) => e.doc);
+  assert.ok(docs.includes(x.json.doc.id), "watched doc event present");
+  assert.ok(!docs.includes(y.json.doc.id), "unwatched doc event excluded");
+
+  // Mutes exclude a watched doc's events (unwatch is symmetric).
+  await api(
+    "PUT",
+    "/v1/feed/watches",
+    { docs: [x.json.doc.id], mutes: [x.json.doc.id] },
+    bobAuth,
+  );
+  const f2 = await feed(t, bobAuth, "&scope=watched");
+  assert.ok(
+    !f2.json.events.some((e: { doc: string }) => e.doc === x.json.doc.id),
+    "muted watch suppressed",
+  );
+
+  // scope=all still requires since (unchanged).
+  const noSince = await api("GET", "/v1/feed?scope=all", undefined, bobAuth);
+  assert.equal(noSince.status, 400);
+});
+
+test("content that would brick a doc is rejected BEFORE commit (W73B regression)", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "clean doc",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+  const path = doc.json.doc.path as string;
+
+  // Own it first (unowned docs are claim-only).
+  const t1 = await tip();
+  const claimed = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2030-01-01", base_sha: t1 },
+    aliceAuth,
+  );
+  assert.equal(claimed.status, 200);
+
+  // The exact W73B failure: a patch whose notes contain an H2 heading.
+  const t2 = await tip();
+  const brick = await api(
+    "PATCH",
+    `/v1/work/${id}`,
+    { notes: "log line\n\n## rogue section", base_sha: t2 },
+    aliceAuth,
+  );
+  assert.equal(brick.status, 400);
+  assert.equal(brick.json.error.code, "INVALID_DOCUMENT");
+  assert.match(brick.json.error.message, /before commit/);
+  // No commit landed: tip unchanged, doc still parses and lists.
+  assert.equal(await tip(), t2);
+  const after = await api("GET", `/v1/docs/${id}`, undefined, aliceAuth);
+  assert.equal(after.status, 200);
+
+  // Store-level regression: a doc ALREADY unparseable must not vanish from
+  // awareness — the feed emits the mutation flagged unparseable…
+  const raw = store.readFile(path) ?? "";
+  const brokenRaw = raw.replace("## Links", "## rogue\n\ncontent\n\n## Links");
+  const t3 = await tip();
+  store.writeFiles([{ path, content: brokenRaw }], `patch ${id}`, "alice", t3);
+  const f = await feed(t2, aliceAuth);
+  const ev = f.json.events.find((e: { doc: string }) => e.doc === id);
+  assert.ok(ev, "bricking patch still surfaces in the feed");
+  assert.equal(ev.unparseable, true);
+  assert.equal(ev.by, "alice");
+
+  // …and GET /v1/docs names it in broken[] instead of silent 404.
+  const list = await api("GET", "/v1/docs", undefined, aliceAuth);
+  const broken = list.json.broken.filter((b: { path: string }) => b.path === path);
+  assert.equal(broken.length, 1);
+  assert.match(broken[0].error, /Unexpected headings/);
+});

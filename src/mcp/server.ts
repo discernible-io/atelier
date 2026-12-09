@@ -190,6 +190,7 @@ async function main() {
             ...publicDoc(d),
             warnings: service.docWarnings(d),
           })),
+          broken: service.listBroken(),
         });
       } catch (e) {
         return toolError(e);
@@ -615,7 +616,7 @@ async function main() {
     desc("feed", "Change feed since cursor"),
     {
       since: z.string().optional(),
-      scope: z.enum(["mine", "all"]).optional(),
+      scope: z.enum(["mine", "watched", "all"]).optional(),
       limit: z.number().int().min(1).max(100).optional(),
     },
     async (input) => {

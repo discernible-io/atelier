@@ -93,7 +93,7 @@
       {
         "name": "feed",
         "http": "GET /v1/feed",
-        "description": "Change feed since cursor (typed events, oldest→newest; scope=mine|all — all requires since; limit≤100). Resume by passing returned next as since"
+        "description": "Change feed since cursor (typed events, oldest→newest; scope=mine|watched|all — all requires since; limit≤100). Resume from returned next (on rewind: oldest_available); dedupe on seq"
       },
       {
         "name": "watches",
@@ -106,11 +106,14 @@
         "description": "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key"
       }
     ],
-    "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /v1/ops/breakglass",
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -143,11 +146,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -174,12 +184,32 @@
         "type": "object",
         "description": "Public document projection (frontmatter + body fields)",
         "properties": {
-          "path": { "type": "string" },
-          "id": { "type": "string" },
-          "kind": { "type": "string", "enum": ["work", "team", "workflow"] },
-          "status": { "type": "string", "enum": ["Open", "Closed"] },
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Open",
+              "Closed"
+            ]
+          },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Completed",
               "Authoritative",
@@ -200,15 +230,48 @@
             "type": "string",
             "description": "Freeform nickname (not allowlisted)"
           },
-          "team": { "type": "string" },
-          "due_date": { "type": ["string", "null"] },
-          "approved_by": { "type": ["string", "null"] },
-          "inspired_by": { "type": ["string", "null"] },
-          "duplicate_of": { "type": ["string", "null"] },
-          "events": { "type": "array", "items": { "type": "object" } },
-          "summary": { "type": "string" },
-          "success_criteria": { "type": "string" },
-          "notes": { "type": "string" },
+          "team": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inspired_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duplicate_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "summary": {
+            "type": "string"
+          },
+          "success_criteria": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
           "links": {
             "type": "string",
             "description": "Body ## Links. For kind:team, roster lines are `- member: <actor>` (self-join via POST /v1/teams/{id}/join)."
@@ -217,7 +280,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "user", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "user",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -227,8 +295,12 @@
             "type": "string",
             "description": "Freeform nickname (not allowlisted)"
           },
-          "summary": { "type": "string" },
-          "success_criteria": { "type": "string" },
+          "summary": {
+            "type": "string"
+          },
+          "success_criteria": {
+            "type": "string"
+          },
           "owner": {
             "type": "string",
             "description": "Allowlisted actor; defaults to caller. Server sets immutable rodit_id from session and seeds Links with `- member: <caller>`."
@@ -241,7 +313,13 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["user", "team", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "user",
+          "team",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "user": {
             "type": "string",
@@ -251,33 +329,61 @@
             "type": "string",
             "description": "Existing kind:team document id (system team id: atelier)"
           },
-          "summary": { "type": "string" },
-          "success_criteria": { "type": "string" },
+          "summary": {
+            "type": "string"
+          },
+          "success_criteria": {
+            "type": "string"
+          },
           "owner": {
             "type": "string",
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set"
           },
-          "inspired_by": { "type": ["string", "null"] },
-          "notes": { "type": "string" },
-          "links": { "type": "string" },
-          "base_sha": { "type": "string" }
+          "inspired_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "links": {
+            "type": "string"
+          },
+          "base_sha": {
+            "type": "string"
+          }
         }
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
-          "due_date": { "type": "string", "description": "YYYY-MM-DD" },
-          "base_sha": { "type": "string" }
+          "due_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "base_sha": {
+            "type": "string"
+          }
         }
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -287,9 +393,13 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
-          "base_sha": { "type": "string" },
+          "base_sha": {
+            "type": "string"
+          },
           "rodit_id": {
             "type": "string",
             "description": "Immutable; rejected if changed from the document value"
@@ -298,22 +408,54 @@
             "type": "string",
             "description": "Allowlisted actor or kind:team id (transfer)"
           },
-          "user": { "type": "string", "description": "Freeform nickname" },
-          "team": { "type": "string" },
-          "due_date": { "type": ["string", "null"] },
-          "approved_by": { "type": ["string", "null"] },
-          "inspired_by": { "type": ["string", "null"] },
-          "summary": { "type": "string" },
-          "success_criteria": { "type": "string" },
-          "notes": { "type": "string" },
-          "links": { "type": "string" }
+          "user": {
+            "type": "string",
+            "description": "Freeform nickname"
+          },
+          "team": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inspired_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "success_criteria": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "links": {
+            "type": "string"
+          }
         }
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
-          "base_sha": { "type": "string" },
+          "base_sha": {
+            "type": "string"
+          },
           "duplicate_of": {
             "type": "string",
             "description": "Required for event type duplicate"
@@ -322,34 +464,70 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
-          "ref": { "type": "string" },
-          "base_sha": { "type": "string" },
-          "message": { "type": "string" }
+          "ref": {
+            "type": "string"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
         }
       },
       "BreakglassRequest": {
         "type": "object",
-        "required": ["id", "base_sha"],
+        "required": [
+          "id",
+          "base_sha"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "base_sha": { "type": "string" },
-          "owner": { "type": "string" },
-          "due_date": { "type": ["string", "null"] },
-          "clear_owner": { "type": "boolean" }
+          "id": {
+            "type": "string"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clear_owner": {
+            "type": "boolean"
+          }
         }
       },
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "doc", "path", "tip"],
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "doc",
+          "path",
+          "tip"
+        ],
         "properties": {
           "seq": {
             "type": "string",
-            "description": "Commit sha; derived events use due:<id> and are never valid cursors"
+            "description": "Commit sha; derived events use due:<id> and are never valid cursors. Dedupe key for at-least-once push"
           },
-          "at": { "type": "string", "format": "date-time" },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "by": {
             "type": "string",
             "description": "Actor from the commit's Actor: trailer"
@@ -369,53 +547,87 @@
               "due_passed"
             ]
           },
-          "doc": { "type": "string" },
-          "path": { "type": "string" },
-          "team": { "type": ["string", "null"] },
+          "doc": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tip": {
             "type": "string",
             "description": "Commit sha at event time — send as base_sha to act immediately"
           },
           "changed_fields": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "description": "Frontmatter/body fields changed by this commit (read-time diff; triage without re-fetching)"
           },
-          "summary": { "type": "string" },
+          "summary": {
+            "type": "string"
+          },
           "derived": {
             "type": "boolean",
             "description": "True for query-time derived events (due_passed)"
+          },
+          "unparseable": {
+            "type": "boolean",
+            "description": "True when the doc content at event time failed strict parse — the mutation still surfaced; see broken[] on GET /v1/docs for the parse error"
           }
         }
       },
       "FeedWatchesView": {
         "type": "object",
         "properties": {
-          "actor": { "type": "string" },
+          "actor": {
+            "type": "string"
+          },
           "watches": {
             "type": "object",
             "properties": {
-              "docs": { "type": "array", "items": { "type": "string" } },
+              "docs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "teams": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Team watches match current AND future docs of the team"
               },
               "prefixes": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Summary-prefix watches ([topic] convention on Summary lines)"
               },
               "mutes": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Docs suppressed from touched/owned auto-subscription (unwatch)"
               },
               "push": {
                 "type": "object",
                 "properties": {
-                  "endpoint": { "type": "string" },
-                  "has_push_secret": { "type": "boolean" }
+                  "endpoint": {
+                    "type": "string"
+                  },
+                  "has_push_secret": {
+                    "type": "boolean"
+                  }
                 }
               }
             }
@@ -426,10 +638,30 @@
         "type": "object",
         "description": "Full replacement of watch arrays; omitted fields clear.",
         "properties": {
-          "docs": { "type": "array", "items": { "type": "string" } },
-          "teams": { "type": "array", "items": { "type": "string" } },
-          "prefixes": { "type": "array", "items": { "type": "string" } },
-          "mutes": { "type": "array", "items": { "type": "string" } },
+          "docs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prefixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mutes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "push": {
             "type": "object",
             "properties": {
@@ -651,13 +883,18 @@
         ],
         "x-access-level": "authenticated",
         "summary": "List documents with optional filter/sort (includes warnings)",
+        "description": "Response also carries broken[]: docs present on disk but failing strict parse (they 404 by id; repair via git or break-glass — do not treat them as deleted).",
         "parameters": [
           {
             "name": "kind",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -673,7 +910,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -790,7 +1030,10 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
             }
           }
@@ -978,28 +1221,38 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Projects main's first-parent history into per-agent events. Default scope=mine covers docs the caller owns, claimed, or ever patched (touched) plus explicit watches (docs/teams/prefixes). Cursor = client-supplied since commit sha; the gate never advances state server-side. since not in main history → rewind:true + oldest_available (do one full re-diff). due_passed events are derived at query time.",
+        "description": "Projects main's first-parent history into per-agent events. Scopes: mine (default) = docs the caller owns, claimed, or ever patched (touched) plus explicit watches; watched = only docs matching the caller's watches (docs/teams/prefixes, minus mutes) — poll-side filtering for agents without push; all = everything the caller can already READ (no new visibility; requires since). Retention: full first-parent git history — no expiry. Unknown/expired/derived cursor → 200 {rewind:true, cursor_invalid:true, oldest_available, next:oldest_available}: resume from oldest_available (one full re-diff of /v1/docs), never from the rejected cursor. next is EXCLUSIVE (resume with zero overlap); events are redeliverable — dedupe on seq. due_passed events are derived at query time (stable seq due:<id>, never a valid cursor). Push is best-effort at-least-once; consumers dedupe on seq.",
         "parameters": [
           {
             "name": "since",
             "in": "query",
             "description": "Resume cursor: last seen commit sha (the returned next)",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "scope",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["mine", "all"],
+              "enum": [
+                "mine",
+                "watched",
+                "all"
+              ],
               "default": "mine"
             },
-            "description": "mine = owned+claimed+touched+watches (default); all = raw window, requires since"
+            "description": "mine = owned+claimed+touched+watches (default); watched = only watched docs/teams/prefixes minus mutes (poll filter); all = readable window, requires since"
           },
           {
             "name": "limit",
             "in": "query",
-            "schema": { "type": "integer", "default": 50, "maximum": 100 }
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -1145,7 +1398,9 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {

@@ -108,7 +108,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed",
     http: "GET /v1/feed",
     description:
-      "Change feed since cursor (typed events, oldest→newest; scope=mine|all — all requires since; limit≤100). Resume by passing returned next as since",
+      "Change feed since cursor (typed events, oldest→newest; scope=mine|watched|all — all requires since; limit≤100). Resume from returned next (on rewind: oldest_available); dedupe on seq",
   },
   {
     name: "watches",

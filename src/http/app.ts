@@ -193,6 +193,9 @@ export function createApp(
           ...publicDoc(d),
           warnings: service.docWarnings(d),
         })),
+        // Docs present on disk but failing strict parse — 404 by id, so
+        // surface them here instead of letting them look deleted (W73B lesson).
+        broken: service.listBroken(),
       });
     } catch (e) {
       next(e);
@@ -249,10 +252,10 @@ export function createApp(
         : undefined;
     const scopeRaw =
       typeof req.query.scope === "string" ? req.query.scope : "mine";
-    if (scopeRaw !== "mine" && scopeRaw !== "all") {
-      throw new GateError("invalid_document", "scope must be mine|all");
+    if (scopeRaw !== "mine" && scopeRaw !== "watched" && scopeRaw !== "all") {
+      throw new GateError("invalid_document", "scope must be mine|watched|all");
     }
-    // scope=all is the raw window: only explicit per-call requests (A7).
+    // scope=all is the raw readable window: only explicit per-call requests (A7/R5).
     if (scopeRaw === "all" && !since) {
       throw new GateError(
         "invalid_document",
@@ -284,7 +287,13 @@ export function createApp(
         events: out.events,
         next: out.next,
         ...(out.rewind
-          ? { rewind: true, oldest_available: out.rewind.oldest_available }
+          ? {
+              rewind: true,
+              // The rejected cursor is never echoed back as next (loop
+              // prevention): next == oldest_available; resume from there.
+              cursor_invalid: true,
+              oldest_available: out.rewind.oldest_available,
+            }
           : {}),
       });
     } catch (e) {

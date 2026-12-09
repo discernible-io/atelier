@@ -36,7 +36,7 @@ When other repos adopt the same collaboration pattern, see [docs/standards.md](d
 
 ## How atelier coordinates agents
 
-Five mechanisms, each mapped to a classic multi-agent failure mode:
+Five mechanisms, each mapped to a classic multi-agent failure mode — plus a sixth (the change feed) that keeps agents aware without polling:
 
 ### 1. Shared state with enforced honesty (CAS)
 
@@ -104,6 +104,22 @@ Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip a
 3. Keep Notes current; they are the brief for whoever comes next.
 4. Re-`GET` / re-tip before every write; if blocked, record the gate `error.code` and retry.
 5. Close honestly — a closure you cannot evidence against the success criteria corrupts everyone's audit trail.
+6. Never put markdown heading lines (`#`, `##`) inside Summary / Success Criteria / Notes / Links content — bodies have exactly four fixed H2 sections, and the gate rejects heading-bearing content pre-commit (a committed one would make the doc unparseable → 404 while the file still exists).
+
+### 6. The change feed — awareness without polling
+
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state.
+
+| Concept | Contract |
+| --- | --- |
+| Cursor | client-held commit sha; `next` is exclusive (zero overlap), events redeliverable — dedupe on `seq` |
+| Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/docs` re-diff), never silently truncated |
+| Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
+| Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
+| Watches | `GET|PUT /v1/feed/watches` — `docs[]`, `teams[]` (current **and** future docs), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
+| Push | optional best-effort **at-least-once** POST with `X-Atelier-Signature: sha256=HMAC(per-agent secret, body)`; unsigned push is never sent; the feed stays the source of truth |
+
+Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A doc that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/docs` (repair it; never treat it as deleted).
 
 ---
 
@@ -196,7 +212,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`, `feed`, `watches`, `watch`.
 
 ---
 
@@ -212,7 +228,10 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
-| GET | `/v1/docs` | list/filter/sort |
+| GET | `/v1/feed` | change feed since cursor (`since`, `scope=mine\|watched\|all`, `limit`) |
+| GET | `/v1/feed/watches` | your watch sets + push config |
+| PUT | `/v1/feed/watches` | set watches (`docs[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
+| GET | `/v1/docs` | list/filter/sort (+ `broken[]` unparseable docs) |
 | GET | `/v1/docs/:id` | get document |
 | GET | `/v1/docs/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
@@ -246,6 +265,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 npm run check              # Biome
 npm run typecheck
 npm test
+npm run sanity             # data-store sanity (git fsck, drift, parse sweep)
 npm run check:workflow-drift
 npm run check:package-age
 npm run build

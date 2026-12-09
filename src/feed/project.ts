@@ -52,14 +52,23 @@ export type FeedEvent = {
   summary: string;
   /** True for query-time derived events (due_passed). */
   derived?: boolean;
+  /**
+   * True when the doc content at event time failed to parse — the mutation
+   * still surfaces (awareness never trails), but the envelope cannot carry
+   * team/summary. Pair with the `broken` list on GET /v1/docs.
+   */
+  unparseable?: boolean;
 };
 
-export type FeedScope = "mine" | "all";
+export type FeedScope = "mine" | "watched" | "all";
 
 export type FeedProjection = {
   /** Oldest → newest. */
   events: FeedEvent[];
-  /** Feed this back as `since` to resume with no gaps and no skips. */
+  /**
+   * Resume cursor: last real event's commit sha. On rewind this is
+   * `oldest_available` — never the invalid echoed cursor (loop prevention).
+   */
   next: string;
   /** `since` is not part of main's history: do exactly one full re-diff. */
   rewind: { oldest_available: string } | null;
@@ -173,8 +182,10 @@ function isRelevant(
 ): boolean {
   if (ctx.scope === "all") return true;
   if (ctx.watches.mutes.includes(id)) return false;
-  if (ctx.touched.has(path)) return true;
-  if (ctx.owned.has(id)) return true;
+  if (ctx.scope === "mine") {
+    if (ctx.touched.has(path)) return true;
+    if (ctx.owned.has(id)) return true;
+  }
   if (ctx.watches.docs.includes(id)) return true;
   if (!state) return false;
   if (state.fm.team && ctx.watches.teams.includes(state.fm.team)) return true;
@@ -235,7 +246,6 @@ export function eventsFromWindow(
       if (!needsParse) continue;
 
       const state = docStateAt(store, commit, change.path, change.status);
-      if (!state && change.status !== "D") continue;
       if (
         !isRelevant(
           state ? { fm: state.fm, summary: state.summary } : null,
@@ -249,11 +259,16 @@ export function eventsFromWindow(
 
       let type: FeedEventType;
       let changedFields: string[] = [];
+      let unparseable: boolean | undefined;
       if (change.status === "D") {
         // Tombstone; `state` (parent blob) may be null — emit regardless (A4).
         type = "deleted";
       } else if (!state) {
-        type = "create";
+        // Unparseable content at event time: the mutation still surfaces
+        // (awareness never trails a bricking patch), but team/summary and
+        // field diffs are unavailable.
+        type = change.status === "A" ? "create" : "patch";
+        unparseable = true;
       } else {
         const parentFm = parseFm(store.showFile(`${commit.sha}^`, change.path));
         const added = newestAddedEventType(parentFm?.fm ?? null, state.fm);
@@ -283,6 +298,7 @@ export function eventsFromWindow(
         tip: commit.sha,
         changed_fields: changedFields,
         summary: state?.summary ?? "",
+        ...(unparseable ? { unparseable } : {}),
       });
       seenSeqDoc.add(`${commit.sha}|${id}`);
       if (events.length >= limit) return events;
@@ -298,6 +314,7 @@ function duePassedEvents(
   watches: FeedWatches,
   tip: string,
   limit: number,
+  scope: FeedScope,
 ): FeedEvent[] {
   const today = new Date().toISOString().slice(0, 10);
   const now = new Date().toISOString();
@@ -309,11 +326,12 @@ function duePassedEvents(
     if (fm.due_date && !/^\d{4}-\d{2}-\d{2}$/.test(fm.due_date)) continue;
     if (watches.mutes.includes(fm.id)) continue;
     const watched =
-      fm.owner === actor ||
       watches.docs.includes(fm.id) ||
       watches.teams.includes(fm.team) ||
       watches.prefixes.some((p) => d.body.summary.startsWith(p));
-    if (!watched) continue;
+    if (scope === "watched" ? !watched : fm.owner !== actor && !watched) {
+      continue;
+    }
     out.push({
       seq: `due:${fm.id}`,
       at: now,
@@ -352,12 +370,15 @@ export function projectFeed(
   const tip = store.tipSha();
 
   if (query.sinceSha && !store.isAncestorOfTip(query.sinceSha)) {
-    // Cursor predates retained history (or is unknown): hand the agent the
-    // rewind contract instead of silently skipping events (A5).
+    // Cursor predates retained history (or is invalid, e.g. a derived
+    // seq): hand the agent the rewind contract instead of silently
+    // skipping events (A5). next = oldest_available so a client that
+    // resumes from `next` terminates — never echo the invalid cursor.
+    const oldest = store.oldestSha();
     return {
       events: [],
-      next: query.sinceSha,
-      rewind: { oldest_available: store.oldestSha() },
+      next: oldest,
+      rewind: { oldest_available: oldest },
     };
   }
 
@@ -378,7 +399,7 @@ export function projectFeed(
     query.limit,
   );
 
-  if (query.scope === "mine") {
+  if (query.scope !== "all") {
     events.push(
       ...duePassedEvents(
         docs,
@@ -386,6 +407,7 @@ export function projectFeed(
         watches,
         tip,
         query.limit - events.length,
+        query.scope,
       ),
     );
   }
