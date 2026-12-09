@@ -69,6 +69,16 @@ export function checkWorkflowDrift(notesAndCriteria: string): DriftFinding[] {
       });
     }
   }
+  // Transitions are normative text: a mirror that lags the code authority
+  // (e.g. after a reopen-rule change) must be flagged, not just name drift.
+  for (const t of WORKFLOW_SPEC.transitions) {
+    if (!text.includes(t)) {
+      findings.push({
+        severity: "error",
+        message: `workflow mirror missing transition: ${t}`,
+      });
+    }
+  }
 
   const requiredPhrases = [
     "Active = Open + owner + due_date",

@@ -124,6 +124,7 @@ test("workflow drift detects missing statuses", () => {
       ...WORKFLOW_SPEC.statuses,
       ...WORKFLOW_SPEC.close_reasons,
       ...WORKFLOW_SPEC.events,
+      ...WORKFLOW_SPEC.transitions.map((t) => `Transition: ${t}`),
       "Active = Open + owner + due_date",
       "Backlog = Open + empty owner",
     ].join("\n"),
