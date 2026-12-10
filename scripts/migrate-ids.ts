@@ -77,7 +77,9 @@ const oldIds = [...ids.keys()].sort((a, b) => b.length - a.length);
 function rewriteIds(text: string): string {
   let out = text;
   for (const oldId of oldIds) {
-    out = out.split(oldId).join(mapping.get(oldId)!);
+    const fresh = mapping.get(oldId);
+    if (fresh === undefined) throw new Error(`no mapping for ${oldId}`);
+    out = out.split(oldId).join(fresh);
   }
   return out;
 }
@@ -92,9 +94,11 @@ for (const [oldId, rel] of ids) {
       `WARN: ${rel} contains no occurrence of its own id? migrating rename anyway`,
     );
   }
+  const fresh = mapping.get(oldId);
+  if (fresh === undefined) throw new Error(`no mapping for ${oldId}`);
   const newPath = path.join(
     workTree,
-    path.join(path.dirname(rel), `${mapping.get(oldId)!}.md`),
+    path.join(path.dirname(rel), `${fresh}.md`),
   );
   fs.writeFileSync(newPath, rewritten, "utf8");
   fs.unlinkSync(full);
@@ -211,5 +215,5 @@ console.log(
   `# committed + pushed migration (${moved} docs, new tip ${git(["rev-parse", "HEAD"]).out.slice(0, 12)})`,
 );
 console.log(
-  `# the feed will show one burst of deleted + restored pairs — the rename, announced by this commit message`,
+  "# the feed will show one burst of deleted + restored pairs — the rename, announced by this commit message",
 );
