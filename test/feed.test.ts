@@ -44,7 +44,9 @@ function signFilesign(
   };
   const { filesign: _omit, ...rest } = body;
   const request = canonicalize({ op, ...rest });
-  const { secret, pub } = keys.get(actor)!;
+  const kp = keys.get(actor);
+  if (!kp) throw new Error(`no filesign key for ${actor}`);
+  const { secret, pub } = kp;
   const envelope = {
     profile: "identyclaw.filesign.v1",
     roditId: tokenId.toLowerCase(),

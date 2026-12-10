@@ -594,8 +594,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     });
     if (!status) return this.tipSha();
 
-    const msg =
-      `${message}\n\nActor: ${actor}` + (trailer ? `\n${trailer}` : "");
+    const msg = `${message}\n\nActor: ${actor}${trailer ? `\n${trailer}` : ""}`;
     runGit(["commit", "-m", msg], {
       cwd: this.cfg.workTree,
       env: this.gitEnv(actor, true),
