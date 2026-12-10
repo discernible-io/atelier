@@ -80,6 +80,7 @@ export class GateError extends Error {
     readonly code: GateErrorCode,
     message: string,
     readonly status = 400,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "GateError";

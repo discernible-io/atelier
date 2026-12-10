@@ -1025,3 +1025,71 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
   assert.equal(rows[0].verified, true);
   assert.equal(rows[0].who, PEER_TOKEN_ID);
 });
+
+test("filesign verify endpoint: echoes the canonical form; agrees with the mutation path", async () => {
+  const t = await tip();
+  const body = {
+    user: "alice",
+    team: "atelier",
+    summary: "preflight doc",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const filesign = signFilesign("alice", "create_work", body);
+
+  // The client's canonical form (their six attempts, now spec'd): flattened
+  // op + body fields, op name create_work.
+  const preflight = await api(
+    "POST",
+    "/v1/filesign/verify",
+    { op: "create_work", ...body, filesign },
+    aliceAuth,
+  );
+  assert.equal(preflight.status, 200);
+  assert.equal(preflight.json.report.verified, true);
+  // The echoed canonical request must match the client's own construction.
+  const { canonicalize } = require2("@rodit/verify-signature") as {
+    canonicalize: (v: unknown) => string;
+  };
+  const { filesign: _omit, ...rest } = body;
+  assert.equal(
+    preflight.json.canonical_request,
+    canonicalize({ op: "create_work", ...rest }),
+  );
+  assert.equal(
+    preflight.json.hash,
+    (filesign.envelope as Record<string, unknown>).hash,
+  );
+
+  // The SAME body + filesign then succeeds on the real mutation path —
+  // endpoint and mutation path agree on the canonical form.
+  const created = await api(
+    "POST",
+    "/v1/work",
+    { ...body, filesign },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
+
+  // Wrong op name ("create") → hash mismatch → rejected WITH the canonical
+  // in the error details (self-debugging).
+  const t2 = await tip();
+  const wrongBody = { ...body, base_sha: t2 };
+  const wrongOp = await api(
+    "POST",
+    "/v1/work",
+    {
+      ...wrongBody,
+      filesign: signFilesign("alice", "create", wrongBody),
+    },
+    aliceAuth,
+  );
+  assert.equal(wrongOp.status, 400);
+  assert.equal(wrongOp.json.error.code, "INVALID_SIGNATURE");
+  // The details carry the GATE's canonical form (op create_work) — the
+  // client signed op "create"; the diff is now visible to them.
+  assert.ok(
+    wrongOp.json.error.details.canonical_request.includes('"create_work"'),
+  );
+  assert.ok(wrongOp.json.error.details.hash);
+});

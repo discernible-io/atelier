@@ -198,7 +198,9 @@ export function verifyStoredPackage(
 
 /**
  * Gate-side acceptance check for one signed mutation. Throws GateError
- * ("invalid_signature") on any failure; returns the verify report.
+ * ("invalid_signature") on any failure — with the gate's canonical request
+ * + hash in error.details so clients can diff instantly; returns the
+ * verify report.
  */
 export function verifyActorFilesign(args: {
   pkg: FilesignPackage;
@@ -210,12 +212,18 @@ export function verifyActorFilesign(args: {
   actorRoditId: string;
 }): SignatureReport {
   const { pkg, canonicalRequest: req, baseSha, actorRoditId } = args;
+  const details = (): Record<string, unknown> => ({
+    canonical_request: req,
+    hash: sha256Hex(req),
+    expected_addressee: `${FILESIGN_ADDRESSEE_PREFIX}${baseSha || ""}`,
+  });
   const envelope = pkg.envelope as Record<string, unknown>;
   if (!actorRoditId) {
     throw new GateError(
       "invalid_signature",
       "filesign requires federated (Passport/RODiT) login; API-key actors cannot sign",
       400,
+      details(),
     );
   }
   const roditId = String(envelope.roditId ?? "").toLowerCase();
@@ -224,6 +232,7 @@ export function verifyActorFilesign(args: {
       "invalid_signature",
       `envelope.roditId ${JSON.stringify(roditId)} is not the authenticated actor's token id`,
       400,
+      details(),
     );
   }
   const expectedAddressee = `${FILESIGN_ADDRESSEE_PREFIX}${baseSha || ""}`;
@@ -232,6 +241,7 @@ export function verifyActorFilesign(args: {
       "invalid_signature",
       `envelope.addressee must be ${JSON.stringify(expectedAddressee)} (CAS binding)`,
       400,
+      details(),
     );
   }
   const report = filesignModule().verifyPackage({
@@ -244,6 +254,7 @@ export function verifyActorFilesign(args: {
       "invalid_signature",
       `filesign verification failed: ${(report.reasons || []).join("; ") || "unknown"}`,
       400,
+      details(),
     );
   }
   return report;

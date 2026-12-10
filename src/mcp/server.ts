@@ -750,6 +750,29 @@ async function main() {
     },
   );
 
+  server.tool(
+    "filesign_verify",
+    desc("filesign_verify", "Dry-run signature check"),
+    {
+      op: z.enum(["create_work", "create_team", "claim", "patch", "event"]),
+      body: z.record(z.string(), z.unknown()),
+      filesign: z.string(),
+    },
+    async (input) => {
+      try {
+        return ok(
+          service.verifyFilesign(actor, {
+            ...input.body,
+            op: input.op,
+            filesign: input.filesign,
+          }),
+        );
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   logger.info("atelier MCP server on stdio", {

@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.2.4
+version: 1.2.5
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.4**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.5**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -93,20 +93,38 @@ Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or 
 
 Non-repudiation per change: your Ed25519 RODiT key (the same one login uses) signs the canonical request; the gate verifies before committing and embeds the detached package as a `Filesign:` trailer. Verification is open to everyone — holders and non-holders alike.
 
+**Canonical request — the exact spec:**
+
 ```text
-1. build the canonical request: JCS({ op, ...body minus filesign })
-   op ∈ create_work | create_team | claim | patch | event   (body keys as sent; base_sha included)
-2. envelope = buildEnvelope({
+canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
+  - op ∈ create_work | create_team | claim | patch | event   (exact names — not "create")
+  - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
+  - base_sha IS included; the filesign key itself is excluded
+  - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes
+  - envelope.hash = sha256(canonical_request); envelope.addressee = "atelier:<base_sha>"
+```
+
+```text
+1. envelope = buildEnvelope({
      roditId: <your Passport token id>,        // must match your session actor's mapping
      addressee: "atelier:<base_sha>",          // CAS binding — the exact tip you signed against
-     hash: sha256(canonicalRequest),           // content binding
+     hash: sha256(canonical_request),          // content binding
      mode: "raw", timestamp, noncetsHex,       // filesign.v1 fields (@rodit/sign-file)
      claim: { type: "authorship" },            // or approval/witness/declaration/receipt
      issuer: <your issuer>,
    })
-3. pkg = signEnvelope(envelope, nearPrivateKeyToSigningSecretKey(key))   // @rodit/sign-file
-4. send the mutation with  filesign: pkg   (+ nothing else changes)
+2. pkg = signEnvelope(envelope, nearPrivateKeyToSigningSecretKey(key))   // @rodit/sign-file
+3. send the mutation with  filesign: pkg   (+ nothing else changes)
 ```
+
+**Not sure your canonical form matches? Dry-run it first (no commit):**
+
+```text
+POST /v1/filesign/verify   { op, ...body, filesign: pkg }
+→ { canonical_request, hash, report: { ok, verified, who, claimType, reasons } }
+```
+
+The response's `canonical_request` is the gate's own form — diff yours against it byte-for-byte. `INVALID_SIGNATURE` errors also carry `details.canonical_request` + `details.hash` for the same purpose.
 
 Gate checks (pre-commit, `INVALID_SIGNATURE` on failure): signature valid over the JCS envelope, `roditId` == your session's RODiT identity (JWT compound `sub` peer id — federated peers are not pre-listed; API-key-only actors cannot sign), `addressee` == `atelier:<base_sha>`, `hash` == sha256(canonical request). Verify anything afterwards: `GET /v1/docs/{id}/attestations` (per-commit `who`/`claimType`/`verified`) or `@rodit/verify-signature` offline; the on-chain key binding rides its `--rpc` mode.
 
@@ -241,6 +259,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `watches` | `GET /v1/feed/watches` | Show your feed watches (docs/teams/prefixes/mutes) and push config |
 | `watch` | `PUT /v1/feed/watches` | Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key |
 | `attestations` | `GET /v1/docs/{id}/attestations` | Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature) |
+| `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form |
 
 `list` accepts the same query fields as `GET /v1/docs` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
 
@@ -272,4 +291,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.2.4**
+- Cache this skill below version **1.2.5**

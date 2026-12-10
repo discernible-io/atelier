@@ -49,6 +49,7 @@ export function sendGateError(
     requestId: requestId || ulid(),
     code: toApiErrorCode(err.code),
     message: err.message,
+    ...(err.details ? { details: err.details } : {}),
   });
 }
 

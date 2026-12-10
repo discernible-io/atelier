@@ -109,13 +109,18 @@
         "name": "attestations",
         "http": "GET /v1/docs/{id}/attestations",
         "description": "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)"
+      },
+      {
+        "name": "filesign_verify",
+        "http": "POST /v1/filesign/verify",
+        "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form"
       }
     ],
     "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.2.4",
+      "version": "1.2.5",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -1200,6 +1205,57 @@
           }
         },
         "x-mcp-tool": "attestations"
+      }
+    },
+    "/v1/filesign/verify": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Dry-run filesign check (no commit): echoes canonical request + hash + report",
+        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. Send exactly the mutation body plus op + filesign; the response returns canonical_request (the gate's own form — diff yours against it), hash, and the full verify report.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["op", "filesign"],
+                "additionalProperties": true,
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "create_work",
+                      "create_team",
+                      "claim",
+                      "patch",
+                      "event"
+                    ]
+                  },
+                  "filesign": {
+                    "$ref": "#/components/schemas/FilesignPackage"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ canonical_request, hash, report } — report.ok/verified true when the mutation would be accepted as signed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "x-mcp-tool": "filesign_verify"
       }
     },
     "/v1/feed": {

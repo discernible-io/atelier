@@ -256,6 +256,25 @@ export function createApp(
   });
 
   /**
+   * Dry-run signature check (no commit): echoes the gate's canonical
+   * request + hash + full report so clients can diff their canonical form.
+   * Send exactly the mutation body (op + fields + filesign).
+   */
+  app.post("/v1/filesign/verify", (req, res, next) => {
+    try {
+      res.json(
+        service.verifyFilesign(
+          actorOf(req),
+          (req.body ?? {}) as Record<string, unknown>,
+          roditIdOf(req),
+        ),
+      );
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  /**
    * Universal signature verification: any authenticated user can verify any
    * doc's Filesign trailers (offline-first: agentSig over the JCS envelope
    * + request hash). The optional NEAR-RPC roditId↔publicKey binding is

@@ -128,6 +128,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     description:
       "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)",
   },
+  {
+    name: "filesign_verify",
+    http: "POST /v1/filesign/verify",
+    description:
+      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form",
+  },
 ] as const;
 
 /** HTTP ops that intentionally have no MCP tool */

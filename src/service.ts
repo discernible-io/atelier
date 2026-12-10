@@ -245,6 +245,43 @@ export class AtelierService {
     return { path: docPath, attestations: out };
   }
 
+  /**
+   * Dry-run signature check (no commit): returns the gate's canonical
+   * request string + hash + full report, so clients can diff their own
+   * canonical form before attempting a mutation. Same checks as
+   * filesignTrailer, including the federated identity binding.
+   */
+  verifyFilesign(
+    actor: string,
+    body: Record<string, unknown>,
+    sessionRoditId?: string,
+  ): {
+    canonical_request: string;
+    hash: string;
+    report: ReturnType<typeof verifyActorFilesign>;
+  } {
+    const op = String(body.op ?? "");
+    if (!op) {
+      throw new GateError(
+        "invalid_signature",
+        "op required (create_work|create_team|claim|patch|event)",
+        400,
+      );
+    }
+    const canonical = canonicalRequest(op, body);
+    const pkg = normalizeFilesignInput(body.filesign);
+    const report = verifyActorFilesign({
+      pkg,
+      canonicalRequest: canonical,
+      baseSha: String(body.base_sha ?? ""),
+      actorRoditId:
+        sessionRoditId ||
+        this.opts.auth?.actorToRodit.get(actor) ||
+        (isPassportTokenId(actor) ? actor : ""),
+    });
+    return { canonical_request: canonical, hash: sha256Hex(canonical), report };
+  }
+
   requireBaseSha(baseSha: string | undefined): string {
     const sha = baseSha ?? "";
     if (this.opts.requireBaseSha && !sha) {
