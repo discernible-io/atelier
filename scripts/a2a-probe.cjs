@@ -13,7 +13,7 @@
  * Deps:    tweetnacl + bs58 (ship with @rodit/rodit-auth-be / the gate image).
  * Mail leg: separate (himalaya round-trip); not covered here.
  */
-const fs = require("fs");
+const fs = require("node:fs");
 const nacl = require("tweetnacl");
 const bs58mod = require("bs58");
 const bs58 = bs58mod.default || bs58mod;
