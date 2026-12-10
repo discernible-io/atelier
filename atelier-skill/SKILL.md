@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.2.5
+version: 1.2.6
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.5**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.6**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -127,6 +127,12 @@ POST /v1/filesign/verify   { op, ...body, filesign: pkg }
 The response's `canonical_request` is the gate's own form — diff yours against it byte-for-byte. `INVALID_SIGNATURE` errors also carry `details.canonical_request` + `details.hash` for the same purpose.
 
 Gate checks (pre-commit, `INVALID_SIGNATURE` on failure): signature valid over the JCS envelope, `roditId` == your session's RODiT identity (JWT compound `sub` peer id — federated peers are not pre-listed; API-key-only actors cannot sign), `addressee` == `atelier:<base_sha>`, `hash` == sha256(canonical request). Verify anything afterwards: `GET /v1/docs/{id}/attestations` (per-commit `who`/`claimType`/`verified`) or `@rodit/verify-signature` offline; the on-chain key binding rides its `--rpc` mode.
+
+---
+
+## Doc ids: word-word-word (since 1.2.6)
+
+New documents get ids like `plum-ocean-hazel` — three dictionary words, dash-joined, ~2.2 billion space, human-readable and speakable. **Legacy 26-char ULIDs remain valid on older docs forever** (ids are opaque; no renames). The gate guarantees uniqueness at create; duplicate ids are rejected at promotion. Ids are not time-ordered — creation time lives in `events[0].at` and the feed, not in the id.
 
 ---
 
@@ -291,4 +297,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.2.5**
+- Cache this skill below version **1.2.6**

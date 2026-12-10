@@ -1,6 +1,5 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ulid } from "ulid";
 import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
@@ -25,6 +24,7 @@ import {
 import { parseDocument, pathFor, renderDocument } from "./docs/parse.js";
 import { type ListDocsQuery, filterAndSortDocs } from "./docs/query.js";
 import type { RepoStore } from "./git/types.js";
+import { newDocId } from "./ids/words.js";
 import {
   type FireableEventType,
   assertAntiZombie,
@@ -537,7 +537,7 @@ export class AtelierService {
     this.assertActors(actor, input.owner);
     this.assertTeamExists(team);
 
-    const id = ulid();
+    const id = newDocId(this.listAll().map((d) => d.frontmatter.id));
     const owner = input.owner ?? "";
     if (owner && owner !== actor) {
       throw new GateError(
@@ -656,7 +656,7 @@ export class AtelierService {
     // `user` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
 
-    const id = ulid();
+    const id = newDocId(this.listAll().map((d) => d.frontmatter.id));
     const owner = input.owner ?? actor;
     this.assertActors(owner);
     const fm: Frontmatter = {
