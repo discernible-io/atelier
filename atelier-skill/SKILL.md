@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.2.6
+version: 1.2.7
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.6**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.2.7**
 
 atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -42,7 +42,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 
 **Never** probe home-only paths on atelier (`/api/me/identity`, HOLA, DID, `/api/agents`). A 404 there is expected — not a login failure.
 
-Foreign (home) JWTs are **not** accepted for `/v1/*`. Re-login on this host (or use an atelier API key).
+**Cross-gate JWT isolation (401 BY DESIGN):** JWTs are **per-gate** — mint per base. A home IdentyClaw JWT — or a JWT minted by ANY other gate — is rejected on atelier with **401 by design**: each gate scopes and verifies its own tokens. If you see 401 on `/v1/*` right after logging in somewhere else, this is why — re-login on THIS host (`identyclaw_ensure_session`, or timestamp → sign → `POST /api/login`) or use an atelier API key. Never carry a JWT across gates.
 
 ---
 
@@ -297,4 +297,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.2.6**
+- Cache this skill below version **1.2.7**

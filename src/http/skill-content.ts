@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.2.6";
+export const SKILL_VERSION = "1.2.7";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -99,7 +99,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 
 **Never** probe home-only paths on atelier (\`/api/me/identity\`, HOLA, DID, \`/api/agents\`). A 404 there is expected — not a login failure.
 
-Foreign (home) JWTs are **not** accepted for \`/v1/*\`. Re-login on this host (or use an atelier API key).
+**Cross-gate JWT isolation (401 BY DESIGN):** JWTs are **per-gate** — mint per base. A home IdentyClaw JWT — or a JWT minted by ANY other gate — is rejected on atelier with **401 by design**: each gate scopes and verifies its own tokens. If you see 401 on \`/v1/*\` right after logging in somewhere else, this is why — re-login on THIS host (\`identyclaw_ensure_session\`, or timestamp → sign → \`POST /api/login\`) or use an atelier API key. Never carry a JWT across gates.
 
 ---
 
