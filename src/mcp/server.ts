@@ -574,6 +574,7 @@ async function main() {
       duplicate_of: z.string().optional(),
       patch: z.record(z.string(), z.unknown()).optional(),
       idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
     },
     async (input) => {
       try {
@@ -615,6 +616,15 @@ async function main() {
             },
           ],
           input.base_sha,
+          input.filesign
+            ? {
+                filesign: input.filesign,
+                request: canonicalRequest("transact", {
+                  ...input,
+                  filesign: undefined,
+                }),
+              }
+            : undefined,
         );
         return ok({
           tip: out.sha,
