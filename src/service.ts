@@ -4,6 +4,17 @@ import { ulid } from "ulid";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
 import {
+  canonicalRequest,
+  claimTypeOf,
+  filesignFromCommitMessage,
+  filesignTrailerLine,
+  normalizeFilesignInput,
+  sha256Hex,
+  verifyActorFilesign,
+  verifyStoredPackage,
+  whoOf,
+} from "./docs/filesign.js";
+import {
   appendMember,
   appendReciprocalLink,
   hasMember,
@@ -64,6 +75,10 @@ export type CreateWorkInput = {
   links?: string;
   base_sha: string;
   idempotency_key?: string;
+  /** Optional identyclaw.filesign.v1 package (federated actors only). */
+  filesign?: unknown;
+  /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
+  signingRequest?: string;
 };
 
 export type PatchWorkInput = {
@@ -82,6 +97,10 @@ export type PatchWorkInput = {
   notes?: string;
   links?: string;
   idempotency_key?: string;
+  /** Optional identyclaw.filesign.v1 package (federated actors only). */
+  filesign?: unknown;
+  /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
+  signingRequest?: string;
 };
 
 export class AtelierService {
@@ -103,6 +122,109 @@ export class AtelierService {
   /** Repo access for read-path projections (feed); the gate stays sole writer. */
   get repo(): RepoStore {
     return this.store;
+  }
+
+  /**
+   * Optional actor signature: verify the identyclaw.filesign.v1 package
+   * BEFORE committing (like assertRenderable) and return the commit
+   * trailer line. `signingRequest` is the JCS canonical request string
+   * (op + raw body minus filesign) — the exact bytes the actor signed,
+   * computed by the transport layer. Absent filesign = unsigned mutation
+   * (the default). Identity binding: envelope.roditId must be the
+   * authenticated actor's Passport token id (ATELIER_USER_RODITS mapping)
+   * — so API-key actors cannot sign; CAS binding: envelope.addressee ===
+   * "atelier:<base_sha>"; content binding: envelope.hash ===
+   * sha256(signingRequest).
+   */
+  private filesignTrailer(
+    actor: string,
+    filesign: unknown,
+    signingRequest: string | undefined,
+    baseSha: string,
+  ): string | undefined {
+    if (filesign === undefined || filesign === null || filesign === "") {
+      return undefined;
+    }
+    const pkg = normalizeFilesignInput(filesign);
+    if (!signingRequest) {
+      throw new GateError(
+        "invalid_signature",
+        "signing_request required when filesign is present (canonicalRequest of the body)",
+        400,
+      );
+    }
+    const actorRoditId = this.opts.auth?.actorToRodit.get(actor) ?? "";
+    verifyActorFilesign({
+      pkg,
+      canonicalRequest: signingRequest,
+      baseSha,
+      actorRoditId,
+    });
+    return filesignTrailerLine(pkg, signingRequest);
+  }
+
+  /**
+   * Commit-level signature verification for ANY caller (passport holder or
+   * not): replay every Filesign trailer on the doc's history offline —
+   * agentSig over the JCS envelope + request-hash match. The optional
+   * on-chain roditId↔publicKey binding is available to any verifier via
+   * @rodit/verify-signature's NEAR RPC mode.
+   */
+  attestations(
+    idOrPath: string,
+    limit = 50,
+  ): {
+    path: string;
+    attestations: {
+      seq: string;
+      at: string;
+      by: string;
+      type: string;
+      attested: boolean;
+      who?: string | null;
+      claimType?: string | null;
+      verified?: boolean;
+      reasons?: string[];
+    }[];
+  } {
+    let doc: AtelierDocument | undefined;
+    try {
+      doc = this.get(idOrPath);
+    } catch {
+      doc = undefined;
+    }
+    const docPath = doc?.path ?? idOrPath;
+    const log = this.store.logCommits({ maxCommits: 5000 });
+    const out: ReturnType<AtelierService["attestations"]>["attestations"] = [];
+    for (const commit of log) {
+      if (out.length >= Math.max(1, Math.min(limit, 200))) break;
+      const change = commit.changes.find((c) => c.path === docPath);
+      if (!change) continue;
+      const signed = filesignFromCommitMessage(commit.message);
+      if (!signed) {
+        out.push({
+          seq: commit.sha,
+          at: commit.at,
+          by: commit.actor ?? "unknown",
+          type: change.status,
+          attested: false,
+        });
+        continue;
+      }
+      const report = verifyStoredPackage(signed.pkg);
+      out.push({
+        seq: commit.sha,
+        at: commit.at,
+        by: commit.actor ?? "unknown",
+        type: change.status,
+        attested: true,
+        who: whoOf(signed.pkg),
+        claimType: claimTypeOf(signed.pkg),
+        verified: report.ok && report.verified,
+        reasons: report.reasons ?? [],
+      });
+    }
+    return { path: docPath, attestations: out };
   }
 
   requireBaseSha(baseSha: string | undefined): string {
@@ -398,8 +520,15 @@ export class AtelierService {
     this.assertRenderable(fm, body);
 
     const path = pathFor("work", id);
+    const rendered = renderDocument(fm, body);
+    const trailer = this.filesignTrailer(
+      actor,
+      input.filesign,
+      input.signingRequest,
+      base_sha,
+    );
     const changes: { path: string; content: string }[] = [
-      { path, content: renderDocument(fm, body) },
+      { path, content: rendered },
     ];
 
     if (fm.inspired_by) {
@@ -415,6 +544,7 @@ export class AtelierService {
       `create work ${id}`,
       actor,
       base_sha,
+      trailer,
     );
     const doc = parseDocument(path, this.readRequired(path));
     const result = {
@@ -436,6 +566,8 @@ export class AtelierService {
       successCriteria: string;
       base_sha: string;
       idempotency_key?: string;
+      filesign?: unknown;
+      signingRequest?: string;
     },
   ): { doc: AtelierDocument; sha: string } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
@@ -494,11 +626,18 @@ export class AtelierService {
     this.assertRenderable(fm, body);
     const path = pathFor("team", id);
     const raw = renderDocument(fm, body);
+    const trailer = this.filesignTrailer(
+      actor,
+      input.filesign,
+      input.signingRequest,
+      base_sha,
+    );
     const sha = this.store.writeFiles(
       [{ path, content: raw }],
       `create team ${id}`,
       actor,
       base_sha,
+      trailer,
     );
     const result = {
       doc: parseDocument(path, this.readRequired(path)),
@@ -540,6 +679,7 @@ export class AtelierService {
     id: string,
     due_date: string,
     base_sha: string,
+    signing?: { filesign?: unknown; request?: string },
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
@@ -558,7 +698,13 @@ export class AtelierService {
       due_date,
     };
     assertAntiZombie(fm);
-    return this.writeDoc(actor, doc, fm, doc.body, `claim ${id}`, sha);
+    const trailer = this.filesignTrailer(
+      actor,
+      signing?.filesign,
+      signing?.request,
+      sha,
+    );
+    return this.writeDoc(actor, doc, fm, doc.body, `claim ${id}`, sha, trailer);
   }
 
   patch(
@@ -602,7 +748,10 @@ export class AtelierService {
         input.links === undefined;
       // Same takeover rule as POST claim: any allowlisted actor may take ownership.
       if (onlyOwnerAndDue && input.due_date) {
-        return this.claim(actor, input.id, input.due_date, base_sha);
+        return this.claim(actor, input.id, input.due_date, base_sha, {
+          filesign: input.filesign,
+          request: input.signingRequest,
+        });
       }
       assertCanAct(actor, doc, "edit");
     }
@@ -683,12 +832,20 @@ export class AtelierService {
     }
 
     const path = doc.path;
-    changes.push({ path, content: renderDocument(fm, body) });
+    const rendered = renderDocument(fm, body);
+    const trailer = this.filesignTrailer(
+      actor,
+      input.filesign,
+      input.signingRequest,
+      base_sha,
+    );
+    changes.push({ path, content: rendered });
     const sha = this.store.writeFiles(
       changes,
       `patch ${fm.id}`,
       actor,
       base_sha,
+      trailer,
     );
     const updated = parseDocument(path, this.readRequired(path));
     const result = {
@@ -708,6 +865,7 @@ export class AtelierService {
     duplicate_of?: string,
     breakglass = false,
     idempotency_key?: string,
+    signing?: { filesign?: unknown; request?: string },
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["event"]>;
@@ -814,12 +972,19 @@ export class AtelierService {
     if (fm.kind === "work" && fm.status === "Open") assertAntiZombie(fm);
 
     this.assertRenderable(fm, doc.body);
+    const trailer = this.filesignTrailer(
+      actor,
+      signing?.filesign,
+      signing?.request,
+      shaIn,
+    );
     changes.push({ path: doc.path, content: renderDocument(fm, doc.body) });
     const sha = this.store.writeFiles(
       changes,
       `event ${eventType} ${id}`,
       actor,
       shaIn,
+      trailer,
     );
     const updated = parseDocument(doc.path, this.readRequired(doc.path));
     const result = {
@@ -1055,6 +1220,7 @@ export class AtelierService {
     body: DocumentBody,
     message: string,
     base_sha: string,
+    trailer?: string,
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     this.assertRenderable(fm, body);
     const raw = renderDocument(fm, body);
@@ -1063,6 +1229,7 @@ export class AtelierService {
       message,
       actor,
       base_sha,
+      trailer,
     );
     const updated = parseDocument(doc.path, this.readRequired(doc.path));
     return {

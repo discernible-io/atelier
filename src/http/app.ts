@@ -11,6 +11,7 @@ import {
   actorFromRoditUser,
   authenticateSync,
 } from "../auth/users.js";
+import { canonicalRequest } from "../docs/filesign.js";
 import { parseListDocsQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
@@ -239,6 +240,21 @@ export function createApp(
     }
   });
 
+  /**
+   * Universal signature verification: any authenticated user can verify any
+   * doc's Filesign trailers (offline-first: agentSig over the JCS envelope
+   * + request hash). The optional NEAR-RPC roditId↔publicKey binding is
+   * available to verifiers via @rodit/verify-signature's rpc mode.
+   */
+  app.get("/v1/docs/:id/attestations", (req, res, next) => {
+    try {
+      const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 200));
+      res.json(service.attestations(req.params.id, limit));
+    } catch (e) {
+      next(e);
+    }
+  });
+
   const parseFeedQuery = (
     req: Request,
   ): {
@@ -379,6 +395,10 @@ export function createApp(
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
         base_sha: req.body.base_sha ?? "",
         idempotency_key: idemKey(req),
+        filesign: req.body.filesign,
+        signingRequest: req.body.filesign
+          ? canonicalRequest("create_team", req.body)
+          : undefined,
       });
       res.status(201).json({ tip: out.sha, doc: publicDoc(out.doc) });
     } catch (e) {
@@ -413,6 +433,10 @@ export function createApp(
         links: req.body.links,
         base_sha: req.body.base_sha ?? "",
         idempotency_key: idemKey(req),
+        filesign: req.body.filesign,
+        signingRequest: req.body.filesign
+          ? canonicalRequest("create_work", req.body)
+          : undefined,
       });
       res.status(201).json({
         tip: out.sha,
@@ -431,6 +455,12 @@ export function createApp(
         req.params.id,
         req.body.due_date,
         req.body.base_sha ?? "",
+        req.body.filesign
+          ? {
+              filesign: req.body.filesign,
+              request: canonicalRequest("claim", req.body),
+            }
+          : undefined,
       );
       res.json({
         tip: out.sha,
@@ -462,6 +492,10 @@ export function createApp(
           notes: req.body.notes,
           links: req.body.links,
           idempotency_key: idemKey(req),
+          filesign: req.body.filesign,
+          signingRequest: req.body.filesign
+            ? canonicalRequest("patch", req.body)
+            : undefined,
         },
         bg(req),
       );
@@ -485,6 +519,12 @@ export function createApp(
         req.body.duplicate_of,
         bg(req),
         idemKey(req),
+        req.body.filesign
+          ? {
+              filesign: req.body.filesign,
+              request: canonicalRequest("event", req.body),
+            }
+          : undefined,
       );
       res.json({
         tip: out.sha,

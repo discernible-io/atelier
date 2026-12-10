@@ -72,7 +72,8 @@ export type GateErrorCode =
   | "unknown_actor"
   | "unknown_team"
   | "workflow_drift"
-  | "idempotency_conflict";
+  | "idempotency_conflict"
+  | "invalid_signature";
 
 export class GateError extends Error {
   constructor(

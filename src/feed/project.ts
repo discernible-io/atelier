@@ -61,6 +61,9 @@ export type FeedEvent = {
    * team/summary. Pair with the `broken` list on GET /v1/docs.
    */
   unparseable?: boolean;
+  /** True when the commit carries a Filesign signature trailer (verify via
+   * GET /v1/docs/{id}/attestations — any user, offline-first). */
+  attested?: boolean;
 };
 
 export type FeedScope = "mine" | "watched" | "all";
@@ -325,6 +328,7 @@ export function eventsFromWindow(
         summary: state?.summary ?? "",
         ...(closeReason !== undefined ? { close_reason: closeReason } : {}),
         ...(unparseable ? { unparseable } : {}),
+        ...(commit.message.includes("\nFilesign: ") ? { attested: true } : {}),
       });
       seenSeqDoc.add(`${commit.sha}|${id}`);
       if (events.length >= limit) return events;

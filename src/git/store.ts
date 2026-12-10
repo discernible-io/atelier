@@ -176,6 +176,7 @@ export class GitStore implements RepoStore {
     message: string,
     actor: string,
     baseSha: string,
+    trailer?: string,
   ): string {
     this.syncFromBare();
     const tip = this.tipSha();
@@ -200,7 +201,7 @@ export class GitStore implements RepoStore {
       }
     }
 
-    return this.commitAll(message, actor);
+    return this.commitAll(message, actor, trailer);
   }
 
   pathHistory(relPath: string, limit = 20): HistoryEntry[] {
@@ -586,14 +587,15 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     });
   }
 
-  private commitAll(message: string, actor: string): string {
+  private commitAll(message: string, actor: string, trailer?: string): string {
     runGit(["add", "-A"], { cwd: this.cfg.workTree });
     const status = runGit(["status", "--porcelain"], {
       cwd: this.cfg.workTree,
     });
     if (!status) return this.tipSha();
 
-    const msg = `${message}\n\nActor: ${actor}`;
+    const msg =
+      `${message}\n\nActor: ${actor}` + (trailer ? `\n${trailer}` : "");
     runGit(["commit", "-m", msg], {
       cwd: this.cfg.workTree,
       env: this.gitEnv(actor, true),

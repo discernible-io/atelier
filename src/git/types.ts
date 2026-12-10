@@ -35,6 +35,8 @@ export interface RepoStore {
     message: string,
     actor: string,
     baseSha: string,
+    /** Optional extra trailer line appended after the Actor trailer (e.g. Filesign). */
+    trailer?: string,
   ): string;
   /** Bounded path history from git log (newest first). */
   pathHistory(relPath: string, limit?: number): HistoryEntry[];

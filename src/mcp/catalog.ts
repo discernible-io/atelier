@@ -122,6 +122,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     description:
       "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key",
   },
+  {
+    name: "attestations",
+    http: "GET /v1/docs/{id}/attestations",
+    description:
+      "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)",
+  },
 ] as const;
 
 /** HTTP ops that intentionally have no MCP tool */

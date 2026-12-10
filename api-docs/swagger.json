@@ -104,13 +104,18 @@
         "name": "watch",
         "http": "PUT /v1/feed/watches",
         "description": "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key"
+      },
+      {
+        "name": "attestations",
+        "http": "GET /v1/docs/{id}/attestations",
+        "description": "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)"
       }
     ],
     "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -311,6 +316,9 @@
           },
           "base_sha": {
             "type": "string"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           }
         }
       },
@@ -324,6 +332,9 @@
           },
           "base_sha": {
             "type": "string"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           }
         }
       },
@@ -343,6 +354,9 @@
         "properties": {
           "base_sha": {
             "type": "string"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           },
           "rodit_id": {
             "type": "string",
@@ -431,6 +445,30 @@
           }
         }
       },
+      "FilesignPackage": {
+        "type": "object",
+        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/docs/{id}/attestations or @rodit/verify-signature offline).",
+        "required": ["envelope", "agentSig", "publicKey"],
+        "properties": {
+          "envelope": {
+            "type": "object",
+            "description": "filesign.v1 envelope: profile, roditId, keyRef, addressee, timestamp, noncetsHex, hashAlg, hash, mode, claim, issuer",
+            "additionalProperties": true
+          },
+          "agentSig": {
+            "type": "string",
+            "description": "Ed25519 detached signature (base64url) over the JCS envelope bytes"
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "Signer Ed25519 public key (base64url, 32 bytes)"
+          },
+          "request": {
+            "type": "string",
+            "description": "The JCS canonical request string the hash covers (added by the gate in the commit trailer)"
+          }
+        }
+      },
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
@@ -498,6 +536,10 @@
           "unparseable": {
             "type": "boolean",
             "description": "True when the doc content at event time failed strict parse — the mutation still surfaced; see broken[] on GET /v1/docs for the parse error"
+          },
+          "attested": {
+            "type": "boolean",
+            "description": "True when the commit carries a Filesign signature trailer (verify via GET /v1/docs/{id}/attestations)"
           }
         }
       },
@@ -1118,6 +1160,46 @@
           }
         },
         "x-mcp-tool": "view"
+      }
+    },
+    "/v1/docs/{id}/attestations": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Verify a doc's Filesign commit signatures (any user can verify)",
+        "description": "Replays every identyclaw.filesign.v1 trailer on the doc's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "path + per-commit attestation rows (seq, at, by, type, attested, who, claimType, verified, reasons)"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "x-mcp-tool": "attestations"
       }
     },
     "/v1/feed": {

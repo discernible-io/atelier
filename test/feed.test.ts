@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import fs from "node:fs";
 import { type Server, createServer } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +13,59 @@ import { GitStore } from "../src/git/store.js";
 import { createApp } from "../src/http/app.js";
 import { AtelierService } from "../src/service.js";
 import { WatchStore } from "../src/store/watches.js";
+
+const require2 = createRequire(import.meta.url);
+const nacl = require2("tweetnacl") as {
+  sign: {
+    keyPair: () => { secretKey: Uint8Array; publicKey: Uint8Array };
+    detached: (m: Uint8Array, sk: Uint8Array) => Uint8Array;
+  };
+};
+
+// Proper nacl keypairs (secretKey = 64 bytes: seed + derived public half).
+const ALICE_TOKEN_ID = "AbCdEfGhIjKl";
+const BOB_TOKEN_ID = "BbCdEfGhIjK0";
+const keys = new Map<string, { secret: Uint8Array; pub: Uint8Array }>(
+  ["alice", "bob"].map((a) => {
+    const kp = nacl.sign.keyPair();
+    return [a, { secret: kp.secretKey, pub: kp.publicKey }];
+  }),
+);
+
+/** Sign a canonical mutation request as an actor would via @rodit/sign-file. */
+function signFilesign(
+  actor: "alice" | "bob",
+  op: string,
+  body: Record<string, unknown>,
+): unknown {
+  const tokenId = actor === "alice" ? ALICE_TOKEN_ID : BOB_TOKEN_ID;
+  const { canonicalize } = require2("@rodit/verify-signature") as {
+    canonicalize: (v: unknown) => string;
+  };
+  const { filesign: _omit, ...rest } = body;
+  const request = canonicalize({ op, ...rest });
+  const { secret, pub } = keys.get(actor)!;
+  const envelope = {
+    profile: "identyclaw.filesign.v1",
+    roditId: tokenId.toLowerCase(),
+    keyRef: `rodit:${tokenId.toLowerCase()}`,
+    addressee: `atelier:${(body.base_sha as string) ?? ""}`,
+    timestamp: new Date().toISOString(),
+    noncetsHex: "ab".repeat(32).toUpperCase(),
+    hashAlg: "sha256",
+    hash: createHash("sha256").update(request, "utf8").digest("hex"),
+    mode: "raw",
+    claim: { type: "authorship" },
+  };
+  const bytes = new TextEncoder().encode(canonicalize(envelope));
+  const sig = nacl.sign.detached(bytes, secret);
+  return {
+    envelope,
+    agentSig: Buffer.from(sig).toString("base64"),
+    publicKey: Buffer.from(pub).toString("base64"),
+    request,
+  };
+}
 
 let tmp: string;
 let service: AtelierService;
@@ -39,6 +93,7 @@ before(async () => {
   const auth = authConfigFromParts({
     users: ["alice", "bob"],
     apiKeysRaw: `alice=${aliceKey},bob=${bobKey}`,
+    userRoditsRaw: `alice=${ALICE_TOKEN_ID},bob=${BOB_TOKEN_ID}`,
   });
   service = new AtelierService(store, {
     requireBaseSha: true,
@@ -801,4 +856,120 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
   );
   assert.equal(dupReopen.status, 400);
   assert.match(dupReopen.json.error.message, /never reopens/);
+});
+
+test("filesign: signed mutation embeds a verifiable Filesign trailer", async () => {
+  const t = await tip();
+  const body = {
+    user: "alice",
+    team: "atelier",
+    summary: "signed doc",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      ...body,
+      filesign: signFilesign("alice", "create_work", body),
+    },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
+  const id = created.json.doc.id as string;
+
+  // Any user (bob, API-key — not a passport holder) verifies it (universality).
+  const att = await api(
+    "GET",
+    `/v1/docs/${id}/attestations`,
+    undefined,
+    bobAuth,
+  );
+  assert.equal(att.status, 200);
+  const rows = att.json.attestations;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].attested, true);
+  assert.equal(rows[0].verified, true);
+  assert.equal(rows[0].who, ALICE_TOKEN_ID.toLowerCase());
+  assert.equal(rows[0].claimType, "authorship");
+
+  // The feed flags it.
+  const f = await feed(t, aliceAuth);
+  const ev = f.json.events.find((e: { doc: string }) => e.doc === id);
+  assert.equal(ev.attested, true);
+});
+
+test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", async () => {
+  // Tampered: sign for one content, send different fields → hash mismatch.
+  const t = await tip();
+  const body = {
+    user: "alice",
+    team: "atelier",
+    summary: "honest summary",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const tampered = await api(
+    "POST",
+    "/v1/work",
+    {
+      ...body,
+      summary: "SMUGGLED SUMMARY",
+      filesign: signFilesign("alice", "create_work", body),
+    },
+    aliceAuth,
+  );
+  assert.equal(tampered.status, 400);
+  assert.equal(tampered.json.error.code, "INVALID_SIGNATURE");
+  assert.equal(await tip(), t, "no commit on rejected signature");
+
+  // Foreign identity: alice sends a signature made by BOB's key (envelope
+  // claims bob's roditId) — identity binding rejects it.
+  const t2 = await tip();
+  const target = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "bob",
+      team: "atelier",
+      summary: "claim target",
+      success_criteria: "sc",
+      base_sha: t2,
+    },
+    bobAuth,
+  );
+  const t2b = await tip();
+  const foreign = await api(
+    "POST",
+    `/v1/work/${target.json.doc.id}/claim`,
+    {
+      due_date: "2030-01-01",
+      base_sha: t2b,
+      filesign: signFilesign("bob", "claim", {
+        id: target.json.doc.id,
+        due_date: "2030-01-01",
+        base_sha: t2b,
+      }),
+    },
+    aliceAuth,
+  );
+  assert.equal(foreign.status, 400);
+  assert.equal(foreign.json.error.code, "INVALID_SIGNATURE");
+
+  // Unsigned mutations remain the default (optional feature).
+  const t3 = await tip();
+  const plain = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "unsigned is fine",
+      success_criteria: "sc",
+      base_sha: t3,
+    },
+    bobAuth,
+  );
+  assert.equal(plain.status, 201);
 });

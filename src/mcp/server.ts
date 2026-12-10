@@ -8,6 +8,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { authenticate, loadAuthFromConfig } from "../auth/users.js";
 import { loadConfig } from "../config.js";
+import { canonicalRequest } from "../docs/filesign.js";
 import { LIST_SORT_FIELDS, parseListDocsQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
@@ -347,6 +348,7 @@ async function main() {
       notes: z.string().optional(),
       links: z.string().optional(),
       idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
     },
     async (input) => {
       try {
@@ -362,6 +364,13 @@ async function main() {
           notes: input.notes,
           links: input.links,
           idempotency_key: input.idempotency_key,
+          filesign: input.filesign,
+          signingRequest: input.filesign
+            ? canonicalRequest("create_work", {
+                ...input,
+                filesign: undefined,
+              })
+            : undefined,
         });
         return ok({
           tip: out.sha,
@@ -381,10 +390,16 @@ async function main() {
       id: z.string(),
       due_date: z.string(),
       base_sha: z.string(),
+      filesign: z.string().optional(),
     },
-    async ({ id, due_date, base_sha }) => {
+    async ({ id, due_date, base_sha, filesign }) => {
       try {
-        const out = service.claim(actor, id, due_date, base_sha);
+        const out = service.claim(actor, id, due_date, base_sha, {
+          filesign,
+          request: filesign
+            ? canonicalRequest("claim", { id, due_date, base_sha })
+            : undefined,
+        });
         return ok({
           tip: out.sha,
           doc: publicDoc(out.doc),
@@ -413,6 +428,7 @@ async function main() {
       notes: z.string().optional(),
       links: z.string().optional(),
       idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
     },
     async (input) => {
       try {
@@ -430,6 +446,10 @@ async function main() {
           notes: input.notes,
           links: input.links,
           idempotency_key: input.idempotency_key,
+          filesign: input.filesign,
+          signingRequest: input.filesign
+            ? canonicalRequest("patch", { ...input, filesign: undefined })
+            : undefined,
         });
         return ok({
           tip: out.sha,
@@ -457,6 +477,7 @@ async function main() {
       base_sha: z.string(),
       duplicate_of: z.string().optional(),
       idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
     },
     async (input) => {
       try {
@@ -468,6 +489,15 @@ async function main() {
           input.duplicate_of,
           false,
           input.idempotency_key,
+          input.filesign
+            ? {
+                filesign: input.filesign,
+                request: canonicalRequest("event", {
+                  ...input,
+                  filesign: undefined,
+                }),
+              }
+            : undefined,
         );
         return ok({
           tip: out.sha,
@@ -694,6 +724,25 @@ async function main() {
           actor,
           watches: publicWatches(saved, watches.hasSecret(actor)),
           ...(pushSecret ? { push_secret: pushSecret } : {}),
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
+    "attestations",
+    desc("attestations", "Verify doc signatures"),
+    {
+      id: z.string(),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    async ({ id, limit }) => {
+      try {
+        return ok({
+          tip: service.tip(),
+          ...service.attestations(id, limit ?? 50),
         });
       } catch (e) {
         return toolError(e);
