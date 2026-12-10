@@ -716,9 +716,9 @@ async function main() {
             : undefined,
           rotate_push_secret: input.rotate_push_secret,
         });
-        const saved = watches.set(actor, parsed.watches);
+        const saved = await watches.set(actor, parsed.watches);
         const pushSecret = parsed.rotatePushSecret
-          ? watches.rotateSecret(actor)
+          ? await watches.rotateSecret(actor)
           : undefined;
         return ok({
           actor,

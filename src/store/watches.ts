@@ -1,13 +1,18 @@
-import { randomBytes } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-
 /**
  * Per-actor feed subscription state, stored as one JSON file on the data
  * mount. This is the ONLY persisted feed state, and it is advisory-only:
  * the pull feed's cursor is always client-supplied (see A10). Watches are
  * private coordination state (my subscriptions), not shared workshop
  * documents — hence a sidecar, not frontmatter.
+ *
+ * Durability (bug chef-pogo-folic): every mutation is serialized through an
+ * in-process write chain and written ATOMICALLY (tmp + rename), so a
+ * concurrent GET can never observe a torn file and concurrent PUTs can
+ * never lose another actor's record. A `.bak` copy is kept: if the main
+ * file is ever unreadable, reads fall back to it (loudly logged) instead
+ * of masquerading as an empty store — an empty view is then never
+ * persisted by a subsequent write. The data mount itself persists across
+ * deploys (bind mount; the deploy script only chowns/relabels it).
  *
  * Relevance model (all other subscription state is derived at read time):
  * - touched: any doc whose commit history includes the actor (derived from git)
@@ -18,6 +23,11 @@ import path from "node:path";
  * - mutes:   unwatch — suppress docs that touched/owned would otherwise match
  * - push:    best-effort webhook endpoint (signed; see src/feed/push.ts)
  */
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { logger } from "../logging/logger.js";
+
 export type FeedWatches = {
   docs: string[];
   teams: string[];
@@ -47,29 +57,59 @@ function sanitizeStringArray(input: unknown): string[] {
 
 export class WatchStore {
   private readonly file: string;
+  private readonly bakFile: string;
+  /** Serializes all read-modify-write mutations (single gate process). */
+  private writeChain: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly dir: string) {
     fs.mkdirSync(dir, { recursive: true });
     this.file = path.join(dir, "watches.json");
+    this.bakFile = path.join(dir, "watches.json.bak");
   }
 
   private read(): WatchFile {
-    if (!fs.existsSync(this.file)) return { actors: {} };
-    try {
-      const parsed = JSON.parse(
-        fs.readFileSync(this.file, "utf8"),
-      ) as WatchFile;
-      if (!parsed || typeof parsed !== "object" || !parsed.actors) {
-        return { actors: {} };
+    for (const f of [this.file, this.bakFile]) {
+      if (!fs.existsSync(f)) continue;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(f, "utf8")) as WatchFile;
+        if (parsed && typeof parsed === "object" && parsed.actors) {
+          if (f === this.bakFile) {
+            logger.warn("watches.json unreadable — serving from backup", {
+              component: "watches",
+              operation: "store.read",
+              sourceId: "store/watches",
+              result: "failure",
+              resultText: "main file unreadable; backup served (write to heal)",
+            });
+          }
+          return parsed;
+        }
+      } catch {
+        /* try next source */
       }
-      return parsed;
+    }
+    return { actors: {} };
+  }
+
+  private writeAtomic(data: WatchFile): void {
+    const tmp = `${this.file}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    fs.renameSync(tmp, this.file);
+    try {
+      fs.copyFileSync(this.file, this.bakFile);
     } catch {
-      return { actors: {} };
+      /* backup is best-effort */
     }
   }
 
-  private write(data: WatchFile): void {
-    fs.writeFileSync(this.file, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  /** Serialize a read-modify-write mutation against all others. */
+  private mutate<T>(fn: () => T): Promise<T> {
+    const next = this.writeChain.then(fn, fn);
+    this.writeChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   /** Sanitized view; missing fields fall back to empty watches. */
@@ -89,35 +129,41 @@ export class WatchStore {
   }
 
   /** Persist a full replacement of the actor's watch arrays + push endpoint. */
-  set(actor: string, watches: FeedWatches): FeedWatches {
-    const data = this.read();
-    const prev = data.actors[actor];
-    const clean: FeedWatches = {
-      docs: sanitizeStringArray(watches.docs),
-      teams: sanitizeStringArray(watches.teams),
-      prefixes: sanitizeStringArray(watches.prefixes),
-      mutes: sanitizeStringArray(watches.mutes),
-      push: {
-        ...(watches.push?.endpoint ? { endpoint: watches.push.endpoint } : {}),
-      },
-    };
-    data.actors[actor] = {
-      watches: clean,
-      ...(prev?.hmacSecret ? { hmacSecret: prev.hmacSecret } : {}),
-    };
-    this.write(data);
-    return clean;
+  set(actor: string, watches: FeedWatches): Promise<FeedWatches> {
+    return this.mutate(() => {
+      const data = this.read();
+      const prev = data.actors[actor];
+      const clean: FeedWatches = {
+        docs: sanitizeStringArray(watches.docs),
+        teams: sanitizeStringArray(watches.teams),
+        prefixes: sanitizeStringArray(watches.prefixes),
+        mutes: sanitizeStringArray(watches.mutes),
+        push: {
+          ...(watches.push?.endpoint
+            ? { endpoint: watches.push.endpoint }
+            : {}),
+        },
+      };
+      data.actors[actor] = {
+        watches: clean,
+        ...(prev?.hmacSecret ? { hmacSecret: prev.hmacSecret } : {}),
+      };
+      this.writeAtomic(data);
+      return clean;
+    });
   }
 
   /** Mint a new per-agent HMAC push secret (returns it exactly once). */
-  rotateSecret(actor: string): string {
-    const data = this.read();
-    const rec = data.actors[actor] ?? { watches: emptyWatches() };
-    const secret = randomBytes(32).toString("hex");
-    rec.hmacSecret = secret;
-    data.actors[actor] = rec;
-    this.write(data);
-    return secret;
+  rotateSecret(actor: string): Promise<string> {
+    return this.mutate(() => {
+      const data = this.read();
+      const rec = data.actors[actor] ?? { watches: emptyWatches() };
+      const secret = randomBytes(32).toString("hex");
+      rec.hmacSecret = secret;
+      data.actors[actor] = rec;
+      this.writeAtomic(data);
+      return secret;
+    });
   }
 
   hasSecret(actor: string): boolean {

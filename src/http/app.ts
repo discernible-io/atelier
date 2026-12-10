@@ -367,15 +367,19 @@ export function createApp(
         service,
         (req.body ?? {}) as Record<string, unknown>,
       );
-      const saved = watches.set(actor, parsed.watches);
-      const pushSecret = parsed.rotatePushSecret
-        ? watches.rotateSecret(actor)
-        : undefined;
-      res.json({
-        actor,
-        watches: publicWatches(saved, watches.hasSecret(actor)),
-        ...(pushSecret ? { push_secret: pushSecret } : {}),
-      });
+      watches
+        .set(actor, parsed.watches)
+        .then(async (saved) => {
+          const pushSecret = parsed.rotatePushSecret
+            ? await watches.rotateSecret(actor)
+            : undefined;
+          res.json({
+            actor,
+            watches: publicWatches(saved, watches.hasSecret(actor)),
+            ...(pushSecret ? { push_secret: pushSecret } : {}),
+          });
+        })
+        .catch(next);
     } catch (e) {
       next(e);
     }
