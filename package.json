@@ -39,7 +39,7 @@
     "@types/config": "^3.3.5",
     "@types/express": "^5.0.6",
     "@types/express-session": "^1.19.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
