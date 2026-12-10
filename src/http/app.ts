@@ -15,6 +15,7 @@ import { canonicalRequest } from "../docs/filesign.js";
 import { parseListDocsQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
+import { isPassportTokenId } from "../auth/rodit-id.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicDoc } from "../service.js";
 import { WatchStore } from "../store/watches.js";
@@ -29,6 +30,8 @@ type Authed = Request & {
   breakglass: boolean;
   requestId: string;
   user?: Record<string, unknown>;
+  /** Federated session's Passport token id (undefined for API-key sessions). */
+  roditId?: string;
 };
 
 export type CreateAppOptions = {
@@ -135,6 +138,14 @@ export function createApp(
       if (result === "try_rodit") return "try_rodit" as const;
       (req as Authed).actor = result.actor;
       (req as Authed).breakglass = result.breakglass;
+      // Federated classification for filesign: legacy passport JWTs map via
+      // ATELIER_USER_RODITS (or the actor id itself when token-id shaped).
+      if (result.via === "passport") {
+        const syncRodit =
+          auth.actorToRodit.get(result.actor) ??
+          (isPassportTokenId(result.actor) ? result.actor : undefined);
+        if (syncRodit) (req as Authed).roditId = syncRodit;
+      }
       return null;
     };
 
@@ -169,6 +180,9 @@ export function createApp(
         const mapped = actorFromRoditUser(auth, user);
         (req as Authed).actor = mapped.actor;
         (req as Authed).breakglass = false;
+        // Federated session: the peer token id from the JWT compound sub
+        // (never the gate-stamped rodit_id claim — actor-collision rule).
+        if (mapped.tokenId) (req as Authed).roditId = mapped.tokenId;
         next();
       } catch (e) {
         next(e);
@@ -177,6 +191,7 @@ export function createApp(
   });
 
   const actorOf = (req: Request) => (req as Authed).actor;
+  const roditIdOf = (req: Request) => (req as Authed).roditId;
   const bg = (req: Request) => (req as Authed).breakglass;
 
   app.get("/v1/tip", (_req, res) => {
@@ -399,6 +414,7 @@ export function createApp(
         signingRequest: req.body.filesign
           ? canonicalRequest("create_team", req.body)
           : undefined,
+        signingRoditId: roditIdOf(req),
       });
       res.status(201).json({ tip: out.sha, doc: publicDoc(out.doc) });
     } catch (e) {
@@ -437,6 +453,7 @@ export function createApp(
         signingRequest: req.body.filesign
           ? canonicalRequest("create_work", req.body)
           : undefined,
+        signingRoditId: roditIdOf(req),
       });
       res.status(201).json({
         tip: out.sha,
@@ -459,6 +476,7 @@ export function createApp(
           ? {
               filesign: req.body.filesign,
               request: canonicalRequest("claim", req.body),
+              signingRoditId: roditIdOf(req),
             }
           : undefined,
       );
@@ -496,6 +514,7 @@ export function createApp(
           signingRequest: req.body.filesign
             ? canonicalRequest("patch", req.body)
             : undefined,
+          signingRoditId: roditIdOf(req),
         },
         bg(req),
       );
@@ -523,6 +542,7 @@ export function createApp(
           ? {
               filesign: req.body.filesign,
               request: canonicalRequest("event", req.body),
+              signingRoditId: roditIdOf(req),
             }
           : undefined,
       );

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { ulid } from "ulid";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
+import { isPassportTokenId } from "./auth/rodit-id.js";
 import {
   canonicalRequest,
   claimTypeOf,
@@ -79,6 +80,8 @@ export type CreateWorkInput = {
   filesign?: unknown;
   /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
   signingRequest?: string;
+  /** Federated session's Passport token id (JWT sub peer id) — identity binding. */
+  signingRoditId?: string;
 };
 
 export type PatchWorkInput = {
@@ -101,6 +104,8 @@ export type PatchWorkInput = {
   filesign?: unknown;
   /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
   signingRequest?: string;
+  /** Federated session's Passport token id (JWT sub peer id) — identity binding. */
+  signingRoditId?: string;
 };
 
 export class AtelierService {
@@ -130,17 +135,20 @@ export class AtelierService {
    * trailer line. `signingRequest` is the JCS canonical request string
    * (op + raw body minus filesign) — the exact bytes the actor signed,
    * computed by the transport layer. Absent filesign = unsigned mutation
-   * (the default). Identity binding: envelope.roditId must be the
-   * authenticated actor's Passport token id (ATELIER_USER_RODITS mapping)
-   * — so API-key actors cannot sign; CAS binding: envelope.addressee ===
-   * "atelier:<base_sha>"; content binding: envelope.hash ===
-   * sha256(signingRequest).
+   * (the default). Federated identity binding — the actor's RODiT id comes
+   * from, in order: the session's peer token id (JWT compound sub, set by
+   * the auth middleware — never the gate-stamped rodit_id claim), the
+   * ATELIER_USER_RODITS mapping, or the actor id itself when token-id
+   * shaped (federated peers). API-key-only actors cannot sign.
+   * CAS binding: envelope.addressee === "atelier:<base_sha>"; content
+   * binding: envelope.hash === sha256(signingRequest).
    */
   private filesignTrailer(
     actor: string,
     filesign: unknown,
     signingRequest: string | undefined,
     baseSha: string,
+    sessionRoditId?: string,
   ): string | undefined {
     if (filesign === undefined || filesign === null || filesign === "") {
       return undefined;
@@ -153,7 +161,17 @@ export class AtelierService {
         400,
       );
     }
-    const actorRoditId = this.opts.auth?.actorToRodit.get(actor) ?? "";
+    const actorRoditId =
+      sessionRoditId ||
+      this.opts.auth?.actorToRodit.get(actor) ||
+      (isPassportTokenId(actor) ? actor : "");
+    if (!actorRoditId) {
+      throw new GateError(
+        "invalid_signature",
+        "filesign requires federated (Passport/RODiT) login; API-key-only actors cannot sign",
+        400,
+      );
+    }
     verifyActorFilesign({
       pkg,
       canonicalRequest: signingRequest,
@@ -526,6 +544,7 @@ export class AtelierService {
       input.filesign,
       input.signingRequest,
       base_sha,
+      input.signingRoditId,
     );
     const changes: { path: string; content: string }[] = [
       { path, content: rendered },
@@ -568,6 +587,7 @@ export class AtelierService {
       idempotency_key?: string;
       filesign?: unknown;
       signingRequest?: string;
+      signingRoditId?: string;
     },
   ): { doc: AtelierDocument; sha: string } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
@@ -631,6 +651,7 @@ export class AtelierService {
       input.filesign,
       input.signingRequest,
       base_sha,
+      input.signingRoditId,
     );
     const sha = this.store.writeFiles(
       [{ path, content: raw }],
@@ -679,7 +700,7 @@ export class AtelierService {
     id: string,
     due_date: string,
     base_sha: string,
-    signing?: { filesign?: unknown; request?: string },
+    signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
@@ -703,6 +724,7 @@ export class AtelierService {
       signing?.filesign,
       signing?.request,
       sha,
+      signing?.signingRoditId,
     );
     return this.writeDoc(actor, doc, fm, doc.body, `claim ${id}`, sha, trailer);
   }
@@ -838,6 +860,7 @@ export class AtelierService {
       input.filesign,
       input.signingRequest,
       base_sha,
+      input.signingRoditId,
     );
     changes.push({ path, content: rendered });
     const sha = this.store.writeFiles(
@@ -865,7 +888,7 @@ export class AtelierService {
     duplicate_of?: string,
     breakglass = false,
     idempotency_key?: string,
-    signing?: { filesign?: unknown; request?: string },
+    signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
   ): { doc: AtelierDocument; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["event"]>;
@@ -977,6 +1000,7 @@ export class AtelierService {
       signing?.filesign,
       signing?.request,
       shaIn,
+      signing?.signingRoditId,
     );
     changes.push({ path: doc.path, content: renderDocument(fm, doc.body) });
     const sha = this.store.writeFiles(

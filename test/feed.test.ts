@@ -23,22 +23,32 @@ const nacl = require2("tweetnacl") as {
 };
 
 // Proper nacl keypairs (secretKey = 64 bytes: seed + derived public half).
+// peer0000test has NO ATELIER_USER_RODITS entry — federated peers are not
+// pre-listed; their actor id IS their Passport token id.
 const ALICE_TOKEN_ID = "AbCdEfGhIjKl";
 const BOB_TOKEN_ID = "BbCdEfGhIjK0";
+const PEER_TOKEN_ID = "peer0000test";
 const keys = new Map<string, { secret: Uint8Array; pub: Uint8Array }>(
-  ["alice", "bob"].map((a) => {
+  ["alice", "bob", "peer0000test"].map((a) => {
     const kp = nacl.sign.keyPair();
     return [a, { secret: kp.secretKey, pub: kp.publicKey }];
   }),
 );
 
+const tokenIdOf = (actor: string): string =>
+  actor === "alice"
+    ? ALICE_TOKEN_ID
+    : actor === "bob"
+      ? BOB_TOKEN_ID
+      : PEER_TOKEN_ID;
+
 /** Sign a canonical mutation request as an actor would via @rodit/sign-file. */
 function signFilesign(
-  actor: "alice" | "bob",
+  actor: string,
   op: string,
   body: Record<string, unknown>,
 ): unknown {
-  const tokenId = actor === "alice" ? ALICE_TOKEN_ID : BOB_TOKEN_ID;
+  const tokenId = tokenIdOf(actor);
   const { canonicalize } = require2("@rodit/verify-signature") as {
     canonicalize: (v: unknown) => string;
   };
@@ -93,8 +103,8 @@ before(async () => {
   store.writeUsersAllowlist(["alice", "bob"]);
 
   const auth = authConfigFromParts({
-    users: ["alice", "bob"],
-    apiKeysRaw: `alice=${aliceKey},bob=${bobKey}`,
+    users: ["alice", "bob", "peer0000test"],
+    apiKeysRaw: `alice=${aliceKey},bob=${bobKey},peer0000test=peer-key`,
     userRoditsRaw: `alice=${ALICE_TOKEN_ID},bob=${BOB_TOKEN_ID}`,
   });
   service = new AtelierService(store, {
@@ -974,4 +984,34 @@ test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", a
     bobAuth,
   );
   assert.equal(plain.status, 201);
+});
+
+test("filesign: federated peers need no pre-listing — actor id IS the token id", async () => {
+  // peer0000test is allowlisted but has NO ATELIER_USER_RODITS entry; the
+  // session's rodit id comes from the actor itself (token-id shaped) — the
+  // on-chain RODiT record is the trust anchor, resolvable by any verifier.
+  const t = await tip();
+  const body = {
+    user: "peer",
+    team: "atelier",
+    summary: "peer-signed doc",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const peerAuth = { authorization: "Bearer peer-key" };
+  const created = await api("POST", "/v1/work", {
+    ...body,
+    filesign: signFilesign("peer0000test", "create_work", body),
+  }, peerAuth);
+  assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
+  const id = created.json.doc.id as string;
+
+  // Any user verifies it.
+  const att = await api("GET", `/v1/docs/${id}/attestations`, undefined, aliceAuth);
+  assert.equal(att.status, 200);
+  const rows = att.json.attestations;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].attested, true);
+  assert.equal(rows[0].verified, true);
+  assert.equal(rows[0].who, PEER_TOKEN_ID);
 });
