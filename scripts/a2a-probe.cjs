@@ -62,9 +62,7 @@ async function probePeer(peer, cred) {
   let sk = String(cred.private_key || "");
   sk = sk.startsWith("ed25519:") ? sk.slice("ed25519:".length) : sk;
   const secret = bs58.decode(sk);
-  const message = new TextEncoder().encode(
-    identifier + timestampIso + nonce,
-  );
+  const message = new TextEncoder().encode(identifier + timestampIso + nonce);
   const sig = nacl.sign.detached(message, secret);
 
   // 3. login
@@ -95,7 +93,9 @@ async function main() {
     ? process.argv.slice(2)
     : DEFAULT_PEERS;
   const cred = loadCredentials();
-  console.log(`# a2a-probe ${new Date().toISOString()} — ${peers.length} peer(s)`);
+  console.log(
+    `# a2a-probe ${new Date().toISOString()} — ${peers.length} peer(s)`,
+  );
   let failures = 0;
   for (const peer of peers) {
     try {
