@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseDocument } from "../docs/parse.js";
+import { logger } from "../logging/logger.js";
 import { type Frontmatter, GateError } from "../types.js";
 import {
   EMPTY_TREE_SHA,
@@ -368,6 +369,64 @@ export class GitStore implements RepoStore {
     } catch {
       return "";
     }
+  }
+
+  /**
+   * Reconcile worktree drift (out-of-band file changes) so awareness never
+   * trails: committed deletions become tombstone commits (the feed carries
+   * them); any other drift (unauthorized edits/untracked files) is reset to
+   * origin/main. Safe in-process: gate writes are synchronous, so drift can
+   * only be genuinely out-of-band. Returns what it did.
+   */
+  reconcile(): { tombstoned: string[]; reset: boolean } {
+    const status = runGit(["status", "--porcelain"], {
+      cwd: this.cfg.workTree,
+    });
+    if (!status) return { tombstoned: [], reset: false };
+
+    const deleted: string[] = [];
+    let other = false;
+    for (const line of status.split("\n").filter(Boolean)) {
+      const m = /^\s*D\s+(.+)$/.exec(line);
+      if (m && /(^|\/)(work|teams)\/.+\.md$/.test(m[1].trim())) {
+        deleted.push(m[1].trim());
+      } else {
+        other = true;
+      }
+    }
+
+    if (deleted.length) {
+      runGit(["add", "-A", "--", ...deleted], { cwd: this.cfg.workTree });
+      this.commitAll(
+        `tombstone: record out-of-band deletion of ${deleted.length} doc(s) (reconciled at read)\n\nActor: atelier`,
+        "atelier",
+      );
+    }
+
+    const rest = runGit(["status", "--porcelain"], { cwd: this.cfg.workTree });
+    let reset = false;
+    if (rest) {
+      // Uncommitted content edits are not authorized writes: the gate is the
+      // sole writer and always commits. Reset working tree to HEAD — NOT
+      // origin/main (origin may be behind the just-made tombstone commit;
+      // resetting to it would resurrect deleted docs).
+      runGit(["reset", "--hard", "HEAD"], {
+        cwd: this.cfg.workTree,
+        env: this.gitEnv("atelier", true),
+      });
+      runGit(["clean", "-fd"], { cwd: this.cfg.workTree });
+      reset = true;
+    }
+    if (deleted.length || reset) {
+      logger.warn("worktree drift reconciled", {
+        component: "git",
+        operation: "store.reconcile",
+        sourceId: "git/store",
+        result: "success",
+        resultText: `tombstoned=${deleted.length} reset=${reset}`,
+      });
+    }
+    return { tombstoned: deleted, reset };
   }
 
   installPreReceiveHook(cliAbsolutePath: string, runner = "node"): void {

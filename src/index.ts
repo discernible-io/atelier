@@ -39,6 +39,29 @@ async function main(): Promise<void> {
     });
   }
 
+  // Boot-time reconciliation: out-of-band deletions become tombstones, other
+  // drift resets — the store is a pure projection of origin/main from boot on.
+  try {
+    const reconciled = store.reconcile();
+    if (reconciled.tombstoned.length || reconciled.reset) {
+      logger.info("boot reconciliation", {
+        component: "git",
+        operation: "startup.reconcile",
+        sourceId: "index",
+        result: "success",
+        resultText: `tombstoned=${reconciled.tombstoned.length} reset=${reconciled.reset}`,
+      });
+    }
+  } catch (e) {
+    logger.warn("boot reconcile failed", {
+      component: "git",
+      operation: "startup.reconcile",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
+
   const auth = loadAuthFromConfig(cfg);
   try {
     store.writeUsersAllowlist(auth.users);

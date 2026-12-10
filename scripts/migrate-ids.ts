@@ -87,13 +87,10 @@ function rewriteIds(text: string): string {
 let moved = 0;
 for (const [oldId, rel] of ids) {
   const full = path.join(workTree, rel);
+  // DISCIPLINE (wishlist #6): rewrite from FRESH content at write time — an
+  // agent patch landing since planning is MIGRATED, never reverted.
   const raw = fs.readFileSync(full, "utf8");
   const rewritten = rewriteIds(raw);
-  if (rewritten === raw) {
-    console.error(
-      `WARN: ${rel} contains no occurrence of its own id? migrating rename anyway`,
-    );
-  }
   const fresh = mapping.get(oldId);
   if (fresh === undefined) throw new Error(`no mapping for ${oldId}`);
   const newPath = path.join(
@@ -102,6 +99,14 @@ for (const [oldId, rel] of ids) {
   );
   fs.writeFileSync(newPath, rewritten, "utf8");
   fs.unlinkSync(full);
+  // Late-write guard: a concurrent patch may have re-created the old path
+  // after our write — migrate it too (bounded re-checks).
+  for (let guard = 0; guard < 3 && fs.existsSync(full); guard++) {
+    const lateRaw = fs.readFileSync(full, "utf8");
+    fs.writeFileSync(newPath, rewriteIds(lateRaw), "utf8");
+    fs.unlinkSync(full);
+    console.log(`# late-arriving write migrated: ${rel}`);
+  }
   moved++;
 }
 console.log(`# rewrote + renamed ${moved} doc file(s)`);

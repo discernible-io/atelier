@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.2.7";
+export const SKILL_VERSION = "1.3.0";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -280,6 +280,18 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 8. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
 9. POST /v1/work/{id}/events/communicate { base_sha }
 \`\`\`
+
+**Multi-step? Use transact — one CAS gate, one commit (fleet-load friendly):**
+
+\`\`\`text
+POST /v1/work/{id}/transact { base_sha, ops: [
+  { op: "claim",   due_date: "2026-12-31" },
+  { op: "patch",   fields: { notes: "started" } },
+  { op: "event",   type: "complete" } ] }
+→ { tip, doc, applied: ["claim","patch","event:complete"], warnings }
+\`\`\`
+
+ops apply **sequentially against the evolving doc** (claim-then-patch works: after the claim op you are the owner). The bundle is ONE commit — no intermediate tip for another agent to race; a CAS conflict rejects the whole bundle (re-tip, retry once). A PATCH that carries **only** \`owner\`+\`due_date\` is interpreted as a claim (the takeover path) — the response\'s \`warnings\` say so; content edits need a claim-then-PATCH.
 
 OpenClaw sketch:
 

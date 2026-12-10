@@ -282,6 +282,199 @@ export class AtelierService {
     return { canonical_request: canonical, hash: sha256Hex(canonical), report };
   }
 
+  /**
+   * Multi-op bundle under ONE CAS gate and ONE commit (wishlist #1):
+   * POST /v1/work/{id}/transact { ops: [{op:"claim"|"patch"|"event", ...}], base_sha }.
+   * Ops apply SEQUENTIALLY against the evolving doc state (claim-then-patch
+   * works: after the claim op, owner === actor, so the patch op's owner gate
+   * passes). All gating matches the discrete endpoints; the bundle lands as
+   * a single commit — no intermediate tip for another agent to race, and a
+   * CAS conflict rejects the WHOLE bundle (no partial application).
+   */
+  transact(
+    actor: string,
+    id: string,
+    ops: {
+      op: "claim" | "patch" | "event";
+      due_date?: string;
+      type?: string;
+      duplicate_of?: string;
+      fields?: Partial<PatchWorkInput>;
+    }[],
+    base_sha: string,
+    signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+  ): {
+    doc: AtelierDocument;
+    sha: string;
+    warnings: string[];
+    applied: string[];
+  } {
+    const shaIn = this.requireBaseSha(base_sha);
+    this.assertActors(actor);
+    if (!ops.length) throw new GateError("invalid_document", "ops required");
+    const start = this.get(id);
+    if (start.frontmatter.kind !== "work") {
+      throw new GateError("invalid_document", "transact applies to work docs");
+    }
+
+    let fm: Frontmatter = { ...start.frontmatter };
+    let body: DocumentBody = { ...start.body };
+    const applied: string[] = [];
+    const changes: { path: string; content: string }[] = [];
+    const now = () => new Date().toISOString();
+
+    for (const step of ops) {
+      const current = { path: start.path, frontmatter: fm, body, raw: "" };
+      if (step.op === "claim") {
+        assertCanAct(actor, current, "claim_self");
+        if (!step.due_date) {
+          throw new GateError("invalid_due_date", "claim op requires due_date");
+        }
+        fm = {
+          ...fm,
+          rodit_id: this.stableRoditId(fm),
+          owner: actor,
+          due_date: step.due_date,
+        };
+        applied.push("claim");
+      } else if (step.op === "patch") {
+        const f = step.fields ?? {};
+        assertCanAct(actor, current, "edit");
+        this.assertOwnerPrincipal(f.owner);
+        const nextApproved =
+          f.approved_by !== undefined
+            ? f.approved_by === ""
+              ? null
+              : f.approved_by
+            : fm.approved_by;
+        if (f.approved_by !== undefined) {
+          assertApprovedByActor(actor, nextApproved, false);
+          if (nextApproved) this.assertActors(nextApproved);
+        }
+        fm = {
+          ...fm,
+          rodit_id: this.stableRoditId(fm),
+          owner: f.owner !== undefined ? f.owner : fm.owner,
+          user: f.user !== undefined ? f.user : fm.user,
+          team: f.team !== undefined ? f.team : fm.team,
+          due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
+          approved_by: nextApproved,
+          inspired_by:
+            f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
+        };
+        if (f.team !== undefined && f.team !== start.frontmatter.team) {
+          this.assertTeamExists(fm.team);
+        }
+        body = {
+          summary: f.summary ?? body.summary,
+          successCriteria: f.successCriteria ?? body.successCriteria,
+          notes: f.notes ?? body.notes,
+          links: f.links ?? body.links,
+        };
+        applied.push("patch");
+      } else if (step.op === "event") {
+        const eventType = String(step.type || "");
+        assertFireableEventType(eventType as FireableEventType);
+        if (eventType === "unsatisfactory") {
+          assertCanAct(actor, current, "event_unsatisfactory");
+          if (fm.status !== "Closed" || fm.close_reason === "Duplicated") {
+            throw new GateError(
+              "invalid_event",
+              "unsatisfactory from Closed/Completed, Closed/Authoritative, or Closed/Abandoned only (Duplicated never reopens)",
+            );
+          }
+        } else {
+          assertCanAct(actor, current, "event_owner");
+          if (eventType === "communicate") {
+            if (fm.status !== "Closed" || fm.close_reason !== "Completed") {
+              throw new GateError(
+                "invalid_event",
+                "communicate requires Closed/Completed",
+              );
+            }
+          } else if (fm.status !== "Open") {
+            throw new GateError(
+              "invalid_event",
+              `${eventType} requires Open status`,
+            );
+          }
+        }
+        fm = { ...fm, rodit_id: this.stableRoditId(fm) };
+        const ev: AtelierEvent = {
+          at: now(),
+          by: actor,
+          type: eventType as AtelierEvent["type"],
+        };
+        if (eventType === "complete") {
+          fm.status = "Closed";
+          fm.close_reason = "Completed";
+        } else if (eventType === "abandon") {
+          fm.status = "Closed";
+          fm.close_reason = "Abandoned";
+        } else if (eventType === "communicate") {
+          fm.status = "Closed";
+          fm.close_reason = "Authoritative";
+        } else if (eventType === "unsatisfactory") {
+          fm.status = "Open";
+          fm.close_reason = null;
+        } else if (eventType === "duplicate") {
+          if (!step.duplicate_of) {
+            throw new GateError(
+              "duplicate_of_required",
+              "duplicate requires duplicate_of id",
+            );
+          }
+          const target = this.get(step.duplicate_of);
+          fm.status = "Closed";
+          fm.close_reason = "Duplicated";
+          fm.duplicate_of = step.duplicate_of;
+          ev.duplicate_of = step.duplicate_of;
+          changes.push({
+            path: target.path,
+            content: appendReciprocalLink(target, "duplicated_by", fm.id),
+          });
+        }
+        fm = { ...fm, events: [...fm.events, ev] };
+        applied.push(`event:${eventType}`);
+      } else {
+        throw new GateError(
+          "invalid_document",
+          `unknown op: ${String(step.op)}`,
+        );
+      }
+      if (fm.kind === "work" && fm.status === "Open") {
+        assertWorkRequiredFields(fm);
+        assertAntiZombie(fm);
+      }
+    }
+
+    this.assertRenderable(fm, body);
+    const trailer = this.filesignTrailer(
+      actor,
+      signing?.filesign,
+      signing?.request,
+      shaIn,
+    );
+    changes.push({
+      path: start.path,
+      content: renderDocument(fm, body),
+    });
+    const sha = this.store.writeFiles(
+      changes,
+      `transact ${applied.join("+")} ${id}`,
+      actor,
+      shaIn,
+      trailer,
+    );
+    const updated = parseDocument(start.path, this.readRequired(start.path));
+    return {
+      doc: updated,
+      sha,
+      warnings: this.docWarnings(updated),
+      applied,
+    };
+  }
+
   requireBaseSha(baseSha: string | undefined): string {
     const sha = baseSha ?? "";
     if (this.opts.requireBaseSha && !sha) {
@@ -806,11 +999,19 @@ export class AtelierService {
         input.notes === undefined &&
         input.links === undefined;
       // Same takeover rule as POST claim: any allowlisted actor may take ownership.
+      // Teaching (bug class: silent-200 confusion): when this delegation fires,
+      // the PATCH became a CLAIM — say so in warnings, because callers who
+      // auto-include owner+due_date expect a content edit and read a bare 200
+      // as "my write landed" when it didn't.
       if (onlyOwnerAndDue && input.due_date) {
-        return this.claim(actor, input.id, input.due_date, base_sha, {
+        const claimed = this.claim(actor, input.id, input.due_date, base_sha, {
           filesign: input.filesign,
           request: input.signingRequest,
         });
+        claimed.warnings.push(
+          "PATCH applied as CLAIM (owner + due_date only; no content fields were present) — to edit content, claim first then PATCH the content fields",
+        );
+        return claimed;
       }
       assertCanAct(actor, doc, "edit");
     }

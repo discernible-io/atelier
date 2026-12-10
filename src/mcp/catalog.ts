@@ -100,9 +100,9 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   },
   {
     name: "transact",
-    http: null,
+    http: "POST /v1/work/{id}/transact",
     description:
-      "MCP-only: bundle claim | patch | event (same gate as discrete tools)",
+      "Bundle claim|patch|event ops under ONE CAS gate and ONE commit (ops apply sequentially against evolving state; whole-bundle CAS — no partial application)",
   },
   {
     name: "feed",

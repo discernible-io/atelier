@@ -325,6 +325,19 @@ export function createApp(
     try {
       const actor = actorOf(req);
       const query = parseFeedQuery(req);
+      // Heal-before-announce: reconcile out-of-band drift so the feed carries
+      // tombstones at teardown time, not whenever someone next runs sanity.
+      try {
+        service.repo.reconcile();
+      } catch (e) {
+        logger.warn("feed reconcile failed", {
+          component: "feed",
+          operation: "feed.reconcile",
+          sourceId: "http/app",
+          result: "failure",
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      }
       const out = projectFeed(
         service.repo,
         service.listAll(),
@@ -573,6 +586,37 @@ export function createApp(
         tip: out.sha,
         doc: publicDoc(out.doc),
         warnings: out.warnings,
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  /**
+   * Multi-op bundle under ONE CAS gate and ONE commit (wishlist #1):
+   * ops apply sequentially against evolving state; a CAS conflict rejects
+   * the whole bundle — no partial application.
+   */
+  app.post("/v1/work/:id/transact", (req, res, next) => {
+    try {
+      const out = service.transact(
+        actorOf(req),
+        req.params.id,
+        Array.isArray(req.body.ops) ? req.body.ops : [],
+        req.body.base_sha ?? "",
+        req.body.filesign
+          ? {
+              filesign: req.body.filesign,
+              request: canonicalRequest("transact", req.body),
+              signingRoditId: roditIdOf(req),
+            }
+          : undefined,
+      );
+      res.json({
+        tip: out.sha,
+        doc: publicDoc(out.doc),
+        warnings: out.warnings,
+        applied: out.applied,
       });
     } catch (e) {
       next(e);

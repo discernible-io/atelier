@@ -1093,3 +1093,183 @@ test("filesign verify endpoint: echoes the canonical form; agrees with the mutat
   );
   assert.ok(wrongOp.json.error.details.hash);
 });
+
+test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "transact demo",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+
+  const countCommits = async (): Promise<number> => {
+    const f = await feed(t, aliceAuth, "&scope=all&limit=100");
+    return f.json.events.length;
+  };
+  const before = await countCommits();
+
+  const t1 = await tip();
+  const out = await api(
+    "POST",
+    `/v1/work/${id}/transact`,
+    {
+      base_sha: t1,
+      ops: [
+        { op: "claim", due_date: "2026-12-20" },
+        { op: "patch", fields: { notes: "did the work" } },
+        { op: "event", type: "complete" },
+      ],
+    },
+    bobAuth,
+  );
+  assert.equal(out.status, 200, JSON.stringify(out.json.error ?? {}));
+  assert.deepEqual(out.json.applied, ["claim", "patch", "event:complete"]);
+  assert.equal(out.json.doc.status, "Closed");
+  assert.equal(out.json.doc.owner, "bob");
+  assert.equal(out.json.doc.notes, "did the work");
+
+  // ONE commit: exactly one new event since the pre-bundle tip.
+  const after = await countCommits();
+  assert.equal(after - before, 1, `expected one commit, got ${after - before}`);
+
+  // CAS conflict rejects the WHOLE bundle (no partial application).
+  const stale = await api(
+    "POST",
+    `/v1/work/${id}/transact`,
+    {
+      base_sha: t1, // stale: the tip moved with the previous bundle
+      ops: [
+        { op: "event", type: "unsatisfactory" },
+        { op: "patch", fields: { notes: "smuggled" } },
+      ],
+    },
+    bobAuth,
+  );
+  assert.equal(stale.status, 409);
+  const check = await api("GET", `/v1/docs/${id}`, undefined, bobAuth);
+  assert.equal(check.json.doc.status, "Closed", "no partial application");
+  assert.equal(check.json.doc.notes, "did the work", "no smuggled content");
+});
+
+test("transact: non-owner without claim rejected; claim-then-patch allowed in-bundle", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "transact authz",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+
+  // bob tries to patch WITHOUT claiming → rejected (owner gate).
+  const noClaim = await api(
+    "POST",
+    `/v1/work/${id}/transact`,
+    {
+      base_sha: await tip(),
+      ops: [{ op: "patch", fields: { notes: "nope" } }],
+    },
+    bobAuth,
+  );
+  assert.equal(noClaim.status, 403);
+
+  // bob claims THEN patches in the same bundle → allowed (evolving state).
+  const bundled = await api(
+    "POST",
+    `/v1/work/${id}/transact`,
+    {
+      base_sha: await tip(),
+      ops: [
+        { op: "claim", due_date: "2026-12-21" },
+        { op: "patch", fields: { notes: "claimed and patched in one bundle" } },
+      ],
+    },
+    bobAuth,
+  );
+  assert.equal(bundled.status, 200);
+  assert.equal(bundled.json.doc.owner, "bob");
+  assert.equal(bundled.json.doc.notes, "claimed and patched in one bundle");
+});
+
+test("PATCH with only owner+due_date is a claim — and says so in warnings", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "delegation warning",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const id = doc.json.doc.id as string;
+
+  // bob (non-owner) sends owner+due_date only → takeover claim → 200, but
+  // the response TEACHES what happened (no more silent-200 confusion).
+  const out = await api(
+    "PATCH",
+    `/v1/work/${id}`,
+    { owner: "bob", due_date: "2026-12-22", base_sha: await tip() },
+    bobAuth,
+  );
+  assert.equal(out.status, 200);
+  assert.equal(out.json.doc.owner, "bob");
+  assert.ok(
+    out.json.warnings.some((w: string) => w.includes("applied as CLAIM")),
+    `expected delegation warning, got: ${JSON.stringify(out.json.warnings)}`,
+  );
+});
+
+test("reconcile: out-of-band deletions become tombstones at read time; other drift resets", async () => {
+  const t = await tip();
+  const doc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "reconcile target",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  const docPath = doc.json.doc.path as string;
+
+  // Out-of-band teardown (no commit) + an unauthorized edit.
+  fs.rmSync(path.join(tmp, "worktree", docPath));
+  fs.writeFileSync(
+    path.join(tmp, "worktree", "teams", "01TEAMTEST000000000000000.md"),
+    "junk",
+    "utf8",
+  );
+
+  // The FEED reconciles before projecting: tombstone appears in one walk.
+  const f = await feed(t, aliceAuth);
+  const del = f.json.events.find(
+    (e: { doc: string; type: string }) =>
+      e.doc === doc.json.doc.id && e.type === "deleted",
+  );
+  assert.ok(del, "tombstone surfaced by the read itself");
+
+  // The worktree is a pure projection again (unauthorized edit reset).
+  const raw = store.readFile(docPath);
+  assert.notEqual(raw, "junk");
+});

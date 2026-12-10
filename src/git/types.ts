@@ -73,4 +73,9 @@ export interface RepoStore {
   ): string;
   /** List refs under refs/heads/agent/ */
   listProposalRefs(actorFilter?: string): string[];
+  /**
+   * Reconcile worktree drift (out-of-band changes): tombstone-commit
+   * deletions, reset other drift to origin/main. Returns what it did.
+   */
+  reconcile(): { tombstoned: string[]; reset: boolean };
 }

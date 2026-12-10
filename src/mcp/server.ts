@@ -577,63 +577,50 @@ async function main() {
     },
     async (input) => {
       try {
-        if (input.op === "claim") {
-          if (!input.due_date) {
-            throw new GateError("invalid_due_date", "due_date required");
-          }
-          const out = service.claim(
-            actor,
-            input.id,
-            input.due_date,
-            input.base_sha,
-          );
-          return ok({
-            tip: out.sha,
-            doc: publicDoc(out.doc),
-            warnings: out.warnings,
-          });
-        }
-        if (input.op === "event") {
-          if (!input.type) {
-            throw new GateError("invalid_event", "type required");
-          }
-          const out = service.event(
-            actor,
-            input.id,
-            input.type,
-            input.base_sha,
-            input.duplicate_of,
-            false,
-            input.idempotency_key,
-          );
-          return ok({
-            tip: out.sha,
-            doc: publicDoc(out.doc),
-            warnings: out.warnings,
-          });
-        }
-        const p = (input.patch ?? {}) as Record<string, unknown>;
-        const out = service.patch(actor, {
-          id: input.id,
-          base_sha: input.base_sha,
-          owner: p.owner as string | undefined,
-          user: p.user as string | undefined,
-          team: p.team as string | undefined,
-          due_date: p.due_date as string | null | undefined,
-          approved_by: p.approved_by as string | null | undefined,
-          inspired_by: p.inspired_by as string | null | undefined,
-          summary: p.summary as string | undefined,
-          successCriteria: (p.success_criteria ?? p.successCriteria) as
-            | string
-            | undefined,
-          notes: p.notes as string | undefined,
-          links: p.links as string | undefined,
-          idempotency_key: input.idempotency_key,
-        });
+        // Delegates to the single-CAS transact (one commit per bundle).
+        const fields = (input.patch ?? {}) as Record<string, unknown>;
+        const out = service.transact(
+          actor,
+          input.id,
+          [
+            {
+              op: input.op,
+              ...(input.op === "claim" ? { due_date: input.due_date } : {}),
+              ...(input.op === "event"
+                ? { type: input.type, duplicate_of: input.duplicate_of }
+                : {}),
+              ...(input.op === "patch"
+                ? {
+                    fields: {
+                      owner: fields.owner as string | undefined,
+                      user: fields.user as string | undefined,
+                      team: fields.team as string | undefined,
+                      due_date: fields.due_date as string | null | undefined,
+                      approved_by: fields.approved_by as
+                        | string
+                        | null
+                        | undefined,
+                      inspired_by: fields.inspired_by as
+                        | string
+                        | null
+                        | undefined,
+                      summary: fields.summary as string | undefined,
+                      successCriteria: (fields.success_criteria ??
+                        fields.successCriteria) as string | undefined,
+                      notes: fields.notes as string | undefined,
+                      links: fields.links as string | undefined,
+                    },
+                  }
+                : {}),
+            },
+          ],
+          input.base_sha,
+        );
         return ok({
           tip: out.sha,
           doc: publicDoc(out.doc),
           warnings: out.warnings,
+          applied: out.applied,
         });
       } catch (e) {
         return toolError(e);
