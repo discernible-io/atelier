@@ -5,6 +5,7 @@ import express, {
   type Response,
   type NextFunction,
 } from "express";
+import { isPassportTokenId } from "../auth/rodit-id.js";
 import type { RoditRuntime } from "../auth/rodit.js";
 import {
   type AuthConfig,
@@ -15,7 +16,6 @@ import { canonicalRequest } from "../docs/filesign.js";
 import { parseListDocsQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
-import { isPassportTokenId } from "../auth/rodit-id.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicDoc } from "../service.js";
 import { WatchStore } from "../store/watches.js";

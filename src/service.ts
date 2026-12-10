@@ -1,9 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ulid } from "ulid";
+import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor } from "./auth/users.js";
-import { isPassportTokenId } from "./auth/rodit-id.js";
 import {
   canonicalRequest,
   claimTypeOf,

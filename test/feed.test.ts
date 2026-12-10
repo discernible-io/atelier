@@ -999,15 +999,25 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
     base_sha: t,
   };
   const peerAuth = { authorization: "Bearer peer-key" };
-  const created = await api("POST", "/v1/work", {
-    ...body,
-    filesign: signFilesign("peer0000test", "create_work", body),
-  }, peerAuth);
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      ...body,
+      filesign: signFilesign("peer0000test", "create_work", body),
+    },
+    peerAuth,
+  );
   assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
   const id = created.json.doc.id as string;
 
   // Any user verifies it.
-  const att = await api("GET", `/v1/docs/${id}/attestations`, undefined, aliceAuth);
+  const att = await api(
+    "GET",
+    `/v1/docs/${id}/attestations`,
+    undefined,
+    aliceAuth,
+  );
   assert.equal(att.status, 200);
   const rows = att.json.attestations;
   assert.equal(rows.length, 1);
