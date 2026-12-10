@@ -24,7 +24,7 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@rodit/rodit-auth-be": "^10.1.2",
+    "@rodit/rodit-auth-be": "10.1.2",
     "@rodit/sign-file": "0.2.0",
     "@rodit/verify-signature": "0.3.0",
     "config": "^4.4.2",
