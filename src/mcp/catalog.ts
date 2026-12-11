@@ -102,7 +102,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "transact",
     http: "POST /v1/work/{id}/transact",
     description:
-      "Bundle claim|patch|event ops under ONE CAS gate and ONE commit (ops apply sequentially against evolving state; whole-bundle CAS — no partial application)",
+      "DEPRECATED 1.5.0 (removed 1.6.0) — use batch. Bundle claim|patch|event ops under ONE version check and ONE commit (ops apply sequentially against evolving state; whole-bundle conflict — no partial application)",
+  },
+  {
+    name: "batch",
+    http: "POST /v1/batch",
+    description:
+      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application",
   },
   {
     name: "feed",

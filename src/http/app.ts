@@ -191,6 +191,9 @@ export function createApp(
   });
 
   const actorOf = (req: Request) => (req as Authed).actor;
+  /** Plain-English alias: clients may send expected_version instead of base_sha. */
+  const baseShaOf = (req: Request): string =>
+    req.body?.base_sha ?? req.body?.expected_version ?? "";
   const roditIdOf = (req: Request) => (req as Authed).roditId;
   const bg = (req: Request) => (req as Authed).breakglass;
 
@@ -444,7 +447,7 @@ export function createApp(
         user: req.body.user,
         summary: req.body.summary,
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
-        base_sha: req.body.base_sha ?? "",
+        base_sha: baseShaOf(req),
         idempotency_key: idemKey(req),
         filesign: req.body.filesign,
         signingRequest: req.body.filesign
@@ -460,11 +463,7 @@ export function createApp(
 
   app.post("/v1/teams/:id/join", (req, res, next) => {
     try {
-      const out = service.joinTeam(
-        actorOf(req),
-        req.params.id,
-        req.body.base_sha ?? "",
-      );
+      const out = service.joinTeam(actorOf(req), req.params.id, baseShaOf(req));
       res.json({ tip: out.sha, piece: publicPiece(out.doc) });
     } catch (e) {
       next(e);
@@ -483,7 +482,7 @@ export function createApp(
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
         notes: req.body.notes,
         links: req.body.links,
-        base_sha: req.body.base_sha ?? "",
+        base_sha: baseShaOf(req),
         idempotency_key: idemKey(req),
         filesign: req.body.filesign,
         signingRequest: req.body.filesign
@@ -507,7 +506,7 @@ export function createApp(
         actorOf(req),
         req.params.id,
         req.body.due_date,
-        req.body.base_sha ?? "",
+        baseShaOf(req),
         req.body.filesign
           ? {
               filesign: req.body.filesign,
@@ -533,7 +532,7 @@ export function createApp(
         actorOf(req),
         {
           id: req.params.id,
-          base_sha: req.body.base_sha ?? "",
+          base_sha: baseShaOf(req),
           rodit_id: req.body.rodit_id,
           owner: req.body.owner,
           user: req.body.user,
@@ -571,7 +570,7 @@ export function createApp(
         actorOf(req),
         req.params.id,
         String(req.params.type || ""),
-        req.body.base_sha ?? "",
+        baseShaOf(req),
         req.body.duplicate_of,
         bg(req),
         idemKey(req),
@@ -605,7 +604,7 @@ export function createApp(
         actorOf(req),
         req.params.id,
         Array.isArray(req.body.ops) ? req.body.ops : [],
-        req.body.base_sha ?? "",
+        baseShaOf(req),
         req.body.filesign
           ? {
               filesign: req.body.filesign,
@@ -614,6 +613,38 @@ export function createApp(
             }
           : undefined,
         req.body.if_match,
+      );
+      res.json({
+        tip: out.sha,
+        piece: publicPiece(out.doc),
+        warnings: out.warnings,
+        applied: out.applied,
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // 1.5.0 concept reduction: batch is THE mutation path — several changes,
+  // one commit, one signature. `/v1/batch` with id mutates an existing
+  // piece; without id, create_work must be the first op.
+  app.post("/v1/batch", (req, res, next) => {
+    try {
+      const out = service.batch(
+        actorOf(req),
+        {
+          id: req.body?.id || undefined,
+          ops: Array.isArray(req.body?.ops) ? req.body.ops : [],
+        },
+        baseShaOf(req),
+        req.body?.filesign
+          ? {
+              filesign: req.body.filesign,
+              request: canonicalRequest("transact", req.body),
+              signingRoditId: roditIdOf(req),
+            }
+          : undefined,
+        req.body?.if_match,
       );
       res.json({
         tip: out.sha,
@@ -652,7 +683,7 @@ export function createApp(
       const out = service.promoteProposal(
         actorOf(req),
         req.body.ref,
-        req.body.base_sha ?? "",
+        baseShaOf(req),
         req.body.message,
       );
       res.json(out);
@@ -675,7 +706,7 @@ export function createApp(
         owner: req.body.owner,
         due_date: req.body.due_date,
         clear_owner: Boolean(req.body.clear_owner),
-        base_sha: req.body.base_sha ?? "",
+        base_sha: baseShaOf(req),
       });
       res.json({
         tip: out.sha,

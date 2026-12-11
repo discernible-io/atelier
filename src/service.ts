@@ -107,6 +107,15 @@ export type CreateWorkInput = {
   signingRoditId?: string;
 };
 
+/** One batch op — the single mutation surface (create/claim/patch/event). */
+export type BatchOp = {
+  op: "create_work" | "claim" | "patch" | "event";
+  due_date?: string;
+  type?: string;
+  duplicate_of?: string;
+  fields?: Partial<PatchWorkInput> & Partial<CreateWorkInput>;
+};
+
 export type PatchWorkInput = {
   id: string;
   base_sha: string;
@@ -319,13 +328,126 @@ export class AtelierService {
   transact(
     actor: string,
     id: string,
-    ops: {
-      op: "claim" | "patch" | "event";
-      due_date?: string;
-      type?: string;
-      duplicate_of?: string;
-      fields?: Partial<PatchWorkInput>;
-    }[],
+    ops: BatchOp[],
+    base_sha: string,
+    signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+    if_match?: string,
+  ): {
+    doc: AtelierPiece;
+    sha: string;
+    warnings: string[];
+    applied: string[];
+  } {
+    return this.batch(actor, { id, ops }, base_sha, signing, if_match);
+  }
+
+  /**
+   * Batch — THE mutation path (1.5.0 concept reduction): several changes,
+   * ONE commit, one signature, one version check. Ops apply sequentially
+   * against the evolving state; a version conflict rejects the WHOLE batch.
+   * `id` absent → first op must be create_work (the batch creates the piece
+   * and later ops apply to it). claim/patch/event are thin adapters over
+   * this; create_team stays separate (normative piece).
+   */
+  batch(
+    actor: string,
+    input: {
+      id?: string;
+      ops: BatchOp[];
+    },
+    base_sha: string,
+    signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+    if_match?: string,
+  ): {
+    doc: AtelierPiece;
+    sha: string;
+    warnings: string[];
+    applied: string[];
+  } {
+    if (!input.id) {
+      const first = input.ops[0];
+      if (!first || first.op !== "create_work") {
+        throw new GateError(
+          "invalid_piece",
+          "batch without id requires the first op to be create_work",
+          400,
+        );
+      }
+      const shaIn = this.requireBaseSha(base_sha);
+      this.store.syncAndCheck(shaIn);
+      const built = this.buildNewWork(actor, {
+        user: first.fields?.user ?? "",
+        team: first.fields?.team,
+        owner: first.fields?.owner,
+        due_date: first.fields?.due_date ?? first.due_date ?? null,
+        inspired_by: first.fields?.inspired_by ?? null,
+        summary: first.fields?.summary ?? "",
+        successCriteria: first.fields?.successCriteria ?? "",
+        notes: first.fields?.notes,
+        links: first.fields?.links,
+      });
+      const start: AtelierPiece = {
+        path: built.changes[0].path,
+        frontmatter: built.fm,
+        body: built.body,
+        raw: "",
+      };
+      const { fm, body, applied, extraChanges } = this.applyOps(
+        actor,
+        start,
+        input.ops.slice(1),
+      );
+      const appliedAll = ["create_work", ...applied];
+      this.assertRenderable(fm, body);
+      const trailer = this.filesignTrailer(
+        actor,
+        signing?.filesign,
+        signing?.request,
+        shaIn,
+        signing?.signingRoditId,
+      );
+      // ONE commit for the whole suite: create + all ops.
+      const sha = this.store.writeFiles(
+        [
+          ...built.changes,
+          ...extraChanges,
+          { path: start.path, content: renderPiece(fm, body) },
+        ],
+        `transact ${appliedAll.join("+")} ${fm.id}`,
+        actor,
+        shaIn,
+        trailer,
+      );
+      const updated = parsePiece(start.path, this.readRequired(start.path));
+      if (
+        applied.some((a) => a === "event:complete" || a === "event:communicate")
+      ) {
+        this.autoSubscribeBatonHolder(
+          updated.frontmatter.id,
+          updated.frontmatter.user,
+        );
+      }
+      return {
+        doc: updated,
+        sha,
+        warnings: this.pieceWarnings(updated),
+        applied: appliedAll,
+      };
+    }
+    return this.transactExisting(
+      actor,
+      input.id,
+      input.ops,
+      base_sha,
+      signing,
+      if_match,
+    );
+  }
+
+  private transactExisting(
+    actor: string,
+    id: string,
+    ops: BatchOp[],
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
     if_match?: string,
@@ -345,6 +467,61 @@ export class AtelierService {
       throw new GateError("invalid_piece", "transact applies to work pieces");
     }
 
+    const { fm, body, applied, extraChanges } = this.applyOps(
+      actor,
+      start,
+      ops,
+    );
+    this.assertRenderable(fm, body);
+    const trailer = this.filesignTrailer(
+      actor,
+      signing?.filesign,
+      signing?.request,
+      shaIn,
+    );
+    const changes = [
+      ...extraChanges,
+      { path: start.path, content: renderPiece(fm, body) },
+    ];
+    const sha = this.store.writeFiles(
+      changes,
+      `transact ${applied.join("+")} ${id}`,
+      actor,
+      shaIn,
+      trailer,
+    );
+    const updated = parsePiece(start.path, this.readRequired(start.path));
+    if (
+      applied.some((a) => a === "event:complete" || a === "event:communicate")
+    ) {
+      this.autoSubscribeBatonHolder(
+        updated.frontmatter.id,
+        updated.frontmatter.user,
+      );
+    }
+    return {
+      doc: updated,
+      sha,
+      warnings: this.pieceWarnings(updated),
+      applied,
+    };
+  }
+
+  /**
+   * Apply batch ops SEQUENTIALLY against the evolving doc state (pure with
+   * respect to the store: validation + in-memory state only; the caller
+   * commits). `current` recomputes each step so claim-then-patch works.
+   */
+  private applyOps(
+    actor: string,
+    start: AtelierPiece,
+    ops: BatchOp[],
+  ): {
+    fm: Frontmatter;
+    body: PieceBody;
+    applied: string[];
+    extraChanges: { path: string; content: string }[];
+  } {
     let fm: Frontmatter = { ...start.frontmatter };
     let body: PieceBody = { ...start.body };
     const applied: string[] = [];
@@ -489,39 +666,7 @@ export class AtelierService {
       }
     }
 
-    this.assertRenderable(fm, body);
-    const trailer = this.filesignTrailer(
-      actor,
-      signing?.filesign,
-      signing?.request,
-      shaIn,
-    );
-    changes.push({
-      path: start.path,
-      content: renderPiece(fm, body),
-    });
-    const sha = this.store.writeFiles(
-      changes,
-      `transact ${applied.join("+")} ${id}`,
-      actor,
-      shaIn,
-      trailer,
-    );
-    const updated = parsePiece(start.path, this.readRequired(start.path));
-    if (
-      applied.some((a) => a === "event:complete" || a === "event:communicate")
-    ) {
-      this.autoSubscribeBatonHolder(
-        updated.frontmatter.id,
-        updated.frontmatter.user,
-      );
-    }
-    return {
-      doc: updated,
-      sha,
-      warnings: this.pieceWarnings(updated),
-      applied,
-    };
+    return { fm, body, applied, extraChanges: changes };
   }
 
   requireBaseSha(baseSha: string | undefined): string {
@@ -529,7 +674,7 @@ export class AtelierService {
     if (this.opts.requireBaseSha && !sha) {
       throw new GateError(
         "cas_required",
-        "base_sha is required — GET /v1/tip and send the current sha on mutations (development-only skip: ATELIER_REQUIRE_BASE_SHA=false)",
+        "expected version (base_sha) is required — GET /v1/tip for the latest version and send it back; the write is rejected if anyone changed anything since you looked",
         400,
       );
     }
@@ -862,6 +1007,53 @@ export class AtelierService {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
 
+    const base_sha = this.requireBaseSha(input.base_sha);
+    this.store.syncAndCheck(base_sha);
+    const built = this.buildNewWork(actor, input);
+
+    const trailer = this.filesignTrailer(
+      actor,
+      input.filesign,
+      input.signingRequest,
+      base_sha,
+      input.signingRoditId,
+    );
+    const sha = this.store.writeFiles(
+      built.changes,
+      `create work ${built.fm.id}`,
+      actor,
+      base_sha,
+      trailer,
+    );
+    const doc = parsePiece(
+      built.changes[0].path,
+      this.readRequired(built.changes[0].path),
+    );
+    const result = {
+      doc,
+      sha,
+      warnings: [
+        ...overdueWarning(doc.frontmatter),
+        ...duplicateCreateWarnings(
+          this.listAll(),
+          built.fm.team,
+          built.body.summary,
+        ),
+      ],
+    };
+    this.idempotencySet(actor, input.idempotency_key, sha, result);
+    return result;
+  }
+
+  /** createWork core without the commit — batch reuses it to create + mutate in ONE commit. */
+  private buildNewWork(
+    actor: string,
+    input: Omit<CreateWorkInput, "base_sha">,
+  ): {
+    fm: Frontmatter;
+    body: PieceBody;
+    changes: { path: string; content: string }[];
+  } {
     const user = typeof input.user === "string" ? input.user.trim() : "";
     // Zero-ceremony default: simple work needs no team setup — land on the
     // membership-exempt system team unless a concrete team is given.
@@ -885,8 +1077,6 @@ export class AtelierService {
       throw new GateError("invalid_piece", "success_criteria is required", 400);
     }
 
-    const base_sha = this.requireBaseSha(input.base_sha);
-    this.store.syncAndCheck(base_sha);
     // `user` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
     this.assertTeamExists(team);
@@ -931,13 +1121,6 @@ export class AtelierService {
 
     const path = pathFor("work", id);
     const rendered = renderPiece(fm, body);
-    const trailer = this.filesignTrailer(
-      actor,
-      input.filesign,
-      input.signingRequest,
-      base_sha,
-      input.signingRoditId,
-    );
     const changes: { path: string; content: string }[] = [
       { path, content: rendered },
     ];
@@ -950,24 +1133,7 @@ export class AtelierService {
       });
     }
 
-    const sha = this.store.writeFiles(
-      changes,
-      `create work ${id}`,
-      actor,
-      base_sha,
-      trailer,
-    );
-    const doc = parsePiece(path, this.readRequired(path));
-    const result = {
-      doc,
-      sha,
-      warnings: [
-        ...overdueWarning(doc.frontmatter),
-        ...duplicateCreateWarnings(existing, team, summary),
-      ],
-    };
-    this.idempotencySet(actor, input.idempotency_key, sha, result);
-    return result;
+    return { fm, body, changes };
   }
 
   createTeam(

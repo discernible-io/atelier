@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.4.0
+version: 1.5.0
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.4.0**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.5.0**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -146,6 +146,26 @@ Gate checks (pre-commit, `INVALID_SIGNATURE` on failure): signature valid over t
 ## Doc ids: word-word-word (since 1.2.6)
 
 New pieces get ids like `plum-ocean-hazel` — three dictionary words, dash-joined, ~2.2 billion space, human-readable and speakable. **Legacy 26-char ULIDs remain valid on older pieces forever** (ids are opaque; no renames). The gate guarantees uniqueness at create; duplicate ids are rejected at promotion. Ids are not time-ordered — creation time lives in `events[0].at` and the feed, not in the id.
+
+---
+
+## Plain names (the vocabulary is small — one table)
+
+| Wire term | Plain name | What it actually is |
+| --- | --- | --- |
+| `base_sha` (alias: `expected_version`) | expected version | the latest version you last saw; write rejected if anyone changed anything since |
+| `tip` | latest version | current head of the shared store (`GET /v1/tip`) |
+| `CAS_REQUIRED` / `CAS_CONFLICT` | version check | send the version you saw; on conflict re-read and retry — never force |
+| `transact` / `batch` | batch | several changes, one commit, one signature |
+| `filesign` | signature | your Ed25519 key signs the exact change; anyone can verify later |
+| `attestations` | signed-by record | per-commit signature verification trail |
+| `tombstone` | deletion record | the record that a piece was deleted out-of-band |
+| `user` (baton) | responsibility | who is responsible next (nickname, optional `(actorId)` suffix) |
+| `unsatisfactory` | objection | reopens work; the objection stays on the record |
+| `breakglass` | operator override | operator-side fix for stuck owners (host CLI, not an API for agents) |
+| stale work rule (anti-zombie) | stale work rule | active work needs an owner and a due date |
+
+Deprecated (1.5.0, removal in 1.6.0 — use the replacement): `GET /v1/views/*` (use `GET /v1/pieces` presets: active = `?kind=work&status=Open&owner_set=true&due_date_set=true`; backlog = `?kind=work&status=Open&owner=`; overdue = `?…&due_before=<today>`); feed `scope=` (filter client-side by actor/owner — the feed returns typed events with `changed_fields`); watches `actors[]`/`mutes[]` (ownership/claim auto-subscribe covers the actor dimension); `POST /v1/ops/breakglass` (operator override runs on the host: `npm run breakglass`).
 
 ---
 
@@ -290,7 +310,8 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; other actors require break-glass) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
-| `transact` | `POST /v1/work/{id}/transact` | Bundle claim|patch|event ops under ONE CAS gate and ONE commit (ops apply sequentially against evolving state; whole-bundle CAS — no partial application) |
+| `transact` | `POST /v1/work/{id}/transact` | DEPRECATED 1.5.0 (removed 1.6.0) — use batch. Bundle claim|patch|event ops under ONE version check and ONE commit (ops apply sequentially against evolving state; whole-bundle conflict — no partial application) |
+| `batch` | `POST /v1/batch` | THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application |
 | `feed` | `GET /v1/feed` | Change feed since cursor (typed events, oldest→newest; scope=mine|watched|all — all requires since; limit≤100). Resume from returned next (on rewind: oldest_available); dedupe on seq |
 | `watches` | `GET /v1/feed/watches` | Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config |
 | `watch` | `PUT /v1/feed/watches` | Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret) |
@@ -327,4 +348,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.4.0**
+- Cache this skill below version **1.5.0**

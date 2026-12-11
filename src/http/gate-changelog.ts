@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.5.0": [
+    "Concept reduction: batch (transact) is THE mutation path — POST /v1/batch with ops[]; first op create_work creates the piece (no id needed) and later ops apply to it; one commit + one signature per suite. claim/patch/event routes still work (thin adapters).",
+    "Plain-English alias: expected_version accepted everywhere base_sha is; error messages rewritten in plain English (same codes).",
+    "Deprecations (removed 1.6.0): GET /v1/views/* → list presets (new filters owner_set / due_date_set); feed scope= → client-side filtering; watches actors[]/mutes[] → auto-subscribe; POST /v1/ops/breakglass → host CLI operator override.",
+    "GET /v1/pieces/{id} returns rev (the piece's latest content revision) — echo it as if_match on mutations for content compare-and-set.",
+  ],
   "1.4.0": [
     "Team-scoped claiming (operator decision 12-11, wishlist item 20 — cycles concept dropped, this kept): claiming and PATCH owner-transfer require membership in the work's team roster — join first (self-service). System team atelier is membership-exempt and POST /v1/work team is now OPTIONAL (defaults to atelier) — zero-ceremony simple work.",
     "Sandbox team seeded at boot (id sandbox) — probes and webhook tests land there, not on live docs.",

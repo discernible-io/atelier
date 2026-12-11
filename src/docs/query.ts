@@ -27,6 +27,10 @@ export type ListPiecesQuery = {
   kind?: PieceKind;
   /** Exact owner; empty string matches unowned. */
   owner?: string;
+  /** true → only owned (owner non-empty); false → only unowned. */
+  owner_set?: boolean;
+  /** true → only with due_date; false → only without. */
+  due_date_set?: boolean;
   status?: Status;
   /** Exact close_reason; empty string matches null. */
   close_reason?: string;
@@ -93,6 +97,15 @@ export function parseListPiecesQuery(
   if ("owner" in raw) {
     const owner = firstString(raw.owner);
     if (owner !== undefined) q.owner = owner;
+  }
+
+  const ownerSet = firstString(raw.owner_set);
+  if (ownerSet !== undefined)
+    q.owner_set = ownerSet === "true" || ownerSet === "1";
+
+  const dueDateSet = firstString(raw.due_date_set);
+  if (dueDateSet !== undefined) {
+    q.due_date_set = dueDateSet === "true" || dueDateSet === "1";
   }
 
   const status = firstString(raw.status);
@@ -187,6 +200,10 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   const fm = doc.frontmatter;
   if (q.kind !== undefined && fm.kind !== q.kind) return false;
   if (q.owner !== undefined && fm.owner !== q.owner) return false;
+  if (q.owner_set !== undefined) {
+    const has = fm.owner.length > 0;
+    if (q.owner_set !== has) return false;
+  }
   if (q.status !== undefined && fm.status !== q.status) return false;
   if (q.close_reason !== undefined) {
     const want = q.close_reason === "" ? null : q.close_reason;
@@ -200,6 +217,10 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
     if (fm.approved_by !== want) return false;
   }
   if (q.due_date !== undefined && fm.due_date !== q.due_date) return false;
+  if (q.due_date_set !== undefined) {
+    const has = fm.due_date !== null;
+    if (q.due_date_set !== has) return false;
+  }
   if (q.due_before !== undefined) {
     if (!fm.due_date || fm.due_date > q.due_before) return false;
   }

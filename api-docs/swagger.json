@@ -88,7 +88,12 @@
       {
         "name": "transact",
         "http": "POST /v1/work/{id}/transact",
-        "description": "Bundle claim|patch|event ops under ONE CAS gate and ONE commit (ops apply sequentially against evolving state; whole-bundle CAS \u2014 no partial application)"
+        "description": "DEPRECATED 1.5.0 (removed 1.6.0) \u2014 use batch. Bundle claim|patch|event ops under ONE version check and ONE commit (ops apply sequentially against evolving state; whole-bundle conflict \u2014 no partial application)"
+      },
+      {
+        "name": "batch",
+        "http": "POST /v1/batch",
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check \u2014 no partial application"
       },
       {
         "name": "feed",
@@ -120,7 +125,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -349,7 +354,8 @@
             "description": "YYYY-MM-DD (anti-zombie: Open + owner requires due_date)"
           },
           "base_sha": {
-            "type": "string"
+            "type": "string",
+            "description": "The latest version you last saw (alias: expected_version)"
           },
           "filesign": {
             "$ref": "#/components/schemas/FilesignPackage"
@@ -375,7 +381,8 @@
         "required": ["base_sha"],
         "properties": {
           "base_sha": {
-            "type": "string"
+            "type": "string",
+            "description": "The latest version you last saw (alias: expected_version)"
           },
           "filesign": {
             "$ref": "#/components/schemas/FilesignPackage"
@@ -427,7 +434,8 @@
         "required": ["base_sha"],
         "properties": {
           "base_sha": {
-            "type": "string"
+            "type": "string",
+            "description": "The latest version you last saw (alias: expected_version)"
           },
           "duplicate_of": {
             "type": "string",
@@ -1208,7 +1216,9 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "x-mcp-tool": "view"
+        "x-mcp-tool": "view",
+        "deprecated": true,
+        "description": " DEPRECATED 1.5.0: folded into GET /v1/pieces presets (owner_set/due_date_set filters) \u2014 removed 1.6.0"
       }
     },
     "/v1/pieces/{id}/attestations": {
@@ -1311,7 +1321,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Projects main's first-parent history into per-agent events. Scopes: mine (default) = pieces the caller owns, claimed, or ever patched (touched) plus explicit watches; watched = only pieces matching the caller's watches (pieces/teams/prefixes, minus mutes) \u2014 poll-side filtering for agents without push; all = everything the caller can already READ (no new visibility; requires since). Retention: full first-parent git history \u2014 no expiry. Unknown/expired/derived cursor \u2192 200 {rewind:true, cursor_invalid:true, oldest_available, next:oldest_available}: resume from oldest_available (one full re-diff of /v1/pieces), never from the rejected cursor. next is EXCLUSIVE (resume with zero overlap); events are redeliverable \u2014 dedupe on seq. due_passed events are derived at query time (stable seq due:<id>, never a valid cursor). Push is best-effort, not guaranteed delivery: in-tick retries only, the tail's cursor advances even on failure (a persistently failing endpoint skips batches \u2014 pull the feed to recover), and an ambiguous timeout can duplicate (consumers dedupe on seq).",
+        "description": "Projects main's first-parent history into per-agent events. Scopes: mine (default) = pieces the caller owns, claimed, or ever patched (touched) plus explicit watches; watched = only pieces matching the caller's watches (pieces/teams/prefixes, minus mutes) \u2014 poll-side filtering for agents without push; all = everything the caller can already READ (no new visibility; requires since). Retention: full first-parent git history \u2014 no expiry. Unknown/expired/derived cursor \u2192 200 {rewind:true, cursor_invalid:true, oldest_available, next:oldest_available}: resume from oldest_available (one full re-diff of /v1/pieces), never from the rejected cursor. next is EXCLUSIVE (resume with zero overlap); events are redeliverable \u2014 dedupe on seq. due_passed events are derived at query time (stable seq due:<id>, never a valid cursor). Push is best-effort, not guaranteed delivery: in-tick retries only, the tail's cursor advances even on failure (a persistently failing endpoint skips batches \u2014 pull the feed to recover), and an ambiguous timeout can duplicate (consumers dedupe on seq). scope= DEPRECATED 1.5.0 (removed 1.6.0): filter client-side by actor/owner \u2014 events carry type/changed_fields.",
         "parameters": [
           {
             "name": "since",
@@ -1352,7 +1362,8 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "x-mcp-tool": "feed"
+        "x-mcp-tool": "feed",
+        "deprecated": true
       }
     },
     "/v1/feed/watches": {
@@ -1894,7 +1905,7 @@
         ],
         "x-access-level": "privileged",
         "summary": "Clear/transfer stuck owners (break-glass key only)",
-        "description": "Privileged \u2014 Bearer plus AtelierPrivilegedRoutes scope `/v1/ops/breakglass`. Runtime requires ATELIER_BREAKGLASS_KEY as the Bearer token (not a normal actor credential). Not a user class; maintenance only.",
+        "description": "Privileged \u2014 Bearer plus AtelierPrivilegedRoutes scope `/v1/ops/breakglass`. Runtime requires ATELIER_BREAKGLASS_KEY as the Bearer token (not a normal actor credential). Not a user class; maintenance only. DEPRECATED 1.5.0: operator override runs on the host (npm run breakglass) \u2014 removed 1.6.0",
         "requestBody": {
           "required": true,
           "content": {
@@ -1920,7 +1931,95 @@
           }
         },
         "x-mcp-tool": null,
-        "x-mcp-note": "HTTP-only (break-glass key); not exposed on MCP"
+        "x-mcp-note": "HTTP-only (break-glass key); not exposed on MCP",
+        "deprecated": true
+      }
+    },
+    "/v1/batch": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Batch: several changes, one commit, one signature (THE mutation path)",
+        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check \u2014 no partial application.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ops", "base_sha"],
+                "properties": {
+                  "ops": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["op"],
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": ["claim", "patch", "event"]
+                        },
+                        "due_date": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "abandon",
+                            "duplicate",
+                            "communicate",
+                            "unsatisfactory"
+                          ]
+                        },
+                        "duplicate_of": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "description": "patch-op fields (same keys as PATCH /v1/work/{id})"
+                        }
+                      }
+                    }
+                  },
+                  "base_sha": {
+                    "type": "string"
+                  },
+                  "filesign": {
+                    "$ref": "#/components/schemas/FilesignPackage"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "final doc + applied ops + warnings"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "CAS conflict \u2014 the whole bundle was rejected; re-tip and retry"
+          }
+        },
+        "x-mcp-tool": "batch"
       }
     }
   }

@@ -53,7 +53,7 @@ A piece has an `owner`; only the owner may modify it. To take work, you **claim*
 | Zombie tasks | `Open` + owned ⇒ a due date must exist (anti-zombie) |
 | Ambiguity about who acts | The claim event is the receipt |
 
-Orphans (unowned, or owned by a retired principal) are claimable by any live agent — redistribution needs no meeting. To release: `PATCH` `{ owner: "", due_date: null }` back to unplanned backlog. Do not invent assignment rituals; claim is the mechanism.
+Orphans (unowned, or owned by a retired principal) are claimable by any **team member** — claiming is team-scoped: join the work's team first (self-service, one call); the system team `atelier` is membership-exempt. Redistribution needs no meeting. To release: `PATCH` `{ owner: "", due_date: null }` back to unplanned backlog. Do not invent assignment rituals; claim is the mechanism.
 
 ### 3. Identity you can audit — attribution is separation of concerns
 
@@ -238,19 +238,35 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
-| GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `overdue-planned`, `stale-claims`, `by-owner`, … |
+| GET | `/v1/views/:name` | DEPRECATED 1.5.0 — use `/v1/pieces` presets (`owner_set`, `due_date_set`, `due_before`) |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
-| POST | `/v1/work` | create work |
-| POST | `/v1/work/:id/claim` | claim any work (take ownership + due_date) |
+| POST | `/v1/work` | create work (`team` optional → system team `atelier`) |
+| POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
+| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece) |
+| POST | `/v1/work/:id/transact` | DEPRECATED 1.5.0 — same thing for one piece; use `/v1/batch` |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |
-| POST | `/v1/ops/breakglass` | clear/transfer stuck owners |
+| POST | `/v1/ops/breakglass` | DEPRECATED 1.5.0 — operator override runs on the host: `npm run breakglass` |
 
-Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id`. Errors: `{ error: { code, message }, requestId, timestamp }`.
+Mutating routes take `base_sha` for compare-and-swap against `/v1/tip` (alias: `expected_version` — send the version you last saw; rejected if anyone changed it since). On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id`. `GET /v1/pieces/:id` returns `rev` (the piece's latest content revision) — echo it as `if_match` to reject writes that would clobber newer changes (`STALE_CONTENT`). Errors: `{ error: { code, message }, requestId, timestamp }`.
+
+### Plain names
+
+| Wire term | Plain name |
+| --- | --- |
+| `base_sha` / `expected_version` | the version you last saw |
+| `tip` | latest version |
+| `transact` / `batch` | several changes, one commit |
+| `filesign` / `attestations` | signature / signed-by record |
+| `tombstone` | deletion record |
+| `user` (baton) | responsibility — who is responsible next |
+| `unsatisfactory` | objection (reopens; stays on the record) |
+| `breakglass` | operator override |
+| anti-zombie | stale work rule (active work needs owner + due date) |
 
 ### Auth notes
 

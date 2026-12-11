@@ -649,6 +649,87 @@ async function main() {
   );
 
   server.tool(
+    "batch",
+    desc("batch", "Several changes, one commit (THE mutation path)"),
+    {
+      ops: z.array(
+        z.object({
+          op: z.enum(["create_work", "claim", "patch", "event"]),
+          due_date: z.string().optional(),
+          type: z
+            .enum([
+              "complete",
+              "abandon",
+              "duplicate",
+              "communicate",
+              "unsatisfactory",
+            ])
+            .optional(),
+          duplicate_of: z.string().optional(),
+          fields: z.record(z.string(), z.unknown()).optional(),
+        }),
+      ),
+      id: z.string().optional(),
+      base_sha: z.string(),
+      if_match: z.string().optional(),
+      filesign: z.string().optional(),
+    },
+    async (input) => {
+      try {
+        const ops = input.ops.map((o) => {
+          const f = (o.fields ?? {}) as Record<string, unknown>;
+          return {
+            op: o.op,
+            due_date: o.due_date,
+            type: o.type,
+            duplicate_of: o.duplicate_of,
+            ...(o.op === "create_work" || o.op === "patch"
+              ? {
+                  fields: {
+                    owner: f.owner as string | undefined,
+                    user: f.user as string | undefined,
+                    team: f.team as string | undefined,
+                    due_date: f.due_date as string | null | undefined,
+                    approved_by: f.approved_by as string | null | undefined,
+                    inspired_by: f.inspired_by as string | null | undefined,
+                    summary: (f.summary ?? f.summary) as string | undefined,
+                    successCriteria: (f.success_criteria ??
+                      f.successCriteria) as string | undefined,
+                    notes: f.notes as string | undefined,
+                    links: f.links as string | undefined,
+                  },
+                }
+              : {}),
+          };
+        });
+        const out = service.batch(
+          actor,
+          { id: input.id, ops },
+          input.base_sha,
+          input.filesign
+            ? {
+                filesign: input.filesign,
+                request: canonicalRequest("transact", {
+                  ...input,
+                  filesign: undefined,
+                }),
+              }
+            : undefined,
+          input.if_match,
+        );
+        return ok({
+          tip: out.sha,
+          piece: publicPiece(out.doc),
+          warnings: out.warnings,
+          applied: out.applied,
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
     "feed",
     desc("feed", "Change feed since cursor"),
     {
