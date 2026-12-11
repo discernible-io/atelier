@@ -208,8 +208,7 @@ function isRelevant(
   // Departure (I1 matrix): a patch that moved the piece OUT of a watched
   // team notifies the OLD team's watchers too (arrival = current team).
   if (
-    prev &&
-    prev.fm.team &&
+    prev?.fm.team &&
     prev.fm.team !== state.fm.team &&
     ctx.watches.teams.includes(prev.fm.team)
   ) {

@@ -187,7 +187,7 @@ export class WatchStore {
       const data = this.read();
       const rec = data.actors[actor];
       if (rec) {
-        delete rec.hmacSecret;
+        rec.hmacSecret = undefined;
         data.actors[actor] = rec;
         this.writeAtomic(data);
       }

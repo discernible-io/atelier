@@ -348,7 +348,17 @@ export class FeedPusher {
     body: string,
   ): Promise<PushOutcome> {
     try {
-      const result = await this.deps.deliverRodit!({ actor, body, endpoint });
+      const result = await this.deps.deliverRodit?.({ actor, body, endpoint });
+      if (!result) {
+        return {
+          actor,
+          endpoint,
+          delivered: 0,
+          skipped: "rodit deliver unavailable",
+          mode: "rodit",
+          causeCode: "rodit_error",
+        };
+      }
       if (result.ok) {
         logger.info("Feed push delivered", {
           component: "feed",
