@@ -215,7 +215,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `transact`, `feed`, `watches`, `watch`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `transact` (deprecated 1.5.0 — use `batch`), `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
 ---
 
