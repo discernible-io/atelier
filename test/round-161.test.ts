@@ -613,3 +613,72 @@ test("1.7.4: former-owner auto-subscribe fires on operator handovers (PATCH path
   );
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test("1.7.5: recipient + claimer subscriptions; dup_scan diagnostic", async () => {
+  freshRoot();
+  const { service } = setup();
+  const { WatchStore } = await import("../src/store/watches.js");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "i175-"));
+  const watches = new WatchStore(path.join(tmp, "watches"));
+  (service as unknown as { opts: { watches: WatchStore } }).opts.watches =
+    watches;
+
+  // claimer subscription: bob claims alice's piece -> bob watches it.
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "assignment probe",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("bob", id, "2099-01-01", service.tip());
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(watches.get("bob").pieces.includes(id), "claimer subscribed");
+
+  // recipient subscription: alice takes over -> alice watches; former owner (bob) keeps the thread.
+  service.claim("carol", id, "2099-01-02", service.tip());
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(
+    watches.get("carol").pieces.includes(id),
+    "takeover claimer subscribed",
+  );
+  assert.ok(
+    watches.get("bob").pieces.includes(id),
+    "former owner still subscribed",
+  );
+
+  // dup_scan on the batch path.
+  const out = service.batch(
+    "alice",
+    {
+      ops: [
+        {
+          op: "create_work",
+          user: "alice",
+          summary: "[S2] dup_scan probe",
+          success_criteria: "sc",
+        },
+      ],
+    },
+    service.tip(),
+  );
+  assert.ok(out.dup_scan, "batch create exposes dup_scan");
+  assert.equal(typeof out.dup_scan!.considered, "number");
+  assert.equal(out.dup_scan!.norm, "dup_scan probe");
+
+  // dup_scan on the work path.
+  const w2 = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "[S2] dup_scan probe",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  assert.ok((w2 as unknown as { dup_scan?: { considered: number } }).dup_scan);
+  assert.ok(
+    w2.warnings.some((x) => x.startsWith("possible_duplicate_open:")),
+    "near-dup warns",
+  );
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

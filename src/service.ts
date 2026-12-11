@@ -36,7 +36,10 @@ import {
 } from "./http/gate-changelog.js";
 import { SKILL_VERSION } from "./http/skill-content.js";
 import { newDocId } from "./ids/words.js";
-import { duplicateCreateWarnings } from "./policy/duplicates.js";
+import {
+  duplicateCreateWarnings,
+  normalizeSummaryForMatch,
+} from "./policy/duplicates.js";
 import {
   assertFireableEventType,
   assertWorkEventTransition,
@@ -422,6 +425,7 @@ export class AtelierService {
     sha: string;
     warnings: string[];
     applied: string[];
+    dup_scan?: { considered: number; norm: string };
   } {
     return this.batch(actor, { id, ops }, base_sha, signing, if_match);
   }
@@ -448,6 +452,7 @@ export class AtelierService {
     sha: string;
     warnings: string[];
     applied: string[];
+    dup_scan?: { considered: number; norm: string };
   } {
     if (!input.id) {
       const first = input.ops[0];
@@ -528,6 +533,15 @@ export class AtelierService {
             built.body.summary,
           ),
         ],
+        dup_scan: {
+          considered: built.existing.filter(
+            (d: AtelierPiece) =>
+              d.frontmatter.kind === "work" &&
+              d.frontmatter.status === "Open" &&
+              d.frontmatter.team === built.fm.team,
+          ).length,
+          norm: normalizeSummaryForMatch(built.body.summary),
+        },
         applied: appliedAll,
       };
     }
@@ -553,6 +567,7 @@ export class AtelierService {
     sha: string;
     warnings: string[];
     applied: string[];
+    dup_scan?: { considered: number; norm: string };
   } {
     const shaIn = this.requireBaseSha(base_sha);
     this.store.syncAndCheck(shaIn);
@@ -599,6 +614,14 @@ export class AtelierService {
         updated.frontmatter.owner !== prevOwner)
     ) {
       this.autoSubscribeBatonHolder(id, prevOwner);
+    }
+    // I1 matrix: the claimer + the transfer recipient subscribe (idempotent).
+    if (applied.some((a) => a === "claim")) {
+      this.autoSubscribeBatonHolder(id, actor);
+    }
+    const newOwner = updated.frontmatter.owner;
+    if (newOwner && newOwner !== prevOwner && !this.findTeam(newOwner)) {
+      this.autoSubscribeBatonHolder(id, newOwner);
     }
     if (
       applied.some((a) => a === "event:complete" || a === "event:communicate")
@@ -1316,6 +1339,17 @@ export class AtelierService {
           built.body.summary,
         ),
       ],
+      // S2 diagnostic: what the matcher saw (considered = same-team Open
+      // count at scan time; norm = the normalized summary compared).
+      dup_scan: {
+        considered: built.existing.filter(
+          (d) =>
+            d.frontmatter.kind === "work" &&
+            d.frontmatter.status === "Open" &&
+            d.frontmatter.team === built.fm.team,
+        ).length,
+        norm: normalizeSummaryForMatch(built.body.summary),
+      },
     };
     this.idempotencySet(actor, input.idempotency_key, sha, result);
     return result;
@@ -1605,6 +1639,9 @@ export class AtelierService {
     if (prevOwner && prevOwner !== actor && !this.findTeam(prevOwner)) {
       this.autoSubscribeBatonHolder(id, prevOwner);
     }
+    // I1 matrix: "assigned to himself" — the claimer subscribes to the
+    // piece they now own (the own-pieces watch).
+    this.autoSubscribeBatonHolder(id, actor);
     return result;
   }
 
@@ -1854,6 +1891,11 @@ export class AtelierService {
       fm.owner !== prevOwner
     ) {
       this.autoSubscribeBatonHolder(input.id, prevOwner);
+    }
+    // I1 matrix: assignment — the RECIPIENT of an owner-transfer subscribes
+    // (they now hold the piece; they should hear about it).
+    if (fm.owner && fm.owner !== prevOwner && !this.findTeam(fm.owner)) {
+      this.autoSubscribeBatonHolder(input.id, fm.owner);
     }
     const result = {
       doc: updated,

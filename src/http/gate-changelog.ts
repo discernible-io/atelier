@@ -11,6 +11,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.5": [
+    "I1 notification matrix completed: the CLAIMER subscribes on claim (assigned to himself); the RECIPIENT of an owner-transfer subscribes (assignment notification); the former owner keeps the thread on takeover (takeover subscription — owner-initiated self-transfers deliberately skip the self-notification: the actor chose the successor). Departure matching: leaving a watched team notifies the old team.",
+    "S2 diagnostic: create responses carry dup_scan { considered, norm } — what the matcher saw; the disputed actor-dependent reports can now self-report their scan context (the side-by-side verdict stands: the matcher fires on the disputed data).",
+    "notes_append dual-shape regression-tested (batch op + PATCH field) — the carve-out scope is in the skill.",
+  ],
   "1.7.4": [
     "Former-owner auto-subscribe: fires on ALL handover paths now — the operator-override handover (the main break-glass use) was excluded by a stale guard; the PATCH-path wiring + the fire-and-forget settle window are regression-tested (a watcher check must give the async subscribe a beat).",
     "S2 side-by-side verdict: the matcher fires correctly on the disputed data (both the 10-char needle twin and the exact dup warn, pointing at the anchor) — the negative specimens predate the route-parity deploy; the side-by-side data is in the wishlist git history.",
