@@ -38,6 +38,7 @@ export async function initRoditAuth(
     logger.warn("Rodit auth enabled but NEAR credentials missing", {
       component: "auth",
       operation: "rodit.init",
+      sourceId: "auth/rodit",
       result: "failure",
       resultText:
         "set NEAR_CREDENTIALS_JSON_B64 or NEAR_CREDENTIALS_FILE_PATH; continuing API-key-only",
@@ -70,6 +71,7 @@ export async function initRoditAuth(
     logger.warn("Rodit session store setup failed; SDK may use memory", {
       component: "auth",
       operation: "rodit.sessionStore",
+      sourceId: "auth/rodit",
       result: "failure",
       resultText: e instanceof Error ? e.message : String(e),
     });
@@ -81,6 +83,7 @@ export async function initRoditAuth(
     logger.warn("Rodit validateConfig failed", {
       component: "auth",
       operation: "rodit.validateConfig",
+      sourceId: "auth/rodit",
       result: "failure",
       resultText: e instanceof Error ? e.message : String(e),
     });
@@ -102,6 +105,7 @@ export async function initRoditAuth(
       {
         component: "auth",
         operation: "rodit.init",
+        sourceId: "auth/rodit",
         result: "error",
         resultText: e instanceof Error ? e.message : String(e),
       },

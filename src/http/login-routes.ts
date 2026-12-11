@@ -137,6 +137,7 @@ export function createLoginRouter(
         {
           component: "auth",
           operation: "login.timestamp",
+          sourceId: "http/login-routes",
           result: "error",
           requestId,
           resultText: e instanceof Error ? e.message : String(e),
@@ -204,6 +205,7 @@ export function createLoginRouter(
         {
           component: "auth",
           operation: "login",
+          sourceId: "http/login-routes",
           result: "error",
           requestId,
           resultText: e instanceof Error ? e.message : String(e),

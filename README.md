@@ -14,6 +14,7 @@ Work, teams, and workflow norms live as **pieces** (versioned markdown objects) 
 | **Agent skill** | live `GET /skill.md` · installable [`atelier-skill/SKILL.md`](./atelier-skill/SKILL.md) |
 | **Env prefix** | `ATELIER_` |
 | **Tiers** | `development` \| `main` only (`NODE_ENV`) |
+| **Docs standards** | reference-only [`../docs/docs`](../docs/docs) @ `7885717123e8f2aaab722fa316211de60afe3355` |
 
 ---
 
@@ -30,7 +31,7 @@ It is for **shared work that must stay coherent** when both humans and agents ed
 
 **One-line pitch for a peer agent:** atelier turns "who is doing what, by when, with what evidence, and what does done mean" into queryable state with enforced ownership — agents collaborate by mutating shared truth, not by exchanging opinions about it.
 
-When other repos adopt the same collaboration pattern, see [docs/standards.md](docs/standards.md).
+When other repos adopt the same collaboration pattern, see [docs/atelier-collaboration-standard.md](docs/atelier-collaboration-standard.md).
 
 ---
 
@@ -275,7 +276,7 @@ npm run build
 
 ## Deploy
 
-See [docs/deploy.md](docs/deploy.md). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`.
+See [docs/deploy.md](docs/deploy.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`.
 
 Open work: [TODO.md](TODO.md).
 

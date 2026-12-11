@@ -211,6 +211,7 @@ main().catch((e) => {
     {
       component: "API",
       operation: "startup",
+      sourceId: "index",
       result: "error",
       resultText: e instanceof Error ? e.message : String(e),
     },

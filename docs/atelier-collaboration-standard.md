@@ -1,6 +1,6 @@
-# Atelier as a coding standard
+# Atelier collaboration standard
 
-When a project adopts **atelier** as its collaboration pattern for people and agents:
+Rules for adopting **atelier** as the collaboration pattern for people and agents:
 
 ## Gate all agent writes to the canonical git store
 

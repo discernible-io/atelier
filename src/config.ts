@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { logger, setLogLevel } from "./logging/logger.js";
+import { configureLogger, logger } from "./logging/logger.js";
 
 export type DeploymentTier = "development" | "main";
 export type GitBackendKind = "local" | "github" | "gitlab";
@@ -27,6 +27,9 @@ export type AtelierConfig = {
   idempotencyDir: string;
   port: number;
   logLevel: string;
+  lokiUrl?: string;
+  lokiBasicAuth?: string;
+  lokiTlsSkipVerify: boolean;
   /** When true, mutating routes require a non-empty base_sha. */
   requireBaseSha: boolean;
   gitBackend: GitBackendKind;
@@ -238,6 +241,12 @@ export function loadConfig(
     idempotencyDir: path.join(dataRoot, "idempotency"),
     port: Number(reader.get("ATELIER_PORT", 8080)),
     logLevel: asString(reader.get("LOG_LEVEL", "info")),
+    lokiUrl: asString(reader.get("LOKI_URL", "")) || undefined,
+    lokiBasicAuth: asString(reader.get("LOKI_BASIC_AUTH", "")) || undefined,
+    lokiTlsSkipVerify: truthy(
+      reader.get("LOKI_TLS_SKIP_VERIFY", "false"),
+      false,
+    ),
     requireBaseSha: truthy(
       reader.get("ATELIER_REQUIRE_BASE_SHA", requireDefault ? "true" : "false"),
       requireDefault,
@@ -297,7 +306,13 @@ export function loadConfig(
   };
 
   validateConfig(config);
-  setLogLevel(config.logLevel);
+  configureLogger({
+    logLevel: config.logLevel,
+    serviceName: config.serviceName,
+    lokiUrl: config.lokiUrl,
+    lokiBasicAuth: config.lokiBasicAuth,
+    lokiTlsSkipVerify: config.lokiTlsSkipVerify,
+  });
   singleton = { reader, config };
   return config;
 }

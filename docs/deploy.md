@@ -65,6 +65,9 @@ Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <act
 | `NEAR_RPC_URL` / `NEAR_CONTRACT_ID` | Chain lookup (defaults in `config/*.json`) |
 | `ATELIER_PASSPORT_*` | Legacy Passport JWT stub (prefer Rodit) |
 | `LOG_LEVEL` | `error` \| `warn` \| `info` \| `debug` |
+| `LOKI_URL` | Optional Loki push URL (Winston transport; omit for console-only) |
+| `LOKI_BASIC_AUTH` | Optional Loki basic auth (host `secrets/secrets.env`) |
+| `LOKI_TLS_SKIP_VERIFY` | `"true"` \| `"false"` — skip Loki TLS verify (development only) |
 
 Non-secret tier defaults: `~/atelier-app/config/{development,main}.json` (mounted at `/app/config`; templates in `atelier/config/examples/`). Env-var map ships in the gate image and is copied into `atelier-app/config/` on init.
 
@@ -85,7 +88,7 @@ docker run --rm -p 8080:8080 \
   atelier
 ```
 
-Health: `GET /health` → `{ status, timestamp }` (via nginx HTTPS in production topology).
+Health: `GET /health` → `{ status, timestamp }` (via nginx HTTPS on the **main** tier topology).
 
 ## Local Podman (this host)
 

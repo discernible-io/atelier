@@ -21,6 +21,7 @@ export type RoditSdk = {
   sendError: AnyFn;
   errorResponse: { sendError: AnyFn };
   logger: {
+    setLogger?: AnyFn;
     info?: AnyFn;
     warn?: AnyFn;
     error?: AnyFn;

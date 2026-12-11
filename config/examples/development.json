@@ -18,5 +18,6 @@
     "SILENT_LOGIN_FAILURES": "false",
     "SESSION_SECRET": "HMAC-session-secret-is-not-set"
   },
-  "LOG_LEVEL": "debug"
+  "LOG_LEVEL": "debug",
+  "LOKI_TLS_SKIP_VERIFY": "false"
 }

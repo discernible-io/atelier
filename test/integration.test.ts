@@ -196,9 +196,13 @@ test("CAS required and error envelope", async () => {
   assert.ok(hist.json.events.length >= 1);
   assert.ok(Array.isArray(hist.json.commits));
 
-  const bogus = await api("POST", `/v1/work/${work.json.piece.id}/events/bogus`, {
-    base_sha: claimed.json.tip,
-  });
+  const bogus = await api(
+    "POST",
+    `/v1/work/${work.json.piece.id}/events/bogus`,
+    {
+      base_sha: claimed.json.tip,
+    },
+  );
   assert.equal(bogus.status, 400);
   assert.equal(bogus.json.error.code, "INVALID_EVENT");
   assert.match(bogus.json.error.message, /unknown event type/);
@@ -320,7 +324,9 @@ test("list docs filter and sort", async () => {
   const unowned = await api("GET", "/v1/pieces?kind=work&owner=&status=Open");
   assert.equal(unowned.status, 200);
   assert.equal(unowned.json.query.owner, "");
-  assert.ok(unowned.json.pieces.every((d: { owner: string }) => d.owner === ""));
+  assert.ok(
+    unowned.json.pieces.every((d: { owner: string }) => d.owner === ""),
+  );
 
   const bad = await api("GET", "/v1/pieces?sort=priority");
   assert.equal(bad.status, 400);
@@ -484,6 +490,17 @@ test("health and openapi", async () => {
   assert.equal(spec.openapi, "3.0.3");
   assert.equal(spec.paths["/health"].get["x-access-level"], "public");
   assert.equal(spec.paths["/v1/tip"].get["x-access-level"], "authenticated");
+  assert.equal(
+    spec.paths["/v1/ops/breakglass"].post["x-access-level"],
+    "privileged",
+  );
+  assert.ok(spec.components.securitySchemes.AtelierPrivilegedRoutes);
+  assert.deepEqual(spec.paths["/v1/ops/breakglass"].post.security, [
+    {
+      BearerAuth: [],
+      AtelierPrivilegedRoutes: ["/v1/ops/breakglass"],
+    },
+  ]);
 
   const s = await fetch(`${base}/api-docs/swagger.json`);
   assert.equal(s.status, 200);
