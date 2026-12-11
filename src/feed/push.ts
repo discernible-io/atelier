@@ -234,7 +234,23 @@ export class FeedPusher {
         "mine",
         100,
       );
-      if (!events.length) continue;
+      // #23: the watcher is never blind — every tick records what the
+      // window held and what matched, even when NOTHING matched (the
+      // "outcomes: [] forever" darkness class from the http:// report).
+      if (!events.length) {
+        stateOutcomes[actor] = [
+          {
+            at: new Date().toISOString(),
+            ok: true,
+            delivered: 0,
+            mode: secret ? ("standard-webhooks" as const) : ("rodit" as const),
+            causeCode: "ok" as const,
+            peerStatus: `matched=0 window=${window.length}`,
+          },
+          ...(stateOutcomes[actor] ?? []),
+        ].slice(0, 10);
+        continue;
+      }
 
       const body = JSON.stringify({ actor, events });
       const mode = secret ? "standard-webhooks" : "rodit";

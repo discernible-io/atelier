@@ -927,7 +927,7 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
     ["create", "claim", "complete", "deleted"],
     "full collision story in one walk",
   );
-  assert.equal(evs[3].close_reason, "Completed");
+  assert.equal(evs[3].close_reason, "Success");
 });
 
 test("restore after deletion surfaces as restored, not create", async () => {

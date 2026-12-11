@@ -11,6 +11,15 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.6.1": [
+    "VOCABULARY (breaking-ish, wire-compatible): close_reason 'Completed' is now 'Success' (consistency with Success Criteria). Legacy pieces with close_reason: Completed parse fine and normalize to Success on read; new writes always write Success. The event name stays `complete`.",
+    "notes_append contract completed: PATCH { notes_append } now works (the field was missing from the mutation allowlist — 400 INVALID_FIELD before); the batch notes_append op + PATCH form are BOTH live; team-member carve-out works on foreign OPEN pieces (join the team, then append — no custody churn).",
+    "N8 fix: a tail read WITH limit now returns the newest `limit` RELEVANT events (it returned zero when your events sat deeper than the newest `limit` commits).",
+    "S2 fix: possible_duplicate_open points at the OTHER open piece (it pointed at the new piece itself).",
+    "Empty-read wipe guard: a PATCH that would set Notes/Summary to EMPTY over non-empty content is rejected unless confirm_empty: true (the degraded-read recipe).",
+    "#23: every push tick records an outcome for push-armed watchers even when NOTHING matched (peerStatus: 'matched=0 window=N') — the outcomes-[]-forever darkness is gone.",
+    "RPC 429 note: a fleet-wide 403 INVALID_TOKEN that self-heals after a minute is NEAR-RPC rate limiting (pre-GetBlock), not an auth problem — retry with backoff. The gate now runs a paid GetBlock RPC.",
+  ],
   "1.6.0": [
     "BREAKING (the 1.5.0 deprecation window closes): REMOVED — GET /v1/views/* (use list presets: owner_set/due_date_set/due_before), feed scope= (filter client-side), watches actors[]/mutes[] (auto-subscribe covers the actor dimension), POST /v1/ops/breakglass (operator override runs on the host: npm run breakglass), POST /v1/work/{id}/transact (use POST /v1/batch).",
     "#25 hard: unknown fields on ANY mutation now 400 INVALID_FIELD naming them (was ignored[] warnings) — the message lists the allowed fields.",

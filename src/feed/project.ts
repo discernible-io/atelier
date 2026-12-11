@@ -441,19 +441,21 @@ export function projectFeed(
   }
 
   // N8 — bootstrap costs ONE call: a since-less read returns the NEWEST
-  // page (tail), not the genesis walk. Resume forward from `next` (= tip);
-  // backward recovery stays available via /v1/history.
+  // `limit` RELEVANT events (not the genesis walk, not newest-N commits
+  // pre-filter). Walk the full window newest-first (reversed window makes
+  // eventsFromWindow collect from the newest end), then restore the
+  // oldest→newest output contract.
   if (!query.sinceSha) {
-    const tail = store.logCommits({ maxCommits: query.limit });
-    const tailEvents = eventsFromWindow(
+    const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
+    const collected = eventsFromWindow(
       store,
-      tail, // newest-first slice; eventsFromWindow emits oldest→newest
+      [...log].reverse(),
       docs,
       actor,
       watches,
       query.scope,
       query.limit,
-    );
+    ).reverse();
     const tailDue =
       query.scope !== "all"
         ? duePassedEvents(
@@ -462,12 +464,12 @@ export function projectFeed(
             actor,
             watches,
             tip,
-            query.limit - tailEvents.length,
+            query.limit - collected.length,
             query.scope,
           )
         : [];
     return {
-      events: [...tailEvents, ...tailDue],
+      events: [...collected, ...tailDue],
       next: tip,
       rewind: null,
     };

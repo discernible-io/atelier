@@ -2,7 +2,7 @@
 
 export const WORKFLOW_STATUSES = ["Open", "Closed"] as const;
 export const WORKFLOW_CLOSE_REASONS = [
-  "Completed",
+  "Success",
   "Authoritative",
   "Abandoned",
   "Duplicated",
@@ -32,8 +32,8 @@ export const WORKFLOW_SPEC: WorkflowSpec = {
   transitions: [
     "create → Open",
     "complete|abandon|duplicate → Closed",
-    "communicate: Completed → Authoritative",
-    "unsatisfactory: Completed|Authoritative|Abandoned → Open",
+    "communicate: Success → Authoritative",
+    "unsatisfactory: Success|Authoritative|Abandoned → Open",
   ],
 };
 

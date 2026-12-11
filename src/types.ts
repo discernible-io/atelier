@@ -1,6 +1,6 @@
 export type Status = "Open" | "Closed";
 export type CloseReason =
-  | "Completed"
+  | "Success"
   | "Authoritative"
   | "Abandoned"
   | "Duplicated";

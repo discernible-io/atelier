@@ -23,7 +23,8 @@ function isStatus(v: unknown): v is Status {
 
 function isCloseReason(v: unknown): v is CloseReason {
   return (
-    v === "Completed" ||
+    v === "Success" ||
+    v === "Completed" || // legacy pre-1.6.1 value — normalized to Success
     v === "Authoritative" ||
     v === "Abandoned" ||
     v === "Duplicated"
@@ -134,7 +135,9 @@ export function normalizeFrontmatter(
     close_reason:
       close === null || close === undefined || close === ""
         ? null
-        : (close as CloseReason),
+        : (close as string) === "Completed"
+          ? "Success" // legacy pre-1.6.1 value — normalized on read
+          : (close as CloseReason),
     rodit_id,
     owner,
     user: asString(data.user),

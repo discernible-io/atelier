@@ -35,15 +35,15 @@ export function assertWorkEventTransition(
     const ok =
       fm.status === "Closed" &&
       fm.close_reason !== "Duplicated" &&
-      (fm.close_reason === "Completed" ||
+      (fm.close_reason === "Success" ||
         fm.close_reason === "Authoritative" ||
         fm.close_reason === "Abandoned");
     if (!ok) {
       throw new GateError(
         "invalid_event",
         fm.status === "Open"
-          ? `unsatisfactory requires Closed/Completed, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`
-          : `unsatisfactory requires Closed/Completed, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`,
+          ? `unsatisfactory requires Closed/Success, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`
+          : `unsatisfactory requires Closed/Success, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`,
         400,
       );
     }
@@ -51,10 +51,10 @@ export function assertWorkEventTransition(
   }
 
   if (eventType === "communicate") {
-    if (fm.status !== "Closed" || fm.close_reason !== "Completed") {
+    if (fm.status !== "Closed" || fm.close_reason !== "Success") {
       throw new GateError(
         "invalid_event",
-        `communicate requires Closed/Completed (current: ${state})`,
+        `communicate requires Closed/Success (current: ${state})`,
         400,
       );
     }

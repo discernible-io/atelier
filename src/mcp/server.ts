@@ -168,7 +168,7 @@ async function main() {
       owner: z.string().optional(),
       status: z.enum(["Open", "Closed"]).optional(),
       close_reason: z
-        .enum(["Completed", "Authoritative", "Abandoned", "Duplicated", ""])
+        .enum(["Success", "Authoritative", "Abandoned", "Duplicated", ""])
         .optional(),
       team: z.string().optional(),
       user: z.string().optional(),

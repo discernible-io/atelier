@@ -30,7 +30,7 @@ test("teaching: communicate on Open states required state", () => {
     (e: unknown) =>
       e instanceof GateError &&
       e.code === "invalid_event" &&
-      /communicate requires Closed\/Completed/.test(e.message) &&
+      /communicate requires Closed\/Success/.test(e.message) &&
       /current: Open/.test(e.message),
   );
 });
@@ -51,12 +51,12 @@ test("teaching: complete on Closed names Open requirement", () => {
     () =>
       assertWorkEventTransition(
         "complete",
-        fm({ status: "Closed", close_reason: "Completed" }),
+        fm({ status: "Closed", close_reason: "Success" }),
       ),
     (e: unknown) =>
       e instanceof GateError &&
       e.code === "invalid_event" &&
       /complete requires Open/.test(e.message) &&
-      /Closed\/Completed/.test(e.message),
+      /Closed\/Success/.test(e.message),
   );
 });

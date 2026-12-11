@@ -50,7 +50,7 @@ const sample = [
     team: "platform",
     due_date: "2026-01-01",
     status: "Closed",
-    close_reason: "Completed",
+    close_reason: "Success",
     events: [
       { at: "2026-01-01T00:00:00.000Z", by: "bob", type: "create" },
       { at: "2026-02-01T00:00:00.000Z", by: "bob", type: "complete" },

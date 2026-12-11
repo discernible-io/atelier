@@ -112,11 +112,11 @@ test("#25: unknown fields named in ignored[], batch rejects them outright", asyn
     summary: "s",
     success_criteria: "sc",
     base_sha: tip,
-    notes_append: "not a field yet",
+    bogus_field: "not a field",
   });
   assert.equal(r.status, 400);
   assert.equal(r.json.error.code, "INVALID_FIELD");
-  assert.match(r.json.error.message, /notes_append/);
+  assert.match(r.json.error.message, /bogus_field/);
   assert.match(r.json.error.message, /allowed/); // the error teaches the fix
 
   // Strict surface: batch rejects unknown op keys by name.

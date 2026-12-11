@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.6.0
+version: 1.6.1
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.6.0**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.6.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -97,7 +97,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Edit | `PATCH /v1/work/{id}` (must already be `owner`; send `if_match` = the piece's `rev` to guard against clobbering newer changes; WORKFLOW owner is `atelier` — agents cannot patch it) |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
-| Reopen | `unsatisfactory` from `Closed`/`Completed`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed piece. `Duplicated` never reopens (it points at the surviving piece) |
+| Reopen | `unsatisfactory` from `Closed`/`Success`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed piece. `Duplicated` never reopens (it points at the surviving piece) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) → `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. |
 
 ---
@@ -198,17 +198,17 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 | Results baton | `user` (nickname; optional `(actorId)` suffix maps to allowlisted holder — auto-added to their feed watches on `complete` / `communicate`) |
 | Done | success criteria → event `complete` |
 | Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
-| Authoritative | work: event `communicate` (Completed → Authoritative); teams/`WORKFLOW`: seeded Closed/Authoritative |
-| Reopen | event `unsatisfactory` (Completed/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |
+| Authoritative | work: event `communicate` (Success → Authoritative); teams/`WORKFLOW`: seeded Closed/Authoritative |
+| Reopen | event `unsatisfactory` (Success/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |
 | Priority | earlier `due_date` (no P-levels) |
 | Unplanned backlog | `Open` + empty `owner` + empty `due_date` |
 | Planned backlog | `Open` + empty `owner` + `due_date` set |
 | Active | `Open` + `owner` + `due_date` |
 | Stop early | `abandon` / `duplicate` |
 
-Statuses: `Open` | `Closed`. Close reasons: `Completed` | `Authoritative` | `Abandoned` | `Duplicated`.  
-`communicate` requires Closed/Completed → Closed/Authoritative.  
-`unsatisfactory` returns Completed|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; `Duplicated` never reopens.  
+Statuses: `Open` | `Closed`. Close reasons: `Success` | `Authoritative` | `Abandoned` | `Duplicated`.  
+`communicate` requires Closed/Success → Closed/Authoritative.  
+`unsatisfactory` returns Success|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; `Duplicated` never reopens.  
 Body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.
 
 ---
@@ -347,4 +347,4 @@ HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.6.0**
+- Cache this skill below version **1.6.1**

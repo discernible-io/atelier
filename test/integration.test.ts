@@ -217,7 +217,7 @@ test("CAS required and error envelope", async () => {
   );
   assert.equal(done.status, 200);
   assert.equal(done.json.piece.status, "Closed");
-  assert.equal(done.json.piece.close_reason, "Completed");
+  assert.equal(done.json.piece.close_reason, "Success");
 
   const forged = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     approved_by: "bob",

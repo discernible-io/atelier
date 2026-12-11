@@ -185,6 +185,8 @@ export type PatchWorkInput = {
   if_match?: string;
   /** N6/#24: atomic append to Notes (team members may append to Open pieces they don't own). */
   notes_append?: string;
+  /** Required confirmation when a whole-field write would EMPTY non-empty content. */
+  confirm_empty?: boolean;
   owner?: string;
   user?: string;
   team?: string;
@@ -628,6 +630,13 @@ export class AtelierService {
         applied.push("claim");
       } else if (step.op === "patch") {
         const f = batchOpFields(step);
+        if (f.notes_append !== undefined) {
+          throw new GateError(
+            "invalid_piece",
+            "use the notes_append batch op for appends (op: notes_append, text: ...) — not patch fields",
+            400,
+          );
+        }
         assertCanAct(actor, current, "edit");
         this.assertOwnerPrincipal(f.owner);
         const nextApproved =
@@ -743,7 +752,7 @@ export class AtelierService {
         };
         if (eventType === "complete") {
           fm.status = "Closed";
-          fm.close_reason = "Completed";
+          fm.close_reason = "Success";
         } else if (eventType === "abandon") {
           fm.status = "Closed";
           fm.close_reason = "Abandoned";
@@ -1229,8 +1238,10 @@ export class AtelierService {
       sha,
       warnings: [
         ...overdueWarning(doc.frontmatter),
+        // S2: match against the PRE-WRITE list — the fresh list contains the
+        // new piece itself, making the warning self-referential.
         ...duplicateCreateWarnings(
-          this.listAll(),
+          built.existing,
           built.fm.team,
           built.body.summary,
         ),
@@ -1248,6 +1259,7 @@ export class AtelierService {
     fm: Frontmatter;
     body: PieceBody;
     changes: { path: string; content: string }[];
+    existing: AtelierPiece[];
   } {
     const user = typeof input.user === "string" ? input.user.trim() : "";
     // Zero-ceremony default: simple work needs no team setup — land on the
@@ -1281,6 +1293,8 @@ export class AtelierService {
 
     const existing = this.listAll();
     const id = newDocId(existing.map((d) => d.frontmatter.id));
+    // S2: `existing` is the PRE-WRITE list — createWork's duplicate warning
+    // needs it (the fresh list contains the new piece itself).
     const owner = input.owner ?? "";
     if (owner && owner !== actor) {
       throw new GateError(
@@ -1331,7 +1345,7 @@ export class AtelierService {
       });
     }
 
-    return { fm, body, changes };
+    return { fm, body, changes, existing };
   }
 
   createTeam(
@@ -1611,6 +1625,22 @@ export class AtelierService {
       }
     }
 
+    // Empty-read wipe guard (the 17:18Z recipe): a degraded GET must not
+    // become an empty-content write. Whole-field emptying of non-empty
+    // content requires confirm_empty.
+    if (
+      !breakglass &&
+      input.confirm_empty !== true &&
+      ((input.notes === "" && doc.body.notes) ||
+        (input.summary === "" && doc.body.summary))
+    ) {
+      throw new GateError(
+        "invalid_piece",
+        "this PATCH would set Notes/Summary to EMPTY on non-empty content — if you read empty content, your read was degraded: re-read the piece first; to clear intentionally, resend with confirm_empty: true",
+        400,
+      );
+    }
+
     const nextApprovedBy =
       input.approved_by !== undefined
         ? input.approved_by === ""
@@ -1788,7 +1818,7 @@ export class AtelierService {
     switch (eventType) {
       case "complete":
         fm.status = "Closed";
-        fm.close_reason = "Completed";
+        fm.close_reason = "Success";
         break;
       case "abandon":
         fm.status = "Closed";

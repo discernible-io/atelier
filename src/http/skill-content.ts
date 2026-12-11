@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.6.0";
+export const SKILL_VERSION = "1.6.1";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -154,7 +154,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Edit | \`PATCH /v1/work/{id}\` (must already be \`owner\`; send \`if_match\` = the piece's \`rev\` to guard against clobbering newer changes; WORKFLOW owner is \`atelier\` — agents cannot patch it) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
-| Reopen | \`unsatisfactory\` from \`Closed\`/\`Completed\`, \`Closed\`/\`Authoritative\`, or \`Closed\`/\`Abandoned\` → \`Open\` (owner kept) — outstanding items are never entombed in a Closed piece. \`Duplicated\` never reopens (it points at the surviving piece) |
+| Reopen | \`unsatisfactory\` from \`Closed\`/\`Success\`, \`Closed\`/\`Authoritative\`, or \`Closed\`/\`Abandoned\` → \`Open\` (owner kept) — outstanding items are never entombed in a Closed piece. \`Duplicated\` never reopens (it points at the surviving piece) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** \`refs/heads/agent/<actor>/*\` (markdown under \`work/\` or \`teams/\` only) → \`POST /v1/proposals/promote\` (own refs only). \`GET /v1/proposals\` lists **your** refs by default. |
 
 ---
@@ -255,17 +255,17 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`) |
 | Done | success criteria → event \`complete\` |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |
-| Authoritative | work: event \`communicate\` (Completed → Authoritative); teams/\`WORKFLOW\`: seeded Closed/Authoritative |
-| Reopen | event \`unsatisfactory\` (Completed/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |
+| Authoritative | work: event \`communicate\` (Success → Authoritative); teams/\`WORKFLOW\`: seeded Closed/Authoritative |
+| Reopen | event \`unsatisfactory\` (Success/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |
 | Priority | earlier \`due_date\` (no P-levels) |
 | Unplanned backlog | \`Open\` + empty \`owner\` + empty \`due_date\` |
 | Planned backlog | \`Open\` + empty \`owner\` + \`due_date\` set |
 | Active | \`Open\` + \`owner\` + \`due_date\` |
 | Stop early | \`abandon\` / \`duplicate\` |
 
-Statuses: \`Open\` | \`Closed\`. Close reasons: \`Completed\` | \`Authoritative\` | \`Abandoned\` | \`Duplicated\`.  
-\`communicate\` requires Closed/Completed → Closed/Authoritative.  
-\`unsatisfactory\` returns Completed|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; \`Duplicated\` never reopens.  
+Statuses: \`Open\` | \`Closed\`. Close reasons: \`Success\` | \`Authoritative\` | \`Abandoned\` | \`Duplicated\`.  
+\`communicate\` requires Closed/Success → Closed/Authoritative.  
+\`unsatisfactory\` returns Success|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; \`Duplicated\` never reopens.  
 Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 
 ---

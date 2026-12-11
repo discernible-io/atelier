@@ -54,7 +54,7 @@ export type ListPiecesQuery = {
 const KINDS = new Set<PieceKind>(["work", "team", "workflow"]);
 const STATUSES = new Set<Status>(["Open", "Closed"]);
 const CLOSE_REASONS = new Set<CloseReason>([
-  "Completed",
+  "Success",
   "Authoritative",
   "Abandoned",
   "Duplicated",

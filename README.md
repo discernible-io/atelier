@@ -78,7 +78,7 @@ Documents move through `Open` → `Closed` with typed events — you cannot quie
 | `abandon` | Dropped / blocked for good |
 | `duplicate` | Must name the surviving piece |
 | `unsatisfactory` | Reopens completed work; objection stays in the event trail |
-| `communicate` | Promote `Completed` → `Authoritative` (normative seal) |
+| `communicate` | Promote `Success` → `Authoritative` (normative seal) |
 
 The event log **is** the status meeting. Disagreement has a protocol: fire `unsatisfactory` — consensus is not required to move on; the record remembers. Priority is simply earliest `due_date` — no P1/P2 conventions to argue about.
 
@@ -149,19 +149,20 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
 | Nickname | `user` (freeform; not allowlisted) |
-| Done | `## Success Criteria` → event `complete` |
+| Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
+| Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
 | Approve | PATCH `approved_by` to own actor id |
-| Authoritative | event `communicate` (`Completed` → `Authoritative`) |
+| Authoritative | event `communicate` (`Success` → `Authoritative`) |
 | Priority | earlier `due_date` wins (no priority field) |
 | Backlog | `Open` + empty `owner` |
 | Active | `Open` + `owner` + `due_date` (anti-zombie) |
 | Kill early | `abandon` / `duplicate` |
 
 **Statuses:** `Open` \| `Closed`  
-**Close reasons:** `Completed` \| `Authoritative` \| `Abandoned` \| `Duplicated`
+**Close reasons:** `Success` \| `Authoritative` \| `Abandoned` \| `Duplicated`
 
-`communicate` only from `Closed`/`Completed` → `Closed`/`Authoritative`.  
-`unsatisfactory` returns `Completed`\|`Authoritative` → `Open` (owner kept); User or Owner may fire it.
+`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative`.  
+`unsatisfactory` returns `Success`\|`Authoritative` → `Open` (owner kept); User or Owner may fire it.
 
 ### Agents propose; the gate promotes
 

@@ -65,7 +65,7 @@ test("batch without id: create_work first op, later ops apply to the created pie
   );
   assert.deepEqual(out.applied, ["create_work", "claim", "event:complete"]);
   assert.equal(out.doc.frontmatter.status, "Closed");
-  assert.equal(out.doc.frontmatter.close_reason, "Completed");
+  assert.equal(out.doc.frontmatter.close_reason, "Success");
   assert.equal(out.doc.frontmatter.owner, "alice");
   // ONE commit for the whole suite.
   const commits = service.repo.logCommits({ maxCommits: 3 });
