@@ -1,12 +1,12 @@
 import matter from "gray-matter";
 import {
-  type AtelierPiece,
   type AtelierEvent,
+  type AtelierPiece,
   type CloseReason,
-  type PieceKind,
-  type PieceBody,
   type Frontmatter,
   GateError,
+  type PieceBody,
+  type PieceKind,
   type Status,
 } from "../types.js";
 
@@ -74,10 +74,7 @@ export function extractSections(markdownBody: string): PieceBody {
 
   for (const h of REQUIRED_HEADINGS) {
     if (!(h in sections)) {
-      throw new GateError(
-        "invalid_piece",
-        `Missing required heading ## ${h}`,
-      );
+      throw new GateError("invalid_piece", `Missing required heading ## ${h}`);
     }
   }
 
@@ -162,10 +159,7 @@ export function parsePiece(path: string, raw: string): AtelierPiece {
   return { path, frontmatter, body, raw };
 }
 
-export function renderPiece(
-  frontmatter: Frontmatter,
-  body: PieceBody,
-): string {
+export function renderPiece(frontmatter: Frontmatter, body: PieceBody): string {
   // js-yaml rejects `undefined`; coerce so missing fields never 500.
   const data = {
     id: frontmatter.id ?? "",

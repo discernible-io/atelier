@@ -1,8 +1,8 @@
 import type {
   AtelierPiece,
   CloseReason,
-  PieceKind,
   EventType,
+  PieceKind,
   Status,
 } from "../types.js";
 import { GateError } from "../types.js";

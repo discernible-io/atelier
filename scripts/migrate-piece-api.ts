@@ -32,10 +32,7 @@ function rewriteMarkdown(text: string): string {
     "(docs[], teams[], prefixes[], mutes[], actors[])",
     "(pieces[], teams[], prefixes[], mutes[], actors[])",
   );
-  out = out.replaceAll(
-    "watches store (docs[],",
-    "watches store (pieces[],",
-  );
+  out = out.replaceAll("watches store (docs[],", "watches store (pieces[],");
   return out;
 }
 
@@ -162,7 +159,7 @@ function pushToBare(): { ok: boolean; out: string } {
       hookPath,
       `#!/bin/sh\nexec node '${hostCli.replace(/'/g, "'\\''")}'\n`,
       "utf8",
-      );
+    );
     fs.chmodSync(hookPath, 0o755);
   }
   const push = git(["push", bareDir, "HEAD:main"]);

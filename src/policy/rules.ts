@@ -54,10 +54,7 @@ export function assertAntiZombie(fm: Frontmatter): void {
     );
   }
   if (fm.status === "Closed" && !fm.close_reason) {
-    throw new GateError(
-      "invalid_piece",
-      "Closed pieces require close_reason",
-    );
+    throw new GateError("invalid_piece", "Closed pieces require close_reason");
   }
   if (fm.status === "Open" && fm.close_reason) {
     throw new GateError(

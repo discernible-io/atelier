@@ -241,7 +241,9 @@ test("feed is scoped per actor: bob sees alice's doc only after touching it", as
 
   const f = await feed(t, bobAuth);
   assert.ok(
-    !f.json.events.some((e: { piece: string }) => e.piece === other.json.piece.id),
+    !f.json.events.some(
+      (e: { piece: string }) => e.piece === other.json.piece.id,
+    ),
   );
 });
 
@@ -343,7 +345,9 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
   assert.equal(w2.status, 200);
   const f2 = await feed(t, bobAuth);
   assert.ok(
-    !f2.json.events.some((e: { piece: string }) => e.piece === d1.json.piece.id),
+    !f2.json.events.some(
+      (e: { piece: string }) => e.piece === d1.json.piece.id,
+    ),
   );
 });
 
