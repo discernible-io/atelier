@@ -1013,7 +1013,6 @@ export class AtelierService {
         (type === "claim" || type === "patch") &&
         prevOwner !== undefined &&
         prevOwner !== "" &&
-        prevOwner !== actor &&
         fm.owner !== "" &&
         fm.owner !== prevOwner
           ? "handover"

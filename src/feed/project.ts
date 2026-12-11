@@ -330,12 +330,14 @@ export function eventsFromWindow(
         }
       } else {
         const added = newestAddedEventType(parentFm?.fm ?? null, state.fm);
-        if (added) {
-          type = added;
-        } else if (parentFm && parentFm.fm.owner !== state.fm.owner) {
+        if (parentFm && parentFm.fm.owner && parentFm.fm.owner !== state.fm.owner) {
           // Ownership transfer — the handover label (I1): the status story
-          // shows who took over without archaeology.
+          // shows who took over without archaeology. Owner-diff wins over
+          // the events[] tail label (a patch that transfers IS a handover).
+          // Unowned -> owned is a plain claim (nothing was handed over).
           type = "handover";
+        } else if (added) {
+          type = added;
         } else {
           type = "patch";
         }
@@ -577,11 +579,12 @@ export function pieceCommitHistory(
       type = "patch";
     } else {
       const added = newestAddedEventType(parent?.fm ?? null, state.fm);
-      if (added) {
-        type = added;
-      } else if (parent && parent.fm.owner !== state.fm.owner) {
-        // I1: ownership transfer carries the handover label.
+      if (parent && parent.fm.owner && parent.fm.owner !== state.fm.owner) {
+        // I1: ownership transfer carries the handover label (owner-diff
+        // wins over the events[] tail label). Unowned -> owned = claim.
         type = "handover";
+      } else if (added) {
+        type = added;
       } else {
         type = "patch";
       }
