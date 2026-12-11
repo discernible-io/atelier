@@ -40,6 +40,8 @@ export type Frontmatter = {
   approved_by: string | null;
   inspired_by: string | null;
   duplicate_of: string | null;
+  /** Machine cycle key (work pieces materialized from the cycle programme). */
+  cycle: string | null;
   events: AtelierEvent[];
 };
 
@@ -71,6 +73,7 @@ export type GateErrorCode =
   | "invalid_due_date"
   | "unknown_actor"
   | "unknown_team"
+  | "not_team_member"
   | "workflow_drift"
   | "idempotency_conflict"
   | "invalid_signature";

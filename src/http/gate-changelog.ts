@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.4.0": [
+    "Cycle programme as code authority: meta/cycles.md (id CYCLES, kind workflow) seeded + drift-repaired at boot; GET /v1/workflow/drift covers both mirrors. Teams adopt it with POST /v1/teams cycles:true — 10 unowned work pieces (frontmatter cycle:<key>, filterable via list query) in one commit.",
+    "Join⇒claim: POST /v1/teams/{id}/join claims an unowned cycle (cycle_id explicit, else earliest-due; due_date optional, default today+14d). All cycles owned → roster join with warning no_cycle_claimed. Response carries claimed_cycle_id.",
+    "Team-scoped claiming: claiming (and PATCH owner transfer) requires membership in the work's team roster — join first (self-service). System team atelier is membership-exempt and POST /v1/work team is now OPTIONAL (defaults to atelier) — zero-ceremony simple work.",
+    "Knowledge Management: the owner of the team's knowledge-management cycle may edit the team piece (it is the team's Supporting Documentation).",
+  ],
   "1.3.8": [
     "Views: GET /v1/views/overdue-planned (planned backlog past due) and stale-claims (owned Open with stale_claim warning — 14d owner inactivity from events + git history).",
     "POST /v1/work warnings: possible_duplicate_open:<id> when same-team Open summary looks like a duplicate (non-blocking).",

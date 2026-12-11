@@ -44,7 +44,14 @@ type ActorRecord = { watches: FeedWatches; hmacSecret?: string };
 type WatchFile = { actors: Record<string, ActorRecord> };
 
 export function emptyWatches(): FeedWatches {
-  return { pieces: [], teams: [], prefixes: [], actors: [], mutes: [], push: {} };
+  return {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: {},
+  };
 }
 
 function sanitizeStringArray(input: unknown): string[] {

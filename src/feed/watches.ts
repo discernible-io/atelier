@@ -34,10 +34,7 @@ function stringArray(input: unknown, field: string): string[] {
   const out: string[] = [];
   for (const raw of input) {
     if (typeof raw !== "string") {
-      throw new GateError(
-        "invalid_piece",
-        `${field} entries must be strings`,
-      );
+      throw new GateError("invalid_piece", `${field} entries must be strings`);
     }
     const v = raw.trim();
     if (!v) continue;

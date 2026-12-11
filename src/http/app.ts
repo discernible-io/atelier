@@ -451,8 +451,15 @@ export function createApp(
           ? canonicalRequest("create_team", req.body)
           : undefined,
         signingRoditId: roditIdOf(req),
+        cycles: req.body.cycles === true,
       });
-      res.status(201).json({ tip: out.sha, piece: publicPiece(out.doc) });
+      res.status(201).json({
+        tip: out.sha,
+        piece: publicPiece(out.doc),
+        ...(out.created.length
+          ? { created: out.created.map((d) => publicPiece(d)) }
+          : {}),
+      });
     } catch (e) {
       next(e);
     }
@@ -464,8 +471,17 @@ export function createApp(
         actorOf(req),
         req.params.id,
         req.body.base_sha ?? "",
+        {
+          cycle_id: req.body.cycle_id,
+          due_date: req.body.due_date,
+        },
       );
-      res.json({ tip: out.sha, piece: publicPiece(out.doc) });
+      res.json({
+        tip: out.sha,
+        piece: publicPiece(out.doc),
+        claimed_cycle_id: out.claimed_cycle_id,
+        warnings: out.warnings,
+      });
     } catch (e) {
       next(e);
     }

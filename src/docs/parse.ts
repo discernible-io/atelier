@@ -1,12 +1,12 @@
 import matter from "gray-matter";
 import {
-  type AtelierPiece,
   type AtelierEvent,
+  type AtelierPiece,
   type CloseReason,
-  type PieceKind,
-  type PieceBody,
   type Frontmatter,
   GateError,
+  type PieceBody,
+  type PieceKind,
   type Status,
 } from "../types.js";
 
@@ -74,10 +74,7 @@ export function extractSections(markdownBody: string): PieceBody {
 
   for (const h of REQUIRED_HEADINGS) {
     if (!(h in sections)) {
-      throw new GateError(
-        "invalid_piece",
-        `Missing required heading ## ${h}`,
-      );
+      throw new GateError("invalid_piece", `Missing required heading ## ${h}`);
     }
   }
 
@@ -146,6 +143,7 @@ export function normalizeFrontmatter(
     approved_by: asNullableString(data.approved_by),
     inspired_by: asNullableString(data.inspired_by),
     duplicate_of: asNullableString(data.duplicate_of),
+    cycle: asNullableString(data.cycle),
     events,
   };
 
@@ -162,10 +160,7 @@ export function parsePiece(path: string, raw: string): AtelierPiece {
   return { path, frontmatter, body, raw };
 }
 
-export function renderPiece(
-  frontmatter: Frontmatter,
-  body: PieceBody,
-): string {
+export function renderPiece(frontmatter: Frontmatter, body: PieceBody): string {
   // js-yaml rejects `undefined`; coerce so missing fields never 500.
   const data = {
     id: frontmatter.id ?? "",
@@ -180,6 +175,7 @@ export function renderPiece(
     approved_by: frontmatter.approved_by ?? null,
     inspired_by: frontmatter.inspired_by ?? null,
     duplicate_of: frontmatter.duplicate_of ?? null,
+    cycle: frontmatter.cycle ?? null,
     events: frontmatter.events ?? [],
   };
   const bodyMd = [
@@ -206,6 +202,7 @@ export function renderPiece(
 export function pathFor(kind: PieceKind, id: string): string {
   if (kind === "workflow") {
     if (id === "GATE_CHANGELOG") return "meta/gate-changelog.md";
+    if (id === "CYCLES") return "meta/cycles.md";
     return "meta/workflow.md";
   }
   if (kind === "team") return `teams/${id}.md`;

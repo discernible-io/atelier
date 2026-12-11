@@ -1,8 +1,8 @@
 import type {
   AtelierPiece,
   CloseReason,
-  PieceKind,
   EventType,
+  PieceKind,
   Status,
 } from "../types.js";
 import { GateError } from "../types.js";
@@ -36,6 +36,8 @@ export type ListPiecesQuery = {
   rodit_id?: string;
   /** Exact approved_by; empty string matches null. */
   approved_by?: string;
+  /** Exact machine cycle key; empty string matches null. */
+  cycle?: string;
   due_date?: string;
   /** Inclusive: due_date <= due_before (docs with null due_date excluded). */
   due_before?: string;
@@ -131,6 +133,9 @@ export function parseListPiecesQuery(
     if (ab !== undefined) q.approved_by = ab;
   }
 
+  const cycle = firstString(raw.cycle);
+  if (cycle !== undefined) q.cycle = cycle;
+
   const due_date = firstString(raw.due_date);
   if (due_date !== undefined) q.due_date = due_date;
 
@@ -196,6 +201,10 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   if (q.approved_by !== undefined) {
     const want = q.approved_by === "" ? null : q.approved_by;
     if (fm.approved_by !== want) return false;
+  }
+  if (q.cycle !== undefined) {
+    const want = q.cycle === "" ? null : q.cycle;
+    if ((fm.cycle ?? null) !== want) return false;
   }
   if (q.due_date !== undefined && fm.due_date !== q.due_date) return false;
   if (q.due_before !== undefined) {

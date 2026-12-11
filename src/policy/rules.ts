@@ -35,6 +35,39 @@ export function assertFireableEventType(
 
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Boot-seeded system team — membership-exempt (every allowlisted actor is implicitly a member). */
+export const SYSTEM_TEAM_ID = "atelier";
+
+const DEFAULT_JOIN_DUE_DAYS = 14;
+
+/** Default due_date for claims made without an explicit one (join⇒claim). */
+export function defaultDueDate(now = new Date()): string {
+  const d = new Date(now.getTime() + DEFAULT_JOIN_DUE_DAYS * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Claiming is team-scoped: the claimant must be on the team's Links roster
+ * (or claim within the membership-exempt system team). Joining is the only
+ * ceremony, and it is self-service.
+ */
+export function assertCanClaimWork(
+  actor: string,
+  fm: Frontmatter,
+  teamMembers: string[] | undefined,
+): void {
+  if (fm.team === SYSTEM_TEAM_ID) return;
+  // No team piece on disk (bootstrap repositories) — membership cannot be
+  // verified, so we do not invent a veto here. assertTeamExists gates creation.
+  if (teamMembers === undefined) return;
+  if (teamMembers.includes(actor)) return;
+  throw new GateError(
+    "not_team_member",
+    `only team members may claim: join team ${fm.team} first (POST /v1/teams/${fm.team}/join)`,
+    403,
+  );
+}
+
 export function assertDueDateFormat(due: string | null): void {
   if (due === null) return;
   if (!DUE_RE.test(due)) {
@@ -54,10 +87,7 @@ export function assertAntiZombie(fm: Frontmatter): void {
     );
   }
   if (fm.status === "Closed" && !fm.close_reason) {
-    throw new GateError(
-      "invalid_piece",
-      "Closed pieces require close_reason",
-    );
+    throw new GateError("invalid_piece", "Closed pieces require close_reason");
   }
   if (fm.status === "Open" && fm.close_reason) {
     throw new GateError(
@@ -100,14 +130,19 @@ export type AuthzAction =
 /**
  * Owner-gated edits with carve-outs:
  * - claim_self: any allowlisted actor may take ownership of work
+ *   (team membership scoped by the service via assertCanClaimWork)
  * - owner == actor: edit / owner events
  * - empty owner (non-claim): reject — claim first
  * - unsatisfactory: owner or user
+ * - additionalEditors: actor ids granted edit/event_owner by policy outside
+ *   this doc's owner field (e.g. the knowledge-management cycle owner may
+ *   edit the team piece — it is the team's Supporting Documentation)
  */
 export function assertCanAct(
   actor: string,
   doc: AtelierPiece,
   action: AuthzAction,
+  additionalEditors: string[] = [],
 ): void {
   const { owner, user } = doc.frontmatter;
 
@@ -131,7 +166,7 @@ export function assertCanAct(
       403,
     );
   }
-  if (actor !== owner) {
+  if (actor !== owner && !additionalEditors.includes(actor)) {
     throw new GateError(
       "not_owner",
       "only the owner may modify this piece",

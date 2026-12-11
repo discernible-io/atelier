@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { loadConfig, resolveConfigDir } from "../src/config.js";
 
 const repoRoot = path.resolve(
@@ -48,6 +48,9 @@ test("resolveConfigDir prefers ATELIER_CONFIG_DIR then sibling atelier-app", () 
 
   const sibling = path.resolve(repoRoot, "../atelier-app/config");
   if (fs.existsSync(path.join(sibling, "development.json"))) {
-    assert.equal(resolveConfigDir({ NODE_ENV: "development" }, "development"), sibling);
+    assert.equal(
+      resolveConfigDir({ NODE_ENV: "development" }, "development"),
+      sibling,
+    );
   }
 });

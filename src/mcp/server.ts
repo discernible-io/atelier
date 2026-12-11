@@ -306,6 +306,7 @@ async function main() {
       success_criteria: z.string(),
       base_sha: z.string(),
       owner: z.string().optional(),
+      cycles: z.boolean().optional(),
       idempotency_key: z.string().optional(),
     },
     async (input) => {
@@ -317,9 +318,16 @@ async function main() {
           successCriteria: input.success_criteria,
           base_sha: input.base_sha,
           owner: input.owner,
+          cycles: input.cycles,
           idempotency_key: input.idempotency_key,
         });
-        return ok({ tip: out.sha, piece: publicPiece(out.doc) });
+        return ok({
+          tip: out.sha,
+          piece: publicPiece(out.doc),
+          ...(out.created.length
+            ? { created: out.created.map((d) => publicPiece(d)) }
+            : {}),
+        });
       } catch (e) {
         return toolError(e);
       }
@@ -328,15 +336,25 @@ async function main() {
 
   server.tool(
     "join_team",
-    desc("join_team", "Join team (self)"),
+    desc("join_team", "Join team (self) + claim a free cycle"),
     {
       id: z.string(),
       base_sha: z.string(),
+      cycle_id: z.string().optional(),
+      due_date: z.string().optional(),
     },
-    async ({ id, base_sha }) => {
+    async ({ id, base_sha, cycle_id, due_date }) => {
       try {
-        const out = service.joinTeam(actor, id, base_sha);
-        return ok({ tip: out.sha, piece: publicPiece(out.doc) });
+        const out = service.joinTeam(actor, id, base_sha, {
+          cycle_id,
+          due_date,
+        });
+        return ok({
+          tip: out.sha,
+          piece: publicPiece(out.doc),
+          claimed_cycle_id: out.claimed_cycle_id,
+          warnings: out.warnings,
+        });
       } catch (e) {
         return toolError(e);
       }
@@ -348,7 +366,7 @@ async function main() {
     desc("create_work", "Create work"),
     {
       user: z.string(),
-      team: z.string(),
+      team: z.string().optional(),
       summary: z.string(),
       success_criteria: z.string(),
       base_sha: z.string(),
