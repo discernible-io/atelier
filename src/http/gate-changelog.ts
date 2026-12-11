@@ -11,6 +11,13 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.3.7": [
+    "Federated feed push wired: when Rodit auth is enabled and the watcher has push.endpoint but no rotate_push_secret, the gate calls sendWebhookToEndpoint (IdentyClaw/lastcradle signing contract, event atelier.feed.push). API-key HMAC Standard Webhooks unchanged.",
+  ],
+  "1.3.6": [
+    "API-key feed push: Standard Webhooks signing (webhook-id, webhook-timestamp, webhook-signature v1 over id.timestamp.body). Replaces body-only X-Atelier-Signature. Passport/RODiT push still uses rodit self-addressed delivery when wired — not HMAC.",
+    "Boot repair: ensureWorkflowMirror reassigns kind:team owner/rodit_id off ATELIER_USERS to gate principal atelier.",
+  ],
   "1.3.5": [
     "Breaking terminology: workshop objects are **pieces** (not docs/tickets). HTTP GET/POST paths use /v1/pieces; list/mutation JSON uses pieces[] / piece; feed events use piece; PUT /v1/feed/watches uses pieces[]; GateError invalid_piece. No /v1/docs or docs[] compatibility.",
     "Run scripts/migrate-piece-api.ts on the data mount to rewrite in-repo Notes links and watches.json sidecar before or with deploy.",

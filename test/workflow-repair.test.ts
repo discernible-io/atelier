@@ -167,3 +167,47 @@ exists
   assert.equal(repaired.frontmatter.close_reason, "Authoritative");
   assert.match(repaired.body.links, /- member: alice/);
 });
+
+test("ensureWorkflowMirror reassigns orphaned team owner to gate", () => {
+  const orphanTeam = `---
+id: ORPHTEAM
+kind: team
+status: Closed
+close_reason: Authoritative
+rodit_id: retired-not-in-users
+owner: retired-not-in-users
+user: retired-not-in-users
+team: ORPHTEAM
+due_date: null
+approved_by: null
+inspired_by: null
+duplicate_of: null
+events: []
+---
+## Summary
+
+Team with retired owner.
+
+## Success Criteria
+
+exists
+
+## Notes
+
+## Links
+
+- member: alice
+`;
+  store.writeFiles(
+    [{ path: "teams/ORPHTEAM.md", content: orphanTeam }],
+    "plant orphaned team",
+    "atelier",
+    "",
+  );
+
+  service.ensureWorkflowMirror("atelier", service.tip());
+  const fixed = service.get("ORPHTEAM");
+  assert.equal(fixed.frontmatter.owner, "atelier");
+  assert.equal(fixed.frontmatter.rodit_id, "atelier");
+  assert.equal(fixed.frontmatter.status, "Closed");
+});

@@ -9,6 +9,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { authConfigFromParts } from "../src/auth/users.js";
 import { FeedPusher } from "../src/feed/push.js";
+import { verifyStandardWebhooksPush } from "../src/feed/webhook-sign.js";
 import { GitStore } from "../src/git/store.js";
 import { createApp } from "../src/http/app.js";
 import { AtelierService } from "../src/service.js";
@@ -493,12 +494,24 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     );
     assert.equal(received.length, 1);
 
-    const sig = received[0].headers["x-atelier-signature"];
-    assert.ok(sig?.startsWith("sha256="));
-    const expected = createHmac("sha256", secret)
-      .update(received[0].body)
-      .digest("hex");
-    assert.equal(sig.slice("sha256=".length), expected);
+    const whId = received[0].headers["webhook-id"];
+    const whTs = received[0].headers["webhook-timestamp"];
+    const whSig = received[0].headers["webhook-signature"];
+    assert.ok(whId);
+    assert.ok(whTs);
+    assert.ok(whSig?.startsWith("v1,"));
+    assert.equal(received[0].headers["x-atelier-signature"], undefined);
+    assert.ok(
+      verifyStandardWebhooksPush({
+        secret,
+        webhookId: whId,
+        timestamp: whTs,
+        body: received[0].body,
+        signatureHeader: whSig,
+        maxSkewSec: 300,
+        nowSec: Number(whTs),
+      }),
+    );
     const payload = JSON.parse(received[0].body) as {
       actor: string;
       events: unknown[];
@@ -514,6 +527,53 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
   } finally {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }
+});
+
+test("push tail: federated actors use deliverRodit, not Standard Webhooks HMAC", async () => {
+  const roditCalls: { actor: string; endpoint: string; body: string }[] = [];
+  const pusher = new FeedPusher({
+    store,
+    watches,
+    listPieces: () => service.listAll(),
+    stateDir: path.join(pushDir, "rodit"),
+    deliverRodit: async (input) => {
+      roditCalls.push(input);
+      return { ok: true };
+    },
+  });
+
+  const pushCfg = {
+    teams: ["atelier"],
+    push: { endpoint: "https://openclaw.example/hooks/agent" },
+  };
+  const peerAuth = { authorization: "Bearer peer-key" };
+  const w = await api("PUT", "/v1/feed/watches", pushCfg, peerAuth);
+  assert.equal(w.status, 200);
+  assert.equal(w.json.watches.push.has_push_secret, false);
+
+  await pusher.tick();
+
+  const before = await tip();
+  await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "rodit push bait",
+      success_criteria: "sc",
+      base_sha: before,
+    },
+    aliceAuth,
+  );
+
+  await pusher.tick();
+
+  assert.equal(roditCalls.length, 1);
+  assert.equal(roditCalls[0].actor, "peer0000test");
+  assert.equal(roditCalls[0].endpoint, "https://openclaw.example/hooks/agent");
+  const payload = JSON.parse(roditCalls[0].body) as { actor: string };
+  assert.equal(payload.actor, "peer0000test");
 });
 
 test("real-time push: onCommit delivers within the interval, not at it", async () => {

@@ -103,7 +103,7 @@
       {
         "name": "watch",
         "http": "PUT /v1/feed/watches",
-        "description": "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; rotate_push_secret mints HMAC webhook key"
+        "description": "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret)"
       },
       {
         "name": "attestations",
@@ -123,7 +123,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.3.5",
+      "version": "1.3.7",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -756,7 +756,7 @@
             "properties": {
               "endpoint": {
                 "type": "string",
-                "description": "Best-effort signed webhook target; API-key actors receive X-Atelier-Signature: sha256=HMAC(secret, body)"
+                "description": "Best-effort signed webhook target. API-key: Standard Webhooks (webhook-signature v1 over id.timestamp.body) when rotate_push_secret is set. Federated Rodit login: gate sendWebhookToEndpoint (atelier.feed.push) when no push secret; push.endpoint only."
               }
             }
           },

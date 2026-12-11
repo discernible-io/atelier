@@ -37,6 +37,8 @@ export type RoditClientLike = {
   login_client: AnyFn;
   logout_client?: AnyFn;
   getConfigOwnRodit: () => Promise<unknown>;
+  sendWebhookToEndpoint?: AnyFn;
+  send_webhook?: AnyFn;
 };
 
 export function loadRoditSdk(): RoditSdk {

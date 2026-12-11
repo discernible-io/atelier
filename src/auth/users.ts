@@ -256,16 +256,21 @@ function matchApiKey(cfg: AuthConfig, token: string): string | undefined {
   return undefined;
 }
 
+export function isKnownActor(cfg: AuthConfig | undefined, actor: string): boolean {
+  if (!actor) return false;
+  if (actor === "breakglass" || actor === "atelier") return true;
+  if (!cfg) return true;
+  return cfg.users.includes(actor);
+}
+
 export function assertKnownActor(cfg: AuthConfig, actor: string): void {
   if (!actor) return;
-  if (actor === "breakglass" || actor === "atelier") return;
-  if (!cfg.users.includes(actor)) {
-    throw new GateError(
-      "unknown_actor",
-      `actor "${actor}" is not in ATELIER_USERS`,
-      400,
-    );
-  }
+  if (isKnownActor(cfg, actor)) return;
+  throw new GateError(
+    "unknown_actor",
+    `actor "${actor}" is not in ATELIER_USERS`,
+    400,
+  );
 }
 
 /**

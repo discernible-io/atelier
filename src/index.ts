@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { initRoditAuth } from "./auth/rodit.js";
 import { loadAuthFromConfig } from "./auth/users.js";
 import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
+import { createRoditFeedPushDeliver } from "./feed/rodit-push.js";
 import { FeedPusher } from "./feed/push.js";
 import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
@@ -138,6 +139,9 @@ async function main(): Promise<void> {
 
   // Best-effort signed push tail; consumes the same feed projection as the
   // pull route. No cron semantics for derived events, no write-path coupling.
+  const deliverRodit = rodit
+    ? createRoditFeedPushDeliver({ client: rodit.client, auth })
+    : undefined;
   const feedPusher = new FeedPusher({
     store,
     watches,
@@ -145,6 +149,7 @@ async function main(): Promise<void> {
     stateDir: path.join(cfg.dataRoot, "feed-push"),
     intervalMs: cfg.feed.pushIntervalMs,
     timeoutMs: cfg.feed.pushTimeoutMs,
+    deliverRodit,
   });
   if (cfg.feed.pushIntervalMs > 0) {
     feedPusher.start();

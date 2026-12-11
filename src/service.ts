@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
-import { assertKnownActor } from "./auth/users.js";
+import { assertKnownActor, isKnownActor } from "./auth/users.js";
 import {
   canonicalRequest,
   claimTypeOf,
@@ -660,6 +660,32 @@ export class AtelierService {
     if (!owner) return;
     if (this.findTeam(owner)) return;
     this.assertActors(owner);
+  }
+
+  /** Team owner/rodit_id must be gate, allowlisted actor, or another team id. */
+  private teamPrincipalLive(principal: string | undefined | null): boolean {
+    if (!principal) return false;
+    if (this.findTeam(principal)) return true;
+    return isKnownActor(this.opts.auth, principal);
+  }
+
+  private repairOrphanedTeamOwner(fm: Frontmatter): {
+    fm: Frontmatter;
+    repaired: boolean;
+  } {
+    const fallback = AtelierService.SYSTEM_TEAM_ID;
+    const ownerLive = this.teamPrincipalLive(fm.owner);
+    const roditLive = this.teamPrincipalLive(fm.rodit_id);
+    if (ownerLive && roditLive) return { fm, repaired: false };
+    return {
+      fm: {
+        ...fm,
+        owner: ownerLive ? fm.owner : fallback,
+        rodit_id: roditLive ? fm.rodit_id : fallback,
+        user: fm.user || fallback,
+      },
+      repaired: true,
+    };
   }
 
   /** Immutable rodit_id: keep existing, else backfill from owner / create event. */
@@ -1365,21 +1391,32 @@ export class AtelierService {
       reasons.push("seed system team atelier");
     }
 
-    // Normative repair: every kind:team should be Closed/Authoritative.
+    // Normative repair: teams Closed/Authoritative; orphaned owners → gate.
     for (const doc of this.listAll()) {
       if (doc.frontmatter.kind !== "team") continue;
-      if (AtelierService.isAuthoritativeClosed(doc.frontmatter)) continue;
       // Skip if we already queued a write for this path (fresh system team).
       if (changes.some((c) => c.path === doc.path)) continue;
+      const orphan = this.repairOrphanedTeamOwner(doc.frontmatter);
+      const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
+        orphan.fm,
+      );
+      if (!orphan.repaired && !needsAuthoritative) continue;
       const fm = AtelierService.asAuthoritativeClosed({
-        ...doc.frontmatter,
-        rodit_id: this.stableRoditId(doc.frontmatter),
+        ...orphan.fm,
+        rodit_id: this.stableRoditId(orphan.fm),
       });
       changes.push({
         path: doc.path,
         content: renderPiece(fm, doc.body),
       });
-      reasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
+      if (orphan.repaired) {
+        reasons.push(
+          `reassign orphaned team ${doc.frontmatter.id} owner to ${AtelierService.SYSTEM_TEAM_ID}`,
+        );
+      }
+      if (needsAuthoritative) {
+        reasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
+      }
     }
 
     if (!changes.length) return this.tip();

@@ -8,21 +8,20 @@
  *   bookkeeping cursor is delivery state only — it never gates the pull
  *   contract, and events stay redeliverable (A10).
  * - API-key actors: per-agent HMAC secret (minted at watch time via
- *   rotate_push_secret) -> `X-Atelier-Signature: sha256=<hex>` over the raw
- *   body. An unsigned "you have been assigned work" webhook is a
- *   forged-assignment social-engineering surface, so unsigned push is
- *   never sent.
+ *   rotate_push_secret) → Standard Webhooks headers
+ *   (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64>`)
+ *   over `id.timestamp.body`. Unsigned push is never sent.
  * - Passport/RODiT holders: digitally signed, self-addressed delivery via
- *   the injected `roditSigner` (rodit-auth-be integration). Without a
- *   signer these actors are skipped with a logged warning — never silently
- *   sent untrusted.
+ *   the injected `roditSigner` (rodit-auth-be integration) — not HMAC /
+ *   Standard Webhooks. Without a signer these actors are skipped with a
+ *   logged warning — never silently sent untrusted.
  * - Delivery failures are logged; the tail's cursor advances regardless, so
  *   a persistently failing endpoint misses batches (best-effort, not
  *   at-least-once) — the pull feed recovers everything either way. An
  *   ambiguous timeout after the receiver processed the POST can still
  *   duplicate a batch; consumers dedupe on seq.
  */
-import { createHmac } from "node:crypto";
+import { signStandardWebhooksPush } from "./webhook-sign.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommitLogEntry, RepoStore } from "../git/types.js";
@@ -31,7 +30,14 @@ import type { WatchStore } from "../store/watches.js";
 import type { AtelierPiece } from "../types.js";
 import { eventsFromWindow } from "./project.js";
 
-/** Returns signed headers for a rodit-auth-be (self-addressed) delivery. */
+/** Full delivery via `@rodit/rodit-auth-be` sendWebhookToEndpoint (passport path). */
+export type RoditPushDeliverer = (input: {
+  actor: string;
+  body: string;
+  endpoint: string;
+}) => Promise<{ ok: boolean; error?: string }>;
+
+/** @deprecated Prefer {@link RoditPushDeliverer}; headers-only sign+fetch is not SDK-compatible. */
 export type RoditWebhookSigner = (input: {
   actor: string;
   body: string;
@@ -62,6 +68,9 @@ export class FeedPusher {
       stateDir: string;
       intervalMs?: number;
       timeoutMs?: number;
+      /** Passport/RODiT actors without push_secret (see createRoditFeedPushDeliver). */
+      deliverRodit?: RoditPushDeliverer;
+      /** @deprecated Use deliverRodit */
       roditSigner?: RoditWebhookSigner;
     },
   ) {}
@@ -208,18 +217,64 @@ export class FeedPusher {
     body: string,
     hmacSecret: string | undefined,
   ): Promise<PushOutcome> {
-    let headers: Record<string, string>;
     if (hmacSecret) {
-      headers = {
-        "content-type": "application/json",
-        "x-atelier-signature": `sha256=${createHmac("sha256", hmacSecret)
-          .update(body)
-          .digest("hex")}`,
-      };
-    } else if (this.deps.roditSigner) {
+      return this.deliverWithFetch(
+        actor,
+        endpoint,
+        body,
+        signStandardWebhooksPush(hmacSecret, body).headers,
+      );
+    }
+
+    if (this.deps.deliverRodit) {
+      try {
+        const result = await this.deps.deliverRodit({ actor, body, endpoint });
+        if (result.ok) {
+          logger.info("Feed push delivered", {
+            component: "feed",
+            operation: "push.deliver",
+            sourceId: "feed/push",
+            result: "success",
+            actor,
+            endpoint,
+            via: "rodit",
+          });
+          return { actor, endpoint, delivered: 1 };
+        }
+        logger.warn("Feed push delivery failed", {
+          component: "feed",
+          operation: "push.deliver",
+          sourceId: "feed/push",
+          result: "failure",
+          resultText: result.error ?? "rodit push failed",
+          actor,
+          endpoint,
+          via: "rodit",
+        });
+        return {
+          actor,
+          endpoint,
+          delivered: 0,
+          error: result.error ?? "rodit push failed",
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return {
+          actor,
+          endpoint,
+          delivered: 0,
+          skipped: `rodit deliver unavailable: ${msg}`,
+        };
+      }
+    }
+
+    if (this.deps.roditSigner) {
       try {
         const signed = await this.deps.roditSigner({ actor, body, endpoint });
-        headers = { "content-type": "application/json", ...signed };
+        return this.deliverWithFetch(actor, endpoint, body, {
+          "content-type": "application/json",
+          ...signed,
+        });
       } catch (e) {
         return {
           actor,
@@ -230,17 +285,23 @@ export class FeedPusher {
           }`,
         };
       }
-    } else {
-      // No HMAC secret and no rodit signer: refuse to send untrusted push.
-      return {
-        actor,
-        endpoint,
-        delivered: 0,
-        skipped:
-          "no signer configured (rotate_push_secret for HMAC, or rodit integration for passport actors)",
-      };
     }
 
+    return {
+      actor,
+      endpoint,
+      delivered: 0,
+      skipped:
+        "no signer configured (rotate_push_secret for API-key HMAC, or federated rodit delivery)",
+    };
+  }
+
+  private async deliverWithFetch(
+    actor: string,
+    endpoint: string,
+    body: string,
+    headers: Record<string, string>,
+  ): Promise<PushOutcome> {
     const timeoutMs = Math.max(500, this.deps.timeoutMs ?? 5000);
     let lastError = "";
     for (let attempt = 0; attempt < 2; attempt++) {
