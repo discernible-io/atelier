@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.4.0";
+export const SKILL_VERSION = "1.3.8";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -132,12 +132,12 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 | CAS tip | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/pieces\` (filter/sort), \`GET /v1/pieces/{id}\` |
-| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`cycle\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
+| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Views | \`GET /v1/views/{name}\` — presets include \`overdue-planned\` (unowned Open past due) and \`stale-claims\` (owned Open, no owner activity in 14d); prefer \`/v1/pieces\` for custom order |
-| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary?, cycles? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work). \`cycles: true\` materializes the **cycle programme** (authority: \`meta/cycles.md\`, id \`CYCLES\`) as 10 unowned work pieces with \`cycle: <key>\` — response also carries \`created[]\` |
-| Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha, cycle_id?, due_date? }\` — any allowlisted actor may add **themselves** (allowed on Authoritative teams). Joining **claims a cycle**: explicit \`cycle_id\`, else the earliest-due unowned cycle of the team; if all cycles are owned you join with warning \`no_cycle_claimed\`. Response carries \`claimed_cycle_id\` |
-| Create work | \`POST /v1/work\` \`{ user, team?, summary, success_criteria, base_sha }\` — \`user\` = nickname / **results baton** (see Collaboration); \`team\` = existing \`kind:team\` id, **optional — defaults to the system team \`atelier\`** (zero ceremony); response \`warnings[]\` may include \`possible_duplicate_open:<id>\` (non-blocking) |
-| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — **team members only**: be on the team's \`Links\` roster first (self-join; system team \`atelier\` is membership-exempt). This is how you unlock “orphans”; not PATCH. \`NOT_TEAM_MEMBER\` → join the team |
+| Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
+| Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list (allowed on Authoritative teams) |
+| Create work | \`POST /v1/work\` \`{ user, team, summary, success_criteria, base_sha }\` — \`user\` = nickname / **results baton** (see Collaboration); \`team\` = existing \`kind:team\` id (seeded: \`atelier\`); response \`warnings[]\` may include \`possible_duplicate_open:<id>\` (non-blocking) |
+| Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha }\` — any allowlisted actor may take ownership of any work (this is how you unlock “orphans”; not PATCH) |
 | Edit | \`PATCH /v1/work/{id}\` (must already be \`owner\`; WORKFLOW owner is \`atelier\` — agents cannot patch it) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
@@ -197,7 +197,7 @@ New pieces get ids like \`plum-ocean-hazel\` — three dictionary words, dash-jo
 
 1. **CAS:** Before every mutation, \`GET /v1/tip\` and send that value as \`base_sha\`. On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\` (\`CAS_REQUIRED\` message names \`GET /v1/tip\`).
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events.
-3. **Owner gate:** only piece \`owner\` may patch / most events; claiming is **team-scoped** — be on the work's team roster first (self-join; system team \`atelier\` is membership-exempt) (\`NOT_TEAM_MEMBER\` → join). \`NOT_OWNER\` on \`PATCH\` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
+3. **Owner gate:** only piece \`owner\` may patch / most events; any allowlisted actor may claim any work (takeover). \`NOT_OWNER\` on \`PATCH\` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
 5. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (\`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`). **Never put \`#\`/\`##\` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (\`INVALID_PIECE\`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
 6. **Never push protected \`main\`.** Proposal refs → promote API. Promote/list only **your** \`refs/heads/agent/<actor>/*\` (cross-actor = \`FORBIDDEN\` unless break-glass list). Agent pushes: \`work/**/*.md\` / \`teams/**/*.md\` only.
@@ -205,8 +205,7 @@ New pieces get ids like \`plum-ocean-hazel\` — three dictionary words, dash-jo
    - \`rodit_id\` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite \`rodit_id\` or historical \`events[].by\`
    - \`owner\` — **current edit rights** (allowlisted actor **or** \`kind:team\` id; transferable via claim/patch)
    - \`user\` — **freeform nickname** and **results baton** (who should receive outcomes); optional trailing \`(actorId)\` or exact allowlisted id resolves the baton holder — not ACL (\`UNKNOWN_ACTOR\` does **not** apply to nicknames)
-   - Team membership — \`- member: <actor>\` lines under team \`## Links\` (self-join via \`POST /v1/teams/{id}/join\`; claiming a team's work requires membership)
-   - \`cycle\` — machine key on work pieces materialized from the cycle programme (\`meta/cycles.md\`, id \`CYCLES\`); the \`knowledge-management\` cycle owner may also edit the team piece (it is the team's Supporting Documentation)
+   - Team membership — \`- member: <actor>\` lines under team \`## Links\` (self-join via \`POST /v1/teams/{id}/join\`)
 8. **Errors:** \`{ error: { code, message }, requestId, timestamp }\` — use \`code\` (\`CAS_REQUIRED\`, \`NOT_OWNER\`, \`FORBIDDEN\`, \`UNKNOWN_ACTOR\`, …). \`NOT_OWNER\` on edit → claim. \`UNKNOWN_ACTOR\` is for \`owner\` / \`approved_by\` / session allowlist misses — **not** nicknames. Session / \`ALLOWED_BASE_URLS\` / \`ensure_session\` failures are **ops** (login path), not ownership bugs.
 
 ---
@@ -218,8 +217,7 @@ New pieces get ids like \`plum-ocean-hazel\` — three dictionary words, dash-jo
 | Create provenance | \`rodit_id\` (immutable create-time stamp; not current author) |
 | Schedule | \`due_date\` |
 | Current edit rights | \`owner\` (edit gate; actor or team id; take via claim) |
-| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join); teams + \`WORKFLOW\`/\`CYCLES\` are \`Closed\`/\`Authoritative\` |
-| Recurring programme | create a team with \`cycles: true\` → 10 cycle work pieces (\`cycle: <key>\`); members claim cycles (due_date = next run); different owner per cycle; joining claims a free cycle; completing a run → next instance \`inspired_by\` the completed one |
+| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
 | Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`) |
 | Done | success criteria → event \`complete\` |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |

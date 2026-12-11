@@ -2,10 +2,7 @@ import type { AtelierPiece } from "../types.js";
 
 /** Strip [topic] prefix for loose duplicate matching. */
 export function normalizeSummaryForMatch(summary: string): string {
-  return summary
-    .replace(/^\[[^\]]+\]\s*/, "")
-    .toLowerCase()
-    .trim();
+  return summary.replace(/^\[[^\]]+\]\s*/, "").toLowerCase().trim();
 }
 
 /** Warn (do not block) when an Open work on the same team looks like a duplicate. */

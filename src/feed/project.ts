@@ -22,7 +22,7 @@
 import { parsePiece } from "../docs/parse.js";
 import type { CommitLogEntry, RepoStore } from "../git/types.js";
 import type { FeedWatches } from "../store/watches.js";
-import type { AtelierPiece, Frontmatter, PieceBody } from "../types.js";
+import type { AtelierPiece, PieceBody, Frontmatter } from "../types.js";
 
 export type FeedEventType =
   | "create"

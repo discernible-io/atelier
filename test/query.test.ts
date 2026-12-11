@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  filterAndSortPieces,
-  parseListPiecesQuery,
-} from "../src/docs/query.js";
+import { filterAndSortPieces, parseListPiecesQuery } from "../src/docs/query.js";
 import type { AtelierPiece, Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
 

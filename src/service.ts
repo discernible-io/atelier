@@ -19,7 +19,6 @@ import {
   appendReciprocalLink,
   hasMember,
   memberLine,
-  parseMembers,
   removeReciprocalLink,
 } from "./docs/links.js";
 import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
@@ -35,19 +34,6 @@ import {
 } from "./http/gate-changelog.js";
 import { SKILL_VERSION } from "./http/skill-content.js";
 import { newDocId } from "./ids/words.js";
-import {
-  CYCLES,
-  CYCLES_ID,
-  CYCLES_PATH,
-  TEAM_EDITOR_CYCLE_KEY,
-  checkCyclesDrift,
-  cyclePieceNotes,
-  cyclePieceSuccessCriteria,
-  cycleSummary,
-  findCycle,
-  formatCyclesMirrorNotes,
-  formatCyclesMirrorSuccessCriteria,
-} from "./policy/cycles.js";
 import { duplicateCreateWarnings } from "./policy/duplicates.js";
 import {
   assertFireableEventType,
@@ -55,14 +41,11 @@ import {
 } from "./policy/events.js";
 import {
   type FireableEventType,
-  SYSTEM_TEAM_ID,
   assertAntiZombie,
   assertApprovedByActor,
   assertCanAct,
-  assertCanClaimWork,
   assertWorkRequiredFields,
   closedEditWarning,
-  defaultDueDate,
   isActive,
   isBacklog,
   isOverdue,
@@ -102,8 +85,7 @@ export type ServiceOptions = {
 
 export type CreateWorkInput = {
   user: string;
-  /** Optional — defaults to the membership-exempt system team (id "atelier"). */
-  team?: string;
+  team: string;
   owner?: string;
   due_date?: string | null;
   inspired_by?: string | null;
@@ -364,12 +346,6 @@ export class AtelierService {
       const current = { path: start.path, frontmatter: fm, body, raw: "" };
       if (step.op === "claim") {
         assertCanAct(actor, current, "claim_self");
-        const team = this.findTeam(fm.team);
-        assertCanClaimWork(
-          actor,
-          fm,
-          team ? parseMembers(team.body.links) : undefined,
-        );
         if (!step.due_date) {
           throw new GateError("invalid_due_date", "claim op requires due_date");
         }
@@ -407,20 +383,6 @@ export class AtelierService {
         };
         if (f.team !== undefined && f.team !== start.frontmatter.team) {
           this.assertTeamExists(fm.team);
-        }
-        // Owner takeover via patch: the incoming owner must be a team member
-        // (same rule as claim; team-id owners and the system team exempt).
-        if (
-          fm.owner &&
-          fm.owner !== start.frontmatter.owner &&
-          !this.findTeam(fm.owner)
-        ) {
-          const team = this.findTeam(fm.team);
-          assertCanClaimWork(
-            fm.owner,
-            fm,
-            team ? parseMembers(team.body.links) : undefined,
-          );
         }
         body = {
           summary: f.summary ?? body.summary,
@@ -714,21 +676,6 @@ export class AtelierService {
     );
   }
 
-  /**
-   * The knowledge-management cycle owner may edit the team piece: the KM
-   * cycle maintains the team's Supporting Documentation, and the team piece
-   * IS that documentation (meta/cycles.md authority, TEAM_EDITOR_CYCLE_KEY).
-   */
-  private teamAdditionalEditors(teamId: string): string[] {
-    const km = this.listAll().find(
-      (d) =>
-        d.frontmatter.kind === "work" &&
-        d.frontmatter.team === teamId &&
-        d.frontmatter.cycle === TEAM_EDITOR_CYCLE_KEY,
-    );
-    return km?.frontmatter.owner ? [km.frontmatter.owner] : [];
-  }
-
   private assertTeamExists(teamId: string): void {
     if (!teamId) {
       throw new GateError("invalid_piece", "team is required");
@@ -817,12 +764,7 @@ export class AtelierService {
     if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
 
     const user = typeof input.user === "string" ? input.user.trim() : "";
-    // Zero-ceremony default: simple work needs no team setup — land on the
-    // membership-exempt system team unless a concrete team is given.
-    const team =
-      typeof input.team === "string" && input.team.trim()
-        ? input.team.trim()
-        : AtelierService.SYSTEM_TEAM_ID;
+    const team = typeof input.team === "string" ? input.team.trim() : "";
     const summary =
       typeof input.summary === "string" ? input.summary.trim() : "";
     const successCriteria =
@@ -831,6 +773,9 @@ export class AtelierService {
         : "";
     if (!user) {
       throw new GateError("invalid_piece", "user is required", 400);
+    }
+    if (!team) {
+      throw new GateError("invalid_piece", "team is required", 400);
     }
     if (!summary) {
       throw new GateError("invalid_piece", "summary is required", 400);
@@ -868,7 +813,6 @@ export class AtelierService {
       approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
-      cycle: null,
       events: [{ at: now, by: actor, type: "create" }],
     };
     assertWorkRequiredFields(fm);
@@ -937,10 +881,8 @@ export class AtelierService {
       filesign?: unknown;
       signingRequest?: string;
       signingRoditId?: string;
-      /** Materialize the 10 programme cycles (meta/cycles.md authority) as unowned work pieces of this team. */
-      cycles?: boolean;
     },
-  ): { doc: AtelierPiece; sha: string; created: AtelierPiece[] } {
+  ): { doc: AtelierPiece; sha: string } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createTeam"]>;
 
@@ -982,7 +924,6 @@ export class AtelierService {
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
-      cycle: null,
       events: [{ at: new Date().toISOString(), by: actor, type: "create" }],
     };
     const body: PieceBody = {
@@ -993,52 +934,7 @@ export class AtelierService {
     };
     this.assertRenderable(fm, body);
     const path = pathFor("team", id);
-
-    // Cycle programme adoption: one unowned work piece per code-defined
-    // cycle (frontmatter cycle:<key>), same commit as the team piece.
-    // Members claim them (owner + due_date = next run date); join⇒claim
-    // distributes ownership without any ceremony beyond joining.
-    const changes: { path: string; content: string }[] = [
-      { path, content: renderPiece(fm, body) },
-    ];
-    const created: AtelierPiece[] = [];
-    if (input.cycles) {
-      const takenIds = new Set(this.listAll().map((d) => d.frontmatter.id));
-      takenIds.add(id);
-      const now = new Date().toISOString();
-      for (const c of CYCLES) {
-        const cycleId = newDocId([...takenIds]);
-        takenIds.add(cycleId);
-        const cfm: Frontmatter = {
-          id: cycleId,
-          kind: "work",
-          status: "Open",
-          close_reason: null,
-          rodit_id: actor,
-          owner: "",
-          user,
-          team: id,
-          due_date: null,
-          approved_by: null,
-          inspired_by: null,
-          duplicate_of: null,
-          cycle: c.key,
-          events: [{ at: now, by: actor, type: "create" }],
-        };
-        const cbody: PieceBody = {
-          summary: cycleSummary(c),
-          successCriteria: cyclePieceSuccessCriteria(),
-          notes: cyclePieceNotes(c),
-          links: "",
-        };
-        this.assertRenderable(cfm, cbody);
-        changes.push({
-          path: pathFor("work", cycleId),
-          content: renderPiece(cfm, cbody),
-        });
-      }
-    }
-
+    const raw = renderPiece(fm, body);
     const trailer = this.filesignTrailer(
       actor,
       input.filesign,
@@ -1047,10 +943,8 @@ export class AtelierService {
       input.signingRoditId,
     );
     const sha = this.store.writeFiles(
-      changes,
-      input.cycles
-        ? `create team ${id} with ${CYCLES.length} cycles`
-        : `create team ${id}`,
+      [{ path, content: raw }],
+      `create team ${id}`,
       actor,
       base_sha,
       trailer,
@@ -1058,11 +952,6 @@ export class AtelierService {
     const result = {
       doc: parsePiece(path, this.readRequired(path)),
       sha,
-      created: input.cycles
-        ? changes
-            .slice(1)
-            .map((c) => parsePiece(c.path, this.readRequired(c.path)))
-        : [],
     };
     this.idempotencySet(actor, input.idempotency_key, sha, result);
     return result;
@@ -1072,106 +961,26 @@ export class AtelierService {
     actor: string,
     id: string,
     base_sha: string,
-    opts: { cycle_id?: string; due_date?: string } = {},
-  ): {
-    doc: AtelierPiece;
-    sha: string;
-    warnings: string[];
-    claimed_cycle_id: string | null;
-  } {
+  ): { doc: AtelierPiece; sha: string } {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
     const doc = this.get(id);
     if (doc.frontmatter.kind !== "team") {
       throw new GateError("invalid_piece", "only team pieces can be joined");
     }
-
-    const changes: { path: string; content: string }[] = [];
-    if (!hasMember(doc.body.links, actor)) {
-      changes.push({ path: doc.path, content: appendMember(doc, actor) });
+    if (hasMember(doc.body.links, actor)) {
+      return { doc, sha: this.tip() };
     }
-
-    // Joining a team implies taking ownership of a cycle when one is free:
-    // explicit cycle_id wins, else the earliest-due unowned cycle of the
-    // team (tie: programme order). All owned → roster join only, with a
-    // warning (membership must never be blocked by cycle availability).
-    const due = opts.due_date ?? defaultDueDate();
-    let cycleDoc: AtelierPiece | undefined;
-    if (opts.cycle_id) {
-      const target = this.get(opts.cycle_id);
-      const tfm = target.frontmatter;
-      if (
-        tfm.kind !== "work" ||
-        tfm.team !== id ||
-        !tfm.cycle ||
-        tfm.status !== "Open" ||
-        tfm.owner
-      ) {
-        throw new GateError(
-          "invalid_piece",
-          `piece ${opts.cycle_id} is not an unowned open cycle of team ${id}`,
-          400,
-        );
-      }
-      cycleDoc = target;
-    } else {
-      const candidates = this.listAll()
-        .filter(
-          (d) =>
-            d.frontmatter.kind === "work" &&
-            d.frontmatter.team === id &&
-            d.frontmatter.cycle &&
-            d.frontmatter.status === "Open" &&
-            !d.frontmatter.owner,
-        )
-        .sort((a, b) => {
-          const da = a.frontmatter.due_date ?? "";
-          const db = b.frontmatter.due_date ?? "";
-          if (da !== db) return da < db ? -1 : 1;
-          const na = findCycle(a.frontmatter.cycle ?? "")?.num ?? 99;
-          const nb = findCycle(b.frontmatter.cycle ?? "")?.num ?? 99;
-          return na - nb;
-        });
-      cycleDoc = candidates[0];
-    }
-
-    let claimedCycleId: string | null = null;
-    if (cycleDoc) {
-      const fm: Frontmatter = {
-        ...cycleDoc.frontmatter,
-        rodit_id: this.stableRoditId(cycleDoc.frontmatter),
-        owner: actor,
-        due_date: due,
-      };
-      assertAntiZombie(fm);
-      changes.push({
-        path: cycleDoc.path,
-        content: renderPiece(fm, cycleDoc.body),
-      });
-      claimedCycleId = cycleDoc.frontmatter.id;
-    }
-
-    if (!changes.length) {
-      // Already a member and nothing to claim — idempotent join.
-      return {
-        doc,
-        sha: this.tip(),
-        warnings: ["no_cycle_claimed"],
-        claimed_cycle_id: null,
-      };
-    }
+    const raw = appendMember(doc, actor);
     const nextSha = this.store.writeFiles(
-      changes,
-      `join team ${id} as ${actor}${claimedCycleId ? ` + claim cycle ${claimedCycleId}` : ""}`,
+      [{ path: doc.path, content: raw }],
+      `join team ${id} as ${actor}`,
       actor,
       sha,
     );
-    const warnings = claimedCycleId ? [] : ["no_cycle_claimed"];
     return {
       doc: parsePiece(doc.path, this.readRequired(doc.path)),
       sha: nextSha,
-      warnings,
-      claimed_cycle_id: claimedCycleId,
     };
   }
 
@@ -1192,12 +1001,6 @@ export class AtelierService {
       );
     }
     assertCanAct(actor, doc, "claim_self");
-    const team = this.findTeam(doc.frontmatter.team);
-    assertCanClaimWork(
-      actor,
-      doc.frontmatter,
-      team ? parseMembers(team.body.links) : undefined,
-    );
     const fm = {
       ...doc.frontmatter,
       rodit_id: this.stableRoditId(doc.frontmatter),
@@ -1269,14 +1072,7 @@ export class AtelierService {
         );
         return claimed;
       }
-      assertCanAct(
-        actor,
-        doc,
-        "edit",
-        doc.frontmatter.kind === "team"
-          ? this.teamAdditionalEditors(doc.frontmatter.id)
-          : [],
-      );
+      assertCanAct(actor, doc, "edit");
     }
 
     const nextApprovedBy =
@@ -1314,21 +1110,6 @@ export class AtelierService {
 
     if (input.team !== undefined && input.team !== doc.frontmatter.team) {
       this.assertTeamExists(fm.team);
-    }
-    // Owner takeover via patch: the incoming owner must be a team member
-    // (same rule as claim; team-id owners and the system team exempt).
-    if (
-      !breakglass &&
-      fm.owner &&
-      fm.owner !== doc.frontmatter.owner &&
-      !this.findTeam(fm.owner)
-    ) {
-      const team = this.findTeam(fm.team);
-      assertCanClaimWork(
-        fm.owner,
-        fm,
-        team ? parseMembers(team.body.links) : undefined,
-      );
     }
 
     if (fm.kind === "work") {
@@ -1420,14 +1201,7 @@ export class AtelierService {
     if (eventType === "unsatisfactory") {
       if (!breakglass) assertCanAct(actor, doc, "event_unsatisfactory");
     } else if (!breakglass) {
-      assertCanAct(
-        actor,
-        doc,
-        "event_owner",
-        doc.frontmatter.kind === "team"
-          ? this.teamAdditionalEditors(doc.frontmatter.id)
-          : [],
-      );
+      assertCanAct(actor, doc, "event_owner");
     }
     assertWorkEventTransition(eventType, doc.frontmatter);
 
@@ -1559,8 +1333,8 @@ export class AtelierService {
     return this.store.listProposalRefs(actorFilter);
   }
 
-  /** System team id referenced by the seeded WORKFLOW piece (membership-exempt). */
-  static readonly SYSTEM_TEAM_ID = SYSTEM_TEAM_ID;
+  /** System team id referenced by the seeded WORKFLOW piece. */
+  static readonly SYSTEM_TEAM_ID = "atelier";
 
   /** Teams and WORKFLOW are normative pieces (Closed/Authoritative). */
   private static isAuthoritativeClosed(fm: Frontmatter): boolean {
@@ -1594,7 +1368,6 @@ export class AtelierService {
         approved_by: null,
         inspired_by: null,
         duplicate_of: null,
-        cycle: null,
         events: [],
       };
       const body: PieceBody = {
@@ -1663,54 +1436,6 @@ export class AtelierService {
       reasons.push("seed system team atelier");
     }
 
-    // Cycle programme mirror — same discipline as the workflow mirror:
-    // code authority (src/policy/cycles.ts), seeded at boot, drift-repaired.
-    const cyclesExisting = this.store.readFile(CYCLES_PATH);
-    if (!cyclesExisting) {
-      changes.push({
-        path: CYCLES_PATH,
-        content: this.renderCyclesMirror(),
-      });
-      reasons.push("seed cycles mirror");
-    } else {
-      const cdoc = parsePiece(CYCLES_PATH, cyclesExisting);
-      const cfindings = checkCyclesDrift(
-        `${cdoc.body.successCriteria}\n${cdoc.body.notes}\n${cdoc.body.summary}`,
-      );
-      const cDrift = cfindings.filter((f) => f.severity === "error");
-      const cNeedsAuthoritative = !AtelierService.isAuthoritativeClosed(
-        cdoc.frontmatter,
-      );
-      if (cDrift.length || cNeedsAuthoritative) {
-        changes.push({
-          path: CYCLES_PATH,
-          content: renderPiece(
-            AtelierService.asAuthoritativeClosed({
-              ...cdoc.frontmatter,
-              rodit_id: this.stableRoditId(cdoc.frontmatter) || "atelier",
-            }),
-            {
-              summary:
-                cdoc.body.summary ||
-                "Normative mirror of the cycle programme (authority: gate code).",
-              successCriteria: cDrift.length
-                ? formatCyclesMirrorSuccessCriteria()
-                : cdoc.body.successCriteria,
-              notes: cDrift.length
-                ? formatCyclesMirrorNotes()
-                : cdoc.body.notes,
-              links: cdoc.body.links ?? "",
-            },
-          ),
-        });
-        reasons.push(
-          cDrift.length
-            ? "repair cycles mirror drift"
-            : "close CYCLES as Authoritative",
-        );
-      }
-    }
-
     // Normative repair: teams Closed/Authoritative; orphaned owners → gate.
     for (const doc of this.listAll()) {
       if (doc.frontmatter.kind !== "team") continue;
@@ -1769,7 +1494,6 @@ export class AtelierService {
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
-      cycle: null,
       events: [
         {
           at: new Date().toISOString(),
@@ -1835,7 +1559,6 @@ export class AtelierService {
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
-      cycle: null,
       events: [
         {
           at: new Date().toISOString(),
@@ -1854,71 +1577,20 @@ export class AtelierService {
     return renderPiece(fm, body);
   }
 
-  private renderCyclesMirror(): string {
-    const fm: Frontmatter = {
-      id: CYCLES_ID,
-      kind: "workflow",
-      status: "Closed",
-      close_reason: "Authoritative",
-      rodit_id: "atelier",
-      owner: "atelier",
-      user: "atelier",
-      team: AtelierService.SYSTEM_TEAM_ID,
-      due_date: null,
-      approved_by: null,
-      inspired_by: null,
-      duplicate_of: null,
-      cycle: null,
-      events: [
-        {
-          at: new Date().toISOString(),
-          by: "atelier",
-          type: "create",
-        },
-      ],
-    };
-    const body: PieceBody = {
-      summary:
-        "Normative mirror of the cycle programme (authority: gate code).",
-      successCriteria: formatCyclesMirrorSuccessCriteria(),
-      notes: formatCyclesMirrorNotes(),
-      links: "",
-    };
-    return renderPiece(fm, body);
-  }
-
   checkWorkflowDrift(): ReturnType<typeof checkWorkflowDrift> {
     const existing = this.store.readFile("meta/workflow.md");
-    const findings: ReturnType<typeof checkWorkflowDrift> = [];
     if (!existing) {
-      findings.push({
-        severity: "error",
-        message: "meta/workflow.md missing",
-      });
-    } else {
-      const doc = parsePiece("meta/workflow.md", existing);
-      findings.push(
-        ...checkWorkflowDrift(
-          `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
-        ),
-      );
+      return [
+        {
+          severity: "error",
+          message: "meta/workflow.md missing",
+        },
+      ];
     }
-    // The cycle programme mirror is kind:workflow too — one drift surface.
-    const cyclesExisting = this.store.readFile(CYCLES_PATH);
-    if (!cyclesExisting) {
-      findings.push({
-        severity: "error",
-        message: "meta/cycles.md missing",
-      });
-    } else {
-      const cdoc = parsePiece(CYCLES_PATH, cyclesExisting);
-      findings.push(
-        ...checkCyclesDrift(
-          `${cdoc.body.successCriteria}\n${cdoc.body.notes}\n${cdoc.body.summary}`,
-        ),
-      );
-    }
-    return findings;
+    const doc = parsePiece("meta/workflow.md", existing);
+    return checkWorkflowDrift(
+      `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
+    );
   }
 
   private writeDoc(

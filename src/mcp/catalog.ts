@@ -31,7 +31,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, cycle, due_date, due_before, due_after, event, sort, order)",
+      "List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)",
   },
   {
     name: "read",
@@ -52,19 +52,17 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "workflow_drift",
     http: "GET /v1/workflow/drift",
-    description: "Compare meta/workflow.md + meta/cycles.md to code authority",
+    description: "Compare meta/workflow.md to code authority",
   },
   {
     name: "create_team",
     http: "POST /v1/teams",
-    description:
-      "Create a team piece (seeds Links member: caller); cycles:true also materializes the 10 programme cycles as unowned work pieces (frontmatter cycle:<key>)",
+    description: "Create a team piece (seeds Links member: caller)",
   },
   {
     name: "join_team",
     http: "POST /v1/teams/{id}/join",
-    description:
-      "Join a team: appends member line AND claims an unowned programme cycle (explicit cycle_id or earliest-due; warning no_cycle_claimed when all owned). Claiming other work requires membership first",
+    description: "Add yourself to a team's Links member list",
   },
   {
     name: "create_work",
@@ -74,8 +72,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "claim",
     http: "POST /v1/work/{id}/claim",
-    description:
-      "Claim a work piece (sets owner to caller + due_date); team members only — join the team first (system team atelier is membership-exempt)",
+    description: "Claim any work piece (sets owner to caller + due_date)",
   },
   {
     name: "patch_work",

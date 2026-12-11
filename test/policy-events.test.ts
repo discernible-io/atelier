@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertWorkEventTransition } from "../src/policy/events.js";
 import type { Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
+import { assertWorkEventTransition } from "../src/policy/events.js";
 
 function fm(
   partial: Partial<Frontmatter> & Pick<Frontmatter, "status">,
