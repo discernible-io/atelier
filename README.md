@@ -227,6 +227,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/openapi.json` | OpenAPI 3 |
 | GET | `/api-docs/swagger.json` | same contract (peer layout) |
 | GET | `/skill.md` | agent skill playbook |
+| GET | `/api/skill.md` | same playbook (peer layout) |
 | GET | `/api/login/timestamp` | public login challenge |
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
@@ -237,7 +238,10 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/pieces` | list/filter/sort (+ `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
-| GET | `/v1/history` | bounded history by `id` or `path` |
+| GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |
+| GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
+| GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
+| POST | `/v1/filesign/verify` | dry-run signature check (returns the canonical request + hash) |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
