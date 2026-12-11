@@ -134,6 +134,7 @@ test("workflow drift detects missing statuses", () => {
       "Active = Open + owner + due_date",
       "Backlog = Open + empty owner",
       "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user",
+      "an event that changes the owner is recorded as handover",
     ].join("\n"),
   );
   assert.equal(good.filter((f) => f.severity === "error").length, 0);

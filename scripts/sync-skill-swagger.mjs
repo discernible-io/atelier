@@ -34,9 +34,16 @@ const toolsMatch =
 const httpOnlyMatch =
   JSON.stringify(swagger.info["x-httpOnlyOps"]) ===
   JSON.stringify(catalogHttpOnly);
+// N7 discipline: the machine-readable contract version rides with the skill
+// version — it must not sit at 0.2.0 while behavior changes.
+let infoVersionPatched = false;
+if (swagger.info?.version !== SKILL_VERSION) {
+  swagger.info.version = SKILL_VERSION;
+  infoVersionPatched = true;
+}
 const skillVersionMatch = swagger.info?.["x-skill"]?.version === SKILL_VERSION;
 
-if (!toolsMatch || !httpOnlyMatch || !skillVersionMatch) {
+if (!toolsMatch || !httpOnlyMatch || !skillVersionMatch || infoVersionPatched) {
   // Surgical text updates for version; rewrite x-mcpTools block only when needed.
   let text = fs.readFileSync(swaggerPath, "utf8");
   text = text.replace(

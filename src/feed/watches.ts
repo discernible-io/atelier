@@ -21,6 +21,7 @@ type TeamLister = {
 export type ParsedWatchesUpdate = {
   watches: FeedWatches;
   rotatePushSecret: boolean;
+  clearPushSecret?: boolean;
 };
 
 function stringArray(input: unknown, field: string): string[] {
@@ -108,21 +109,59 @@ export function parseWatchesUpdate(
     if (body.push === null || typeof body.push !== "object") {
       throw new GateError("invalid_piece", "push must be an object");
     }
-    const endpoint = (body.push as Record<string, unknown>).endpoint;
+    const pushBody = body.push as Record<string, unknown>;
+    const endpoint = pushBody.endpoint;
     if (endpoint !== undefined && endpoint !== null && endpoint !== "") {
       if (typeof endpoint !== "string" || !/^https?:\/\//i.test(endpoint)) {
         throw new GateError(
           "invalid_piece",
-          "push.endpoint must be an http(s) URL",
+          "push.endpoint must be an https URL — the envelope is signed but the payload is not encrypted, so plaintext http is not supported (loopback receivers excepted); for no-public-endpoint setups use RODiT delivery",
+        );
+      }
+      // https-only (operator ruling 12-11): reject non-loopback http://.
+      let host = "";
+      try {
+        host = new URL(endpoint).hostname;
+      } catch {
+        /* regex above guarantees a URL */
+      }
+      const loopback =
+        host === "127.0.0.1" || host === "localhost" || host === "::1";
+      if (!/^https:\/\//i.test(endpoint) && !loopback) {
+        throw new GateError(
+          "invalid_piece",
+          `push.endpoint ${endpoint} is http:// — only https:// is supported (loopback receivers excepted). Use https, or RODiT delivery`,
+          400,
         );
       }
       next.push.endpoint = endpoint;
     }
+    // F2: force the delivery mode (rodit | standard-webhooks).
+    const mode = pushBody.mode;
+    if (mode !== undefined && mode !== null && mode !== "") {
+      if (mode !== "rodit" && mode !== "standard-webhooks") {
+        throw new GateError(
+          "invalid_piece",
+          "push.mode must be 'rodit' or 'standard-webhooks'",
+        );
+      }
+      next.push.mode = mode;
+    }
+    if (body.clear_push_secret === true) {
+      // F2: the legacy-secret pin is released here (route performs it after
+      // the watch update lands).
+      next.push.mode = next.push.mode ?? "rodit";
+    }
   }
 
   const rotate = body.rotate_push_secret === true;
+  const clearSecret = body.clear_push_secret === true;
 
-  return { watches: next, rotatePushSecret: rotate };
+  return {
+    watches: next,
+    rotatePushSecret: rotate,
+    clearPushSecret: clearSecret,
+  };
 }
 
 /** Public view — never leaks the HMAC secret itself. */

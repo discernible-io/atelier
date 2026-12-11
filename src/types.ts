@@ -8,6 +8,7 @@ export type PieceKind = "work" | "team" | "workflow";
 export type EventType =
   | "create"
   | "claim"
+  | "handover"
   | "patch"
   | "complete"
   | "abandon"

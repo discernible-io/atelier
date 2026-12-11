@@ -62,6 +62,7 @@ const CLOSE_REASONS = new Set<CloseReason>([
 const EVENTS = new Set<EventType>([
   "create",
   "claim",
+  "handover",
   "patch",
   "complete",
   "abandon",

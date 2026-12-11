@@ -235,6 +235,7 @@ export function createApp(
     "prefixes",
     "push",
     "rotate_push_secret",
+    "clear_push_secret",
     "confirm_wipe",
   ]);
   // 1.6.0: hard 400 — unknown fields are rejected BY NAME (never silently
@@ -544,16 +545,24 @@ export function createApp(
           400,
         );
       }
-      const ignored = rejectJunkFields(req, WATCHES_FIELDS);
+      rejectJunkFields(req, WATCHES_FIELDS);
       watches
         .set(actor, parsed.watches)
         .then(async (saved) => {
+          if (parsed.clearPushSecret) await watches.clearSecret(actor);
           const pushSecret = parsed.rotatePushSecret
             ? await watches.rotateSecret(actor)
             : undefined;
+          const pinfo = options.pushInfo?.(actor);
           res.json({
             actor,
-            watches: publicWatches(saved, watches.hasSecret(actor)),
+            watches: {
+              ...publicWatches(saved, watches.hasSecret(actor)),
+              push: {
+                ...publicWatches(saved, watches.hasSecret(actor)).push,
+                ...(pinfo ? { mode: pinfo.mode, recent: pinfo.recent } : {}),
+              },
+            },
             ...(pushSecret ? { push_secret: pushSecret } : {}),
           });
         })

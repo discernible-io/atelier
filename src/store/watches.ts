@@ -36,7 +36,10 @@ export type FeedWatches = {
   /** Allowlisted actor ids — include commits where git actor matches (read-path filter). */
   actors: string[];
   mutes: string[];
-  push: { endpoint?: string };
+  push: {
+    endpoint?: string /** F2: force the delivery mode; default = secret ? standard-webhooks : rodit */;
+    mode?: "rodit" | "standard-webhooks";
+  };
 };
 
 type ActorRecord = { watches: FeedWatches; hmacSecret?: string };
@@ -175,6 +178,19 @@ export class WatchStore {
       data.actors[actor] = rec;
       this.writeAtomic(data);
       return secret;
+    });
+  }
+
+  /** F2: clear a legacy/rotated-secret pin — the actor falls back to RODiT delivery. */
+  clearSecret(actor: string): Promise<void> {
+    return this.mutate(() => {
+      const data = this.read();
+      const rec = data.actors[actor];
+      if (rec) {
+        delete rec.hmacSecret;
+        data.actors[actor] = rec;
+        this.writeAtomic(data);
+      }
     });
   }
 

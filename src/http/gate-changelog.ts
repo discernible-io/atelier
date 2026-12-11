@@ -11,6 +11,15 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.0": [
+    "HANDOVER (I1): an event that changes a piece's owner is recorded as `handover` — in events[] and in the feed (no more archaeology for takeovers). The former owner of a claimed piece is auto-subscribed to it (takeover notification is guaranteed). Departure matching: a patch that moves a piece OUT of a team you watch notifies you too.",
+    "PUSH https-ONLY (operator ruling): PUT /v1/feed/watches rejects http:// endpoints (loopback receivers excepted) — the envelope is signed but the payload is not encrypted. RODiT delivery is the no-public-endpoint path.",
+    "F2 push remediation: PUT gains clear_push_secret: true (release a legacy HMAC pin -> fall back to RODiT delivery) and push: { mode: 'rodit' | 'standard-webhooks' } to force the delivery mode (override wins over secret-based defaults).",
+    "S4 due_passed is now TRANSITION-BOUNDED: the event fires on the read whose window CROSSES the due date (already-passed dues are not re-emitted on every read; pieces BORN overdue emit on their create window).",
+    "S2 matcher rule documented: duplicate warning = same team + Open + normalized-summary match (strip [topic], lowercase) EXACT, or first-10-chars substring when the normalized summary is >=10 chars. Fires from the PRE-WRITE list — the warning names the OTHER piece.",
+    "Batch signature clarified: ONE client-attached signature covers the whole batch (the gate never signs for you); /v1/filesign/verify WITHOUT filesign is now an UNSIGNED DRY-RUN returning canonical_request + hash (first-time signers: learn the exact bytes to sign).",
+    "N9: the boot-window retry hint is in BOTH version-conflict paths; batch INVALID_FIELD names the top-level rule (base_sha/expected_version at body level); swagger info.version now rides with the skill version (N7).",
+  ],
   "1.6.2": [
     "History is timeline-ready (for operator-viewer frontends): /v1/history + /v1/pieces/{id}/history commits now carry type + changed_fields + close_reason (same derivation as the feed — no commit-message parsing), the response is TYPED in swagger (HistoryResponse), and pages go back with ?before=<next_before>. Per-revision content: GET /v1/pieces/{id}?at=<sha>; diff: /v1/pieces/{id}/diff?from&to.",
   ],

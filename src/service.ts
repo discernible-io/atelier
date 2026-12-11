@@ -368,6 +368,26 @@ export class AtelierService {
       );
     }
     const canonical = canonicalRequest(op, body);
+    // Unsigned dry-run (1.7.0): hand first-time signers the exact bytes to
+    // sign — no package required, nothing verified.
+    if (
+      body.filesign === undefined ||
+      body.filesign === null ||
+      body.filesign === ""
+    ) {
+      return {
+        canonical_request: canonical,
+        hash: sha256Hex(canonical),
+        report: {
+          ok: true,
+          verified: false,
+          who: actor,
+          reasons: [
+            "unsigned dry-run — sign canonical_request (JCS, UTF-8) with your Ed25519 RODiT key and resend with the package in `filesign`",
+          ],
+        },
+      };
+    }
     const pkg = normalizeFilesignInput(body.filesign);
     const report = verifyActorFilesign({
       pkg,
@@ -559,6 +579,17 @@ export class AtelierService {
       trailer,
     );
     const updated = parsePiece(start.path, this.readRequired(start.path));
+    // I1 matrix: takeover via bundle — the FORMER owner keeps the thread.
+    const prevOwner = start.frontmatter.owner;
+    if (
+      prevOwner &&
+      prevOwner !== actor &&
+      !this.findTeam(prevOwner) &&
+      (updated.frontmatter.owner === actor ||
+        updated.frontmatter.owner !== prevOwner)
+    ) {
+      this.autoSubscribeBatonHolder(id, prevOwner);
+    }
     if (
       applied.some((a) => a === "event:complete" || a === "event:communicate")
     ) {
@@ -627,6 +658,7 @@ export class AtelierService {
           },
           "claim",
           actor,
+          start.frontmatter.owner,
         );
         applied.push("claim");
       } else if (step.op === "patch") {
@@ -664,6 +696,7 @@ export class AtelierService {
           },
           "patch",
           actor,
+          start.frontmatter.owner,
         );
         if (f.team !== undefined && f.team !== start.frontmatter.team) {
           this.assertTeamExists(fm.team);
@@ -903,9 +936,11 @@ export class AtelierService {
    * work starts. Complements the stale-claims view.
    */
   custodyOnly(fm: Frontmatter): boolean {
-    const claims = fm.events.filter((e) => e.type === "claim").length;
+    // handover = a claim that transferred an owned piece — claim-class.
+    const isClaimish = (t: string) => t === "claim" || t === "handover";
+    const claims = fm.events.filter((e) => isClaimish(e.type)).length;
     if (claims < 2) return false;
-    const lastClaim = [...fm.events].reverse().find((e) => e.type === "claim");
+    const lastClaim = [...fm.events].reverse().find((e) => isClaimish(e.type));
     const lastPatch = [...fm.events].reverse().find((e) => e.type === "patch");
     if (!lastClaim) return false;
     return !lastPatch || lastPatch.at < lastClaim.at;
@@ -962,16 +997,27 @@ export class AtelierService {
    * Record a claim/patch in events[] (bounded tail — create is kept) so
    * piece READS carry the ownership/edit trail. Before this, claims lived
    * only in the commit log, so reads looked like they dropped events.
+   * I1: an entry that CHANGES the owner is recorded as `handover` — the
+   * status story shows transfers without archaeology.
    */
   private recordEvent(
     fm: Frontmatter,
     type: "claim" | "patch",
     actor: string,
+    prevOwner?: string,
   ): Frontmatter {
     const ev: AtelierEvent = {
       at: new Date().toISOString(),
       by: actor,
-      type,
+      type:
+        (type === "claim" || type === "patch") &&
+        prevOwner !== undefined &&
+        prevOwner !== "" &&
+        prevOwner !== actor &&
+        fm.owner !== "" &&
+        fm.owner !== prevOwner
+          ? "handover"
+          : type,
     };
     let events = [...fm.events, ev];
     if (events.length > 100) {
@@ -1516,6 +1562,7 @@ export class AtelierService {
       },
       "claim",
       actor,
+      doc.frontmatter.owner,
     );
     assertAntiZombie(fm);
     const trailer = this.filesignTrailer(
@@ -1525,7 +1572,22 @@ export class AtelierService {
       sha,
       signing?.signingRoditId,
     );
-    return this.writeDoc(actor, doc, fm, doc.body, `claim ${id}`, sha, trailer);
+    const result = this.writeDoc(
+      actor,
+      doc,
+      fm,
+      doc.body,
+      `claim ${id}`,
+      sha,
+      trailer,
+    );
+    // I1 matrix: the FORMER owner keeps seeing the piece they lost —
+    // takeover notification is guaranteed, not accidental.
+    const prevOwner = doc.frontmatter.owner;
+    if (prevOwner && prevOwner !== actor && !this.findTeam(prevOwner)) {
+      this.autoSubscribeBatonHolder(id, prevOwner);
+    }
+    return result;
   }
 
   patch(
@@ -1676,6 +1738,7 @@ export class AtelierService {
       },
       "patch",
       actor,
+      doc.frontmatter.owner,
     );
 
     if (!breakglass && !doc.frontmatter.owner) {

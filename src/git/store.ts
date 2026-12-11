@@ -211,7 +211,7 @@ export class GitStore implements RepoStore {
     if (baseSha && tip && baseSha !== tip) {
       throw new GateError(
         "cas_conflict",
-        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied`,
+        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
         409,
       );
     }
@@ -572,7 +572,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     if (baseSha && tip && baseSha !== tip) {
       throw new GateError(
         "cas_conflict",
-        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied`,
+        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
         409,
       );
     }

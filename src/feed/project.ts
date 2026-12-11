@@ -27,6 +27,7 @@ import type { AtelierPiece, Frontmatter, PieceBody } from "../types.js";
 export type FeedEventType =
   | "create"
   | "claim"
+  | "handover"
   | "patch"
   | "complete"
   | "abandon"
@@ -186,6 +187,7 @@ function isRelevant(
   id: string,
   ctx: FeedScopeState,
   commitActor?: string | null,
+  prev?: { fm: Frontmatter; summary: string } | null,
 ): boolean {
   if (ctx.scope === "all") return true;
   if (ctx.watches.mutes.includes(id)) return false;
@@ -203,6 +205,16 @@ function isRelevant(
   if (ctx.watches.pieces.includes(id)) return true;
   if (!state) return false;
   if (state.fm.team && ctx.watches.teams.includes(state.fm.team)) return true;
+  // Departure (I1 matrix): a patch that moved the piece OUT of a watched
+  // team notifies the OLD team's watchers too (arrival = current team).
+  if (
+    prev &&
+    prev.fm.team &&
+    prev.fm.team !== state.fm.team &&
+    ctx.watches.teams.includes(prev.fm.team)
+  ) {
+    return true;
+  }
   if (
     state.summary &&
     ctx.watches.prefixes.some((p) => state.summary.startsWith(p))
@@ -264,6 +276,12 @@ export function eventsFromWindow(
       if (!needsParse) continue;
 
       const state = docStateAt(store, commit, change.path, change.status);
+      // Parent state (parsed for M events — reused by the type derivation):
+      // isRelevant needs it for DEPARTURE matching (piece left a watched team).
+      const parentFm =
+        state && change.status === "M"
+          ? parseFm(store.showFile(`${commit.sha}^`, change.path))
+          : null;
       if (
         !isRelevant(
           state ? { fm: state.fm, summary: state.summary } : null,
@@ -271,6 +289,7 @@ export function eventsFromWindow(
           id,
           ctx,
           commitActor,
+          parentFm,
         )
       ) {
         continue;
@@ -311,12 +330,13 @@ export function eventsFromWindow(
           type = "create";
         }
       } else {
-        const parentFm = parseFm(store.showFile(`${commit.sha}^`, change.path));
         const added = newestAddedEventType(parentFm?.fm ?? null, state.fm);
         if (added) {
           type = added;
         } else if (parentFm && parentFm.fm.owner !== state.fm.owner) {
-          type = "claim";
+          // Ownership transfer — the handover label (I1): the status story
+          // shows who took over without archaeology.
+          type = "handover";
         } else {
           type = "patch";
         }
@@ -359,6 +379,7 @@ function duePassedEvents(
   tip: string,
   limit: number,
   scope: FeedScope,
+  sinceDate?: string,
 ): FeedEvent[] {
   const today = new Date().toISOString().slice(0, 10);
   const now = new Date().toISOString();
@@ -380,6 +401,12 @@ function duePassedEvents(
     if (fm.kind !== "work" || fm.status !== "Open") continue;
     if (!fm.due_date || fm.due_date >= today) continue;
     if (fm.due_date && !/^\d{4}-\d{2}-\d{2}$/.test(fm.due_date)) continue;
+    // S4 transition semantics: one event per CROSSING — a due date that was
+    // already past at the reader's cursor was covered by an earlier read.
+    const bornInWindow =
+      sinceDate !== undefined &&
+      (fm.events.find((e) => e.type === "create")?.at ?? "") > sinceDate;
+    if (sinceDate && fm.due_date <= sinceDate && !bornInWindow) continue;
     if (watches.mutes.includes(fm.id)) continue;
     const watched =
       watches.pieces.includes(fm.id) ||
@@ -477,8 +504,14 @@ export function projectFeed(
 
   const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
   const window: CommitLogEntry[] = [];
+  let sinceDate: string | undefined;
   for (const c of log) {
-    if (query.sinceSha && c.sha === query.sinceSha) break;
+    if (query.sinceSha && c.sha === query.sinceSha) {
+      // The cursor's own commit date bounds due_passed crossings (S4):
+      // a due date already passed at the cursor was covered by earlier reads.
+      sinceDate = c.at.slice(0, 10);
+      break;
+    }
     window.push(c);
   }
 
@@ -502,6 +535,7 @@ export function projectFeed(
         tip,
         query.limit - events.length,
         query.scope,
+        sinceDate,
       ),
     );
   }
@@ -547,7 +581,8 @@ export function pieceCommitHistory(
       if (added) {
         type = added;
       } else if (parent && parent.fm.owner !== state.fm.owner) {
-        type = "claim";
+        // I1: ownership transfer carries the handover label.
+        type = "handover";
       } else {
         type = "patch";
       }

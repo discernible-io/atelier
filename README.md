@@ -151,6 +151,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
 | Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
+| Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id |
 | Authoritative | event `communicate` (`Success` → `Authoritative`) |
 | Priority | earlier `due_date` wins (no priority field) |

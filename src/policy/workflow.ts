@@ -93,6 +93,14 @@ export function checkWorkflowDrift(notesAndCriteria: string): DriftFinding[] {
       message: "workflow mirror missing unsatisfactory baton-holder rule",
     });
   }
+  const handoverPhrase =
+    "an event that changes the owner is recorded as handover";
+  if (!text.includes(handoverPhrase)) {
+    findings.push({
+      severity: "error",
+      message: "workflow mirror missing handover labeling rule",
+    });
+  }
 
   const requiredPhrases = [
     "Active = Open + owner + due_date",
@@ -119,6 +127,7 @@ export function formatWorkflowMirrorNotes(): string {
     "Transition: claim → Open (records owner + due_date; appended to events[])",
     "Transition: patch → any status (owner-gated content/field edit; appended to events[])",
     "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user",
+    "an event that changes the owner is recorded as handover (from the previous owner to the new one) — visible in events[] and the feed",
     "Active = Open + owner + due_date; Backlog = Open + empty owner; Priority = earlier due_date",
     "approved_by = optional actor id attestation (owner may set only their own id; persists across owner transfer)",
   ].join("\n");

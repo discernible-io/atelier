@@ -243,7 +243,7 @@ export class FeedPusher {
             at: new Date().toISOString(),
             ok: true,
             delivered: 0,
-            mode: secret ? ("standard-webhooks" as const) : ("rodit" as const),
+            mode: this.deliveryMode(actor, rec, secret),
             causeCode: "ok" as const,
             peerStatus: `matched=0 window=${window.length}`,
           },
@@ -253,13 +253,18 @@ export class FeedPusher {
       }
 
       const body = JSON.stringify({ actor, events });
-      const mode = secret ? "standard-webhooks" : "rodit";
-      const outcome = await this.deliver(actor, endpoint, body, secret);
+      const outcome = await this.deliver(
+        actor,
+        endpoint,
+        body,
+        secret,
+        rec.push.mode,
+      );
       const record: PushOutcomeRecord = {
         at: new Date().toISOString(),
         ok: outcome.delivered > 0,
         delivered: outcome.delivered,
-        mode: outcome.mode ?? mode,
+        mode: outcome.mode ?? this.deliveryMode(actor, rec, secret),
         causeCode:
           outcome.causeCode ?? (outcome.delivered > 0 ? "ok" : "network"),
         ...(outcome.peerStatus ? { peerStatus: outcome.peerStatus } : {}),
@@ -277,19 +282,28 @@ export class FeedPusher {
     return outcomes;
   }
 
+  /** F2: delivery mode resolution — watch-level override wins; default = secret ? webhooks : rodit. */
+  private deliveryMode(
+    actor: string,
+    rec: { push: { mode?: "rodit" | "standard-webhooks"; endpoint?: string } },
+    secret: string | undefined,
+  ): "standard-webhooks" | "rodit" | null {
+    if (rec.push.mode) return rec.push.mode;
+    if (secret) return "standard-webhooks";
+    return this.deps.deliverRodit ? "rodit" : null;
+  }
+
   /** #23: per-actor recent push outcomes — visible to the WATCHER. */
   pushInfo(actor: string): {
     mode: "standard-webhooks" | "rodit" | null;
     recent: PushOutcomeRecord[];
   } {
     const state = this.loadState();
-    const secret = this.deps.watches.getSecret(actor);
-    const mode: PushOutcome["mode"] = secret
-      ? "standard-webhooks"
-      : this.deps.deliverRodit
-        ? "rodit"
-        : null;
-    return { mode, recent: state.outcomes?.[actor] ?? [] };
+    const rec = this.deps.watches.get(actor);
+    return {
+      mode: this.deliveryMode(actor, rec, this.deps.watches.getSecret(actor)),
+      recent: state.outcomes?.[actor] ?? [],
+    };
   }
 
   private async deliver(
@@ -297,7 +311,12 @@ export class FeedPusher {
     endpoint: string,
     body: string,
     hmacSecret: string | undefined,
+    modeOverride?: "rodit" | "standard-webhooks",
   ): Promise<PushOutcome> {
+    // F2: the watch-level mode override wins over secret-based defaults.
+    if (modeOverride === "rodit") {
+      return this.deliverRoditPath(actor, endpoint, body);
+    }
     if (hmacSecret) {
       const out = await this.deliverWithFetch(
         actor,
@@ -309,78 +328,7 @@ export class FeedPusher {
     }
 
     if (this.deps.deliverRodit) {
-      try {
-        const result = await this.deps.deliverRodit({ actor, body, endpoint });
-        if (result.ok) {
-          logger.info("Feed push delivered", {
-            component: "feed",
-            operation: "push.deliver",
-            sourceId: "feed/push",
-            result: "success",
-            actor,
-            endpoint,
-            via: "rodit",
-          });
-          return {
-            actor,
-            endpoint,
-            delivered: 1,
-            mode: "rodit",
-            causeCode: "ok",
-          };
-        }
-        logger.warn("Feed push delivery failed", {
-          component: "feed",
-          operation: "push.deliver",
-          sourceId: "feed/push",
-          result: "failure",
-          resultText: result.error ?? "rodit push failed",
-          actor,
-          endpoint,
-          via: "rodit",
-        });
-        return {
-          actor,
-          endpoint,
-          delivered: 0,
-          error: result.error ?? "rodit push failed",
-          mode: "rodit",
-          causeCode: "rodit_error",
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        return {
-          actor,
-          endpoint,
-          delivered: 0,
-          skipped: `rodit deliver unavailable: ${msg}`,
-          mode: "rodit",
-          causeCode: "rodit_error",
-          error: msg,
-        };
-      }
-    }
-
-    if (this.deps.roditSigner) {
-      try {
-        const signed = await this.deps.roditSigner({ actor, body, endpoint });
-        const out = await this.deliverWithFetch(actor, endpoint, body, {
-          "content-type": "application/json",
-          ...signed,
-        });
-        return { ...out, mode: "standard-webhooks" };
-      } catch (e) {
-        return {
-          actor,
-          endpoint,
-          delivered: 0,
-          skipped: `rodit signer unavailable: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-          mode: "rodit",
-          causeCode: "no_signer",
-        };
-      }
+      return this.deliverRoditPath(actor, endpoint, body);
     }
 
     return {
@@ -392,6 +340,63 @@ export class FeedPusher {
       mode: null,
       causeCode: "no_signer",
     };
+  }
+
+  private async deliverRoditPath(
+    actor: string,
+    endpoint: string,
+    body: string,
+  ): Promise<PushOutcome> {
+    try {
+      const result = await this.deps.deliverRodit!({ actor, body, endpoint });
+      if (result.ok) {
+        logger.info("Feed push delivered", {
+          component: "feed",
+          operation: "push.deliver",
+          sourceId: "feed/push",
+          result: "success",
+          actor,
+          endpoint,
+          via: "rodit",
+        });
+        return {
+          actor,
+          endpoint,
+          delivered: 1,
+          mode: "rodit",
+          causeCode: "ok",
+        };
+      }
+      logger.warn("Feed push delivery failed", {
+        component: "feed",
+        operation: "push.deliver",
+        sourceId: "feed/push",
+        result: "failure",
+        resultText: result.error ?? "rodit push failed",
+        actor,
+        endpoint,
+        via: "rodit",
+      });
+      return {
+        actor,
+        endpoint,
+        delivered: 0,
+        error: result.error ?? "rodit push failed",
+        mode: "rodit",
+        causeCode: "rodit_error",
+      };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return {
+        actor,
+        endpoint,
+        delivered: 0,
+        skipped: `rodit deliver unavailable: ${msg}`,
+        mode: "rodit",
+        causeCode: "rodit_error",
+        error: msg,
+      };
+    }
   }
 
   private async deliverWithFetch(
