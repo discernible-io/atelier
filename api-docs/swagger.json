@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "0.2.0",
+    "version": "1.7.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {

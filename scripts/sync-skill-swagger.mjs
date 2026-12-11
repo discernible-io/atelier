@@ -50,6 +50,11 @@ if (!toolsMatch || !httpOnlyMatch || !skillVersionMatch || infoVersionPatched) {
     /("x-skill"\s*:\s*\{[\s\S]*?"version"\s*:\s*")[^"]+(")/,
     `$1${SKILL_VERSION}$2`,
   );
+  // N7: the contract version rides with the skill version (surgical too).
+  text = text.replace(
+    /("info"\s*:\s*\{[\s\S]*?"version"\s*:\s*")[^"]+(")/,
+    `$1${SKILL_VERSION}$2`,
+  );
   if (!toolsMatch || !httpOnlyMatch) {
     swagger.info["x-mcpTools"] = catalogTools;
     swagger.info["x-httpOnlyOps"] = catalogHttpOnly;
