@@ -12,7 +12,7 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
   "1.6.1": [
-    "VOCABULARY (breaking-ish, wire-compatible): close_reason 'Completed' is now 'Success' (consistency with Success Criteria). Legacy pieces with close_reason: Completed parse fine and normalize to Success on read; new writes always write Success. The event name stays `complete`.",
+    "VOCABULARY (breaking-ish, wire-compatible): close_reason 'Completed' is now 'Success'. Success is the STATE a piece lands in when the complete event fires. It is NOT the piece's Success Criteria — that stays a document body section (## Success Criteria), authored per piece, defining what done means. Legacy pieces with close_reason: Completed parse fine and normalize to Success on read; new writes always write Success. The event name stays `complete`.",
     "notes_append contract completed: PATCH { notes_append } now works (the field was missing from the mutation allowlist — 400 INVALID_FIELD before); the batch notes_append op + PATCH form are BOTH live; team-member carve-out works on foreign OPEN pieces (join the team, then append — no custody churn).",
     "N8 fix: a tail read WITH limit now returns the newest `limit` RELEVANT events (it returned zero when your events sat deeper than the newest `limit` commits).",
     "S2 fix: possible_duplicate_open points at the OTHER open piece (it pointed at the new piece itself).",
