@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.5.1": [
+    "Batch create_work fully shipped: flat op-level keys accepted (user/team/summary/success_criteria/... beside op; explicit fields win) — the 1.5.0 nested shape still works.",
+    "#25 mutation field honesty: unknown fields are NEVER silently dropped — mutation responses carry ignored[] naming them (batch ops reject unknown fields outright with 400 INVALID_FIELD); PUT /v1/feed/watches that would clear ALL your existing watch sets requires confirm_wipe: true (400 DESTRUCTIVE_WRITE otherwise).",
+    "Historical reads: GET /v1/pieces/{id}?at=<sha> reads the piece as of a commit (404 when it did not exist yet); GET /v1/pieces/{id}/diff?from=A&to=B returns a unified diff — readers are no longer tip-blind.",
+    "N1 list rows carry team_gated: true when a piece is unclaimable for you (team-scoped claiming) — skip without burning a CAS cycle. N2 custody_only marks pieces whose claims ended without a patch. N5 owner-clears via operator override accept acting_actor so events[].by shows who released what. N3: HMAC the push secret AS ITS HEX TEXT (see Push row).",
+  ],
   "1.5.0": [
     "Concept reduction: batch (transact) is THE mutation path — POST /v1/batch with ops[]; first op create_work creates the piece (no id needed) and later ops apply to it; one commit + one signature per suite. claim/patch/event routes still work (thin adapters).",
     "Plain-English alias: expected_version accepted everywhere base_sha is; error messages rewritten in plain English (same codes).",

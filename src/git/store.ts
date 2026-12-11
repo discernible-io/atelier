@@ -382,6 +382,18 @@ export class GitStore implements RepoStore {
     }
   }
 
+  /** Unified diff of a path between two commits (empty string when no change). */
+  diffPaths(fromSha: string, toSha: string, relPath: string): string {
+    try {
+      return runGit(
+        ["diff", "--no-color", `${fromSha}..${toSha}`, "--", relPath],
+        { cwd: this.cfg.workTree },
+      );
+    } catch {
+      return "";
+    }
+  }
+
   isAncestorOfTip(sha: string): boolean {
     if (!/^[0-9a-f]{7,40}$/.test(sha)) return false;
     const res = spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {

@@ -59,6 +59,10 @@ export interface RepoStore {
   pathsTouchedByActor(actor: string, maxCommits?: number): string[];
   /** Blob content of a path at a commit (accepts `sha` or `sha^`); null when absent. */
   showFile(sha: string, relPath: string): string | null;
+  /** Unified diff of a path between two commits (empty string when no change). */
+  diffPaths(fromSha: string, toSha: string, relPath: string): string;
+  /** Unified diff of a path between two commits (empty string when no change). */
+  diffPaths(fromSha: string, toSha: string, relPath: string): string;
   /** True when sha resolves and is an ancestor of (or equal to) the current main tip. */
   isAncestorOfTip(sha: string): boolean;
   /** Oldest first-parent commit sha on main (rewind boundary for the feed). */

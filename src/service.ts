@@ -114,7 +114,64 @@ export type BatchOp = {
   type?: string;
   duplicate_of?: string;
   fields?: Partial<PatchWorkInput> & Partial<CreateWorkInput>;
+  /** Flat field shape (equivalent to fields; `fields` wins on conflict). */
+  user?: string;
+  team?: string;
+  summary?: string;
+  success_criteria?: string;
+  notes?: string;
+  links?: string;
+  owner?: string;
+  inspired_by?: string;
 };
+
+const BATCH_OP_KEYS = new Set([
+  "op",
+  "due_date",
+  "type",
+  "duplicate_of",
+  "fields",
+  "user",
+  "team",
+  "summary",
+  "success_criteria",
+  "notes",
+  "links",
+  "owner",
+  "inspired_by",
+]);
+
+/** Batch ops are strict: unknown keys are rejected by name (no silent-200). */
+export function assertBatchOpShape(op: BatchOp): void {
+  const unknown = Object.keys(op).filter((k) => !BATCH_OP_KEYS.has(k));
+  if (unknown.length) {
+    throw new GateError(
+      "invalid_field",
+      `unknown batch op field(s): ${unknown.join(", ")} — allowed: ${[...BATCH_OP_KEYS].join(", ")}`,
+      400,
+    );
+  }
+}
+
+/** Flat op-level keys act as fields; explicit `fields` wins on conflict. */
+function batchOpFields(
+  op: BatchOp,
+): Partial<PatchWorkInput> & Partial<CreateWorkInput> {
+  const flat = {
+    ...(op.user !== undefined ? { user: op.user } : {}),
+    ...(op.team !== undefined ? { team: op.team } : {}),
+    ...(op.summary !== undefined ? { summary: op.summary } : {}),
+    ...(op.success_criteria !== undefined
+      ? { successCriteria: op.success_criteria }
+      : {}),
+    ...(op.notes !== undefined ? { notes: op.notes } : {}),
+    ...(op.links !== undefined ? { links: op.links } : {}),
+    ...(op.owner !== undefined ? { owner: op.owner } : {}),
+    ...(op.inspired_by !== undefined ? { inspired_by: op.inspired_by } : {}),
+    ...(op.due_date !== undefined ? { due_date: op.due_date } : {}),
+  };
+  return { ...flat, ...(op.fields ?? {}) };
+}
 
 export type PatchWorkInput = {
   id: string;
@@ -373,18 +430,20 @@ export class AtelierService {
           400,
         );
       }
+      for (const op of input.ops) assertBatchOpShape(op);
+      const f = batchOpFields(first);
       const shaIn = this.requireBaseSha(base_sha);
       this.store.syncAndCheck(shaIn);
       const built = this.buildNewWork(actor, {
-        user: first.fields?.user ?? "",
-        team: first.fields?.team,
-        owner: first.fields?.owner,
-        due_date: first.fields?.due_date ?? first.due_date ?? null,
-        inspired_by: first.fields?.inspired_by ?? null,
-        summary: first.fields?.summary ?? "",
-        successCriteria: first.fields?.successCriteria ?? "",
-        notes: first.fields?.notes,
-        links: first.fields?.links,
+        user: f.user ?? "",
+        team: f.team,
+        owner: f.owner,
+        due_date: f.due_date ?? null,
+        inspired_by: f.inspired_by ?? null,
+        summary: f.summary ?? "",
+        successCriteria: f.successCriteria ?? "",
+        notes: f.notes,
+        links: f.links,
       });
       const start: AtelierPiece = {
         path: built.changes[0].path,
@@ -461,6 +520,7 @@ export class AtelierService {
     this.store.syncAndCheck(shaIn);
     this.assertActors(actor);
     if (!ops.length) throw new GateError("invalid_piece", "ops required");
+    for (const op of ops) assertBatchOpShape(op);
     const start = this.get(id);
     this.checkContentFreshness(start, if_match);
     if (start.frontmatter.kind !== "work") {
@@ -553,7 +613,7 @@ export class AtelierService {
         );
         applied.push("claim");
       } else if (step.op === "patch") {
-        const f = step.fields ?? {};
+        const f = batchOpFields(step);
         assertCanAct(actor, current, "edit");
         this.assertOwnerPrincipal(f.owner);
         const nextApproved =
@@ -658,7 +718,12 @@ export class AtelierService {
         fm = { ...fm, events: [...fm.events, ev] };
         applied.push(`event:${eventType}`);
       } else {
-        throw new GateError("invalid_piece", `unknown op: ${String(step.op)}`);
+        throw new GateError(
+          "invalid_piece",
+          step.op === "create_work"
+            ? "create_work inside an existing-piece batch is not supported — use /v1/batch without id (create_work must be the first op)"
+            : `unknown op: ${String(step.op)}`,
+        );
       }
       if (fm.kind === "work" && fm.status === "Open") {
         assertWorkRequiredFields(fm);
@@ -704,6 +769,81 @@ export class AtelierService {
     const doc = this.listAll().find((d) => d.frontmatter.id === id);
     if (!doc) throw new GateError("not_found", `piece ${id} not found`, 404);
     return doc;
+  }
+
+  /**
+   * Historical read: the piece as of a specific commit (readers were
+   * tip-blind — "read at tip X" actually read the worktree's current state).
+   * Returns null when the piece did not exist at that commit.
+   */
+  getAt(id: string, sha: string): { doc: AtelierPiece; at: string } | null {
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) {
+      throw new GateError("invalid_piece", `bad sha: ${sha}`, 400);
+    }
+    const current = this.get(id); // resolves id -> path (throws 404 if never existed)
+    const raw = this.store.showFile(sha, current.path);
+    if (raw === null) return null;
+    return { doc: parsePiece(current.path, raw), at: sha };
+  }
+
+  /** Unified diff of a piece between two commits (both must resolve). */
+  diff(id: string, from: string, to: string): { path: string; diff: string } {
+    for (const sha of [from, to]) {
+      if (!/^[0-9a-f]{7,40}$/.test(sha)) {
+        throw new GateError("invalid_piece", `bad sha: ${sha}`, 400);
+      }
+    }
+    const current = this.get(id);
+    const diff = this.store.diffPaths(from, to, current.path);
+    if (!diff) {
+      throw new GateError(
+        "not_found",
+        `no change to ${current.path} between ${from} and ${to}`,
+        404,
+      );
+    }
+    return { path: current.path, diff };
+  }
+
+  /**
+   * N1: is this piece unclaimable for this actor (team-scoped claiming)?
+   * Listed on rows so agents skip gated pieces without burning a CAS cycle.
+   */
+  isTeamGated(
+    actor: string,
+    fm: Frontmatter,
+    members: Map<string, string[]>,
+  ): boolean {
+    if (fm.kind !== "work" || !fm.team) return false;
+    if (fm.team === SYSTEM_TEAM_ID) return false;
+    if (fm.owner === actor) return false;
+    const roster = members.get(fm.team);
+    if (roster === undefined) return false; // bootstrap: no team piece
+    return !roster.includes(actor);
+  }
+
+  /** team id -> member roster (compute once per request). */
+  memberIndex(): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    for (const d of this.listAll()) {
+      if (d.frontmatter.kind === "team") {
+        map.set(d.frontmatter.id, parseMembers(d.body.links));
+      }
+    }
+    return map;
+  }
+
+  /**
+   * N2: claims that ended without a following patch — custody churn, not
+   * work starts. Complements the stale-claims view.
+   */
+  custodyOnly(fm: Frontmatter): boolean {
+    const claims = fm.events.filter((e) => e.type === "claim").length;
+    if (claims < 2) return false;
+    const lastClaim = [...fm.events].reverse().find((e) => e.type === "claim");
+    const lastPatch = [...fm.events].reverse().find((e) => e.type === "patch");
+    if (!lastClaim) return false;
+    return !lastPatch || lastPatch.at < lastClaim.at;
   }
 
   pieceWarnings(doc: AtelierPiece): string[] {
@@ -1619,6 +1759,8 @@ export class AtelierService {
     due_date?: string | null;
     base_sha: string;
     clear_owner?: boolean;
+    /** N5: allowlisted actor to attribute the release to (events[].by). */
+    acting_actor?: string;
   }): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const patch: PatchWorkInput = {
       id: input.id,
@@ -1629,7 +1771,14 @@ export class AtelierService {
     if (input.clear_owner) {
       patch.due_date = input.due_date !== undefined ? input.due_date : null;
     }
-    return this.patch("breakglass", patch, true);
+    // Attribute the release to the acting actor when provided (allowlisted);
+    // recorded in the piece's events[] so ownership releases are auditable.
+    let actor = "breakglass";
+    if (input.acting_actor) {
+      this.assertActors(input.acting_actor);
+      actor = input.acting_actor;
+    }
+    return this.patch(actor, patch, true);
   }
 
   promoteProposal(

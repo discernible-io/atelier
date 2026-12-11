@@ -36,7 +36,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "read",
     http: "GET /v1/pieces/{id}",
-    description: "Read a piece by id",
+    description:
+      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev)",
+  },
+  {
+    name: "diff",
+    http: "GET /v1/pieces/{id}/diff",
+    description: "Unified diff of a piece between two commits (?from=&to=)",
   },
   {
     name: "history",

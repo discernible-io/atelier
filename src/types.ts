@@ -75,6 +75,8 @@ export type GateErrorCode =
   | "unknown_actor"
   | "unknown_team"
   | "not_team_member"
+  | "invalid_field"
+  | "destructive_write"
   | "workflow_drift"
   | "idempotency_conflict"
   | "invalid_signature";

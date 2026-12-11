@@ -194,6 +194,52 @@ export function createApp(
   /** Plain-English alias: clients may send expected_version instead of base_sha. */
   const baseShaOf = (req: Request): string =>
     req.body?.base_sha ?? req.body?.expected_version ?? "";
+
+  // --- #25 mutation field honesty ---
+  // Unknown fields are never silently dropped: mutation responses carry
+  // ignored[] (naming them); batch ops reject them outright (INVALID_FIELD).
+  const MUTATION_FIELDS = new Set([
+    "id",
+    "name",
+    "base_sha",
+    "expected_version",
+    "if_match",
+    "filesign",
+    "user",
+    "team",
+    "owner",
+    "due_date",
+    "inspired_by",
+    "summary",
+    "success_criteria",
+    "successCriteria",
+    "notes",
+    "links",
+    "approved_by",
+    "rodit_id",
+    "duplicate_of",
+    "acting_actor",
+    "confirm_wipe",
+  ]);
+  const WATCHES_FIELDS = new Set([
+    "pieces",
+    "teams",
+    "prefixes",
+    "actors",
+    "mutes",
+    "push",
+    "rotate_push_secret",
+    "confirm_wipe",
+  ]);
+  const ignoredFields = (
+    req: Request,
+    allowed: Set<string> = MUTATION_FIELDS,
+  ): string[] | undefined => {
+    const ignored = Object.keys(req.body ?? {}).filter(
+      (k) => !allowed.has(k) && !k.startsWith("x-"),
+    );
+    return ignored.length ? ignored : undefined;
+  };
   const roditIdOf = (req: Request) => (req as Authed).roditId;
   const bg = (req: Request) => (req as Authed).breakglass;
 
@@ -205,11 +251,15 @@ export function createApp(
     try {
       const query = parseListPiecesQuery(req.query as Record<string, unknown>);
       const docs = service.list(query);
+      const actor = actorOf(req);
+      const members = service.memberIndex();
       res.json({
         tip: service.tip(),
         query,
         pieces: docs.map((d) => ({
           ...publicPiece(d),
+          team_gated: service.isTeamGated(actor, d.frontmatter, members),
+          ...(service.custodyOnly(d.frontmatter) ? { custody_only: true } : {}),
           warnings: service.pieceWarnings(d),
         })),
         // Docs present on disk but failing strict parse — 404 by id, so
@@ -223,12 +273,48 @@ export function createApp(
 
   app.get("/v1/pieces/:id", (req, res, next) => {
     try {
+      const at = req.query.at as string | undefined;
+      if (at) {
+        // Historical read: the piece as of a commit (null when it did not
+        // exist at that commit — readers are no longer tip-blind).
+        const result = service.getAt(req.params.id, at);
+        if (!result) {
+          res.status(404).json({
+            error: {
+              code: "not_found",
+              message: `piece ${req.params.id} did not exist at ${at}`,
+            },
+          });
+          return;
+        }
+        res.json({
+          tip: service.tip(),
+          at: result.at,
+          piece: { ...publicPiece(result.doc) },
+          warnings: service.pieceWarnings(result.doc),
+        });
+        return;
+      }
       const doc = service.get(req.params.id);
       res.json({
         tip: service.tip(),
         piece: { ...publicPiece(doc), rev: service.rev(req.params.id) },
         warnings: service.pieceWarnings(doc),
       });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.get("/v1/pieces/:id/diff", (req, res, next) => {
+    try {
+      const from = req.query.from as string | undefined;
+      const to = req.query.to as string | undefined;
+      if (!from || !to) {
+        throw new GateError("invalid_piece", "from and to shas required", 400);
+      }
+      const out = service.diff(req.params.id, from, to);
+      res.json({ tip: service.tip(), ...out });
     } catch (e) {
       next(e);
     }
@@ -381,6 +467,33 @@ export function createApp(
         (req.body ?? {}) as Record<string, unknown>,
         { knownActors: new Set(auth.users) },
       );
+      // Destructive-write guard (silent-200 wipe class): a PUT that would
+      // drop ALL existing watch sets must be confirmed explicitly.
+      const cur = watches.get(actor) as {
+        pieces?: string[];
+        teams?: string[];
+        prefixes?: string[];
+        actors?: string[];
+      };
+      const hasAny =
+        (cur.pieces?.length ?? 0) > 0 ||
+        (cur.teams?.length ?? 0) > 0 ||
+        (cur.prefixes?.length ?? 0) > 0 ||
+        (cur.actors?.length ?? 0) > 0;
+      const nextWatches = parsed.watches as Record<string, unknown>;
+      const nextAny =
+        ((nextWatches.pieces as string[] | undefined)?.length ?? 0) > 0 ||
+        ((nextWatches.teams as string[] | undefined)?.length ?? 0) > 0 ||
+        ((nextWatches.prefixes as string[] | undefined)?.length ?? 0) > 0 ||
+        ((nextWatches.actors as string[] | undefined)?.length ?? 0) > 0;
+      if (hasAny && !nextAny && req.body?.confirm_wipe !== true) {
+        throw new GateError(
+          "destructive_write",
+          "this PUT would clear ALL of your existing watches (pieces/teams/prefixes/actors) — resend with confirm_wipe: true if intended, or send only the fields you want to change",
+          400,
+        );
+      }
+      const ignored = ignoredFields(req, WATCHES_FIELDS);
       watches
         .set(actor, parsed.watches)
         .then(async (saved) => {
@@ -391,6 +504,7 @@ export function createApp(
             actor,
             watches: publicWatches(saved, watches.hasSecret(actor)),
             ...(pushSecret ? { push_secret: pushSecret } : {}),
+            ...(ignored ? { ignored } : {}),
           });
         })
         .catch(next);
@@ -455,7 +569,12 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      res.status(201).json({ tip: out.sha, piece: publicPiece(out.doc) });
+      const ignored = ignoredFields(req);
+      res.status(201).json({
+        tip: out.sha,
+        piece: publicPiece(out.doc),
+        ...(ignored ? { ignored } : {}),
+      });
     } catch (e) {
       next(e);
     }
@@ -490,10 +609,12 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
+      const ignored = ignoredFields(req);
       res.status(201).json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -516,10 +637,12 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
+      const ignored = ignoredFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -555,10 +678,12 @@ export function createApp(
         },
         bg(req),
       );
+      const ignored = ignoredFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -584,10 +709,12 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
+      const ignored = ignoredFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -615,11 +742,13 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
+      const ignored2 = ignoredFields(req, new Set([...MUTATION_FIELDS, "ops"]));
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
         applied: out.applied,
+        ...(ignored2 ? { ignored: ignored2 } : {}),
       });
     } catch (e) {
       next(e);
@@ -662,11 +791,16 @@ export function createApp(
           : undefined,
         req.body?.if_match,
       );
+      const ignored2 = ignoredFields(
+        req,
+        new Set([...MUTATION_FIELDS, "ops", "id"]),
+      );
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
         applied: out.applied,
+        ...(ignored2 ? { ignored: ignored2 } : {}),
       });
     } catch (e) {
       next(e);
@@ -722,12 +856,15 @@ export function createApp(
         owner: req.body.owner,
         due_date: req.body.due_date,
         clear_owner: Boolean(req.body.clear_owner),
+        acting_actor: req.body.acting_actor,
         base_sha: baseShaOf(req),
       });
+      const ignored = ignoredFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);

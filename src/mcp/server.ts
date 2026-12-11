@@ -211,15 +211,47 @@ async function main() {
   server.tool(
     "read",
     desc("read", "Read piece"),
-    { id: z.string() },
-    async ({ id }) => {
+    { id: z.string(), at: z.string().optional() },
+    async ({ id, at }) => {
       try {
+        if (at) {
+          const result = service.getAt(id, at);
+          if (!result) {
+            return toolError(
+              new GateError(
+                "not_found",
+                `piece ${id} did not exist at ${at}`,
+                404,
+              ),
+            );
+          }
+          return ok({
+            tip: service.tip(),
+            at: result.at,
+            piece: publicPiece(result.doc),
+            warnings: service.pieceWarnings(result.doc),
+          });
+        }
         const doc = service.get(id);
         return ok({
           tip: service.tip(),
-          piece: publicPiece(doc),
+          piece: { ...publicPiece(doc), rev: service.rev(id) },
           warnings: service.pieceWarnings(doc),
         });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
+    "diff",
+    desc("diff", "Piece diff between commits"),
+    { id: z.string(), from: z.string(), to: z.string() },
+    async ({ id, from, to }) => {
+      try {
+        const out = service.diff(id, from, to);
+        return ok({ tip: service.tip(), path: out.path, diff: out.diff });
       } catch (e) {
         return toolError(e);
       }
