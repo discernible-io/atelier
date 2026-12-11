@@ -60,7 +60,10 @@ const claimed = await api("POST", `/v1/work/${work.piece.id}/claim`, {
 });
 console.log("claimed", claimed.piece.owner, claimed.piece.due_date);
 
-const active = await api("GET", "/v1/views/active");
+const active = await api(
+  "GET",
+  "/v1/pieces?kind=work&status=Open&owner_set=true&due_date_set=true",
+);
 console.log(
   "active count",
   active.pieces.length,

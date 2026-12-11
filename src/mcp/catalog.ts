@@ -50,12 +50,6 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     description: "Bounded git + event history (id or path)",
   },
   {
-    name: "view",
-    http: "GET /v1/views/{name}",
-    description:
-      "Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|overdue-planned|stale-claims|by-owner|by-team); prefer list for custom filter/sort",
-  },
-  {
     name: "workflow_drift",
     http: "GET /v1/workflow/drift",
     description: "Compare meta/workflow.md to code authority",
@@ -108,12 +102,6 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
       "Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden)",
   },
   {
-    name: "transact",
-    http: "POST /v1/work/{id}/transact",
-    description:
-      "DEPRECATED 1.5.0 (removed 1.6.0) — use batch. Bundle claim|patch|event ops under ONE version check and ONE commit (ops apply sequentially against evolving state; whole-bundle conflict — no partial application)",
-  },
-  {
     name: "batch",
     http: "POST /v1/batch",
     description:
@@ -123,7 +111,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed",
     http: "GET /v1/feed",
     description:
-      "Change feed since cursor (typed events, oldest→newest; scope=mine|watched|all — all requires since; limit≤100). Resume from returned next (on rewind: oldest_available); dedupe on seq",
+      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side",
   },
   {
     name: "watches",
@@ -135,7 +123,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret)",
+      "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention); push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). actors[]/mutes[] removed 1.6.0 (ownership/claim auto-subscribe covers the actor dimension)",
   },
   {
     name: "attestations",
@@ -152,10 +140,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
 ] as const;
 
 /** HTTP ops that intentionally have no MCP tool */
-export const HTTP_ONLY_OPS = [
-  "POST /v1/ops/breakglass",
-  "POST /api/logout",
-] as const;
+export const HTTP_ONLY_OPS = ["POST /api/logout"] as const;
 
 export function mcpToolNames(): string[] {
   return MCP_TOOL_CATALOG.map((e) => e.name);

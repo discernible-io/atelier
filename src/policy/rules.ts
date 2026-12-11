@@ -118,7 +118,8 @@ export type AuthzAction =
   | "claim_self"
   | "edit"
   | "event_owner"
-  | "event_unsatisfactory";
+  | "event_unsatisfactory"
+  | "notes_append";
 
 /**
  * Owner-gated edits with carve-outs:
@@ -145,6 +146,17 @@ export function assertCanAct(
     throw new GateError(
       "not_owner",
       "only owner, user (or the baton holder resolved from user) may fire unsatisfactory",
+      403,
+    );
+  }
+
+  if (action === "notes_append") {
+    // N6/#24 discussion carve-out: the owner and TEAM MEMBERS may append to
+    // an Open piece (appends only — content edits stay owner-gated).
+    if (actor === owner || allow.includes(actor)) return;
+    throw new GateError(
+      "not_owner",
+      "notes_append: only the owner or team members may append to an Open piece (join the team first; system team atelier is exempt)",
       403,
     );
   }

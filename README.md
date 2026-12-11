@@ -215,7 +215,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `transact` (deprecated 1.5.0 — use `batch`), `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read`, `history`, `view`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
 ---
 
@@ -231,14 +231,13 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
-| GET | `/v1/feed` | change feed since cursor (`since`, `scope=mine\|watched\|all`, `limit`) |
+| GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
 | GET | `/v1/pieces` | list/filter/sort (+ `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
-| GET | `/v1/views/:name` | DEPRECATED 1.5.0 — use `/v1/pieces` presets (`owner_set`, `due_date_set`, `due_before`) |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
@@ -247,10 +246,8 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
 | POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece) |
-| POST | `/v1/work/:id/transact` | DEPRECATED 1.5.0 — same thing for one piece; use `/v1/batch` |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |
-| POST | `/v1/ops/breakglass` | DEPRECATED 1.5.0 — operator override runs on the host: `npm run breakglass` |
 
 Mutating routes take `base_sha` — the version you last saw (alias: `expected_version`) — checked against the latest version (`/v1/tip`); rejected if anyone changed anything since. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) an empty version is rejected. Optional `Idempotency-Key` / `Change-Id`. `GET /v1/pieces/:id` returns `rev` (the piece's latest content revision) — echo it as `if_match` to reject writes that would clobber newer changes (`STALE_CONTENT`). Errors: `{ error: { code, message }, requestId, timestamp }`.
 

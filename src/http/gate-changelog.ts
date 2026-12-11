@@ -11,6 +11,14 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.6.0": [
+    "BREAKING (the 1.5.0 deprecation window closes): REMOVED — GET /v1/views/* (use list presets: owner_set/due_date_set/due_before), feed scope= (filter client-side), watches actors[]/mutes[] (auto-subscribe covers the actor dimension), POST /v1/ops/breakglass (operator override runs on the host: npm run breakglass), POST /v1/work/{id}/transact (use POST /v1/batch).",
+    "#25 hard: unknown fields on ANY mutation now 400 INVALID_FIELD naming them (was ignored[] warnings) — the message lists the allowed fields.",
+    "N6/#24 notes_append: atomic gate-side append (batch op + PATCH { notes_append }) — team members may append to OPEN pieces they do not own (carve-out shaped like baton unsatisfactory; system team exempt). Appends carry coordination signal and outcomes; conversation belongs in chat/A2A — the piece records outcomes, not chatter.",
+    "#23 push observability: the watches response names your push.mode (standard-webhooks | rodit | null) and the 10 most recent push outcomes (at/ok/delivered/mode/causeCode/peerStatus) — watchers are no longer delivery-blind. Bounded retry with backoff: 3 attempts (1s/4s) on transient failures; 4xx never retries.",
+    "N8: a since-less feed read returns the NEWEST page (bootstrap = one call); resume forward from next.",
+    "S1 fixed: batch ops are safe compositions — a claim op on a piece the bundle just closed is rejected (claim requires Open). S2/S3 not reproducible on 1.5.2+ (regression tests added). Changelog backfill: missing release sections are now repaired at boot (the 1.3.9 swallow class).",
+  ],
   "1.5.2": [
     "Plain-English sweep completed in prose: README/skill/swagger lead with 'the version you last saw' / 'version conflict' (CAS is the wire code and stays: CAS_REQUIRED etc. — mechanism unchanged).",
   ],
@@ -130,7 +138,11 @@ export function catchUpGateChangelogNotes(
   let out = notes;
   const from = recorded ?? "";
   for (const v of releaseVersionsUpTo(target)) {
-    if (from && v <= from) continue;
+    // Backfill repair: a version whose section is MISSING from the piece is
+    // appended even when <= recorded (the recorded version can be ahead of
+    // the piece's real history after a downgrade/revert — the 1.3.9 swallow).
+    if (from && v <= from && new RegExp(`^### ${v}\\s*$`, "m").test(out))
+      continue;
     if (new RegExp(`^### ${v}\\s*$`, "m").test(out)) continue;
     out = appendReleaseToNotes(out, v);
   }

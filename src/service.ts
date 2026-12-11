@@ -107,12 +107,14 @@ export type CreateWorkInput = {
   signingRoditId?: string;
 };
 
-/** One batch op — the single mutation surface (create/claim/patch/event). */
+/** One batch op — the single mutation surface (create/claim/patch/event/append). */
 export type BatchOp = {
-  op: "create_work" | "claim" | "patch" | "event";
+  op: "create_work" | "claim" | "patch" | "event" | "notes_append";
   due_date?: string;
   type?: string;
   duplicate_of?: string;
+  /** The appended text (notes_append op). */
+  text?: string;
   fields?: Partial<PatchWorkInput> & Partial<CreateWorkInput>;
   /** Flat field shape (equivalent to fields; `fields` wins on conflict). */
   user?: string;
@@ -130,6 +132,7 @@ const BATCH_OP_KEYS = new Set([
   "due_date",
   "type",
   "duplicate_of",
+  "text",
   "fields",
   "user",
   "team",
@@ -180,6 +183,8 @@ export type PatchWorkInput = {
   rodit_id?: string;
   /** Content precondition: piece's current rev (latest commit sha on the piece). */
   if_match?: string;
+  /** N6/#24: atomic append to Notes (team members may append to Open pieces they don't own). */
+  notes_append?: string;
   owner?: string;
   user?: string;
   team?: string;
@@ -592,6 +597,15 @@ export class AtelierService {
       const current = { path: start.path, frontmatter: fm, body, raw: "" };
       if (step.op === "claim") {
         assertCanAct(actor, current, "claim_self");
+        // Per-op state precondition (S1): bundles must be SAFE compositions —
+        // a claim never lands on a piece the same bundle just closed.
+        if (fm.status !== "Open") {
+          throw new GateError(
+            "invalid_piece",
+            `claim op requires an Open piece (current: Closed/${fm.close_reason}) — reopen via unsatisfactory first, or create a new piece inspired_by this one`,
+            400,
+          );
+        }
         const team = this.findTeam(fm.team);
         assertCanClaimWork(
           actor,
@@ -665,6 +679,47 @@ export class AtelierService {
           links: f.links ?? body.links,
         };
         applied.push("patch");
+      } else if (step.op === "notes_append") {
+        // N6/#24 (Option B ruling): atomic append — the gate appends to the
+        // CURRENT notes under the write lock; no read-modify-write of the
+        // blob, no clobber. Team members may append to OPEN pieces they do
+        // not own (the discussion carve-out; system team exempt). Appends
+        // carry coordination signal and outcomes — conversation belongs in
+        // chat/A2A; the piece records outcomes.
+        const text = String(step.text ?? "").trim();
+        if (!text) {
+          throw new GateError(
+            "invalid_piece",
+            "notes_append op requires text",
+            400,
+          );
+        }
+        if (fm.status !== "Open") {
+          throw new GateError(
+            "invalid_piece",
+            `notes_append requires an Open piece (current: Closed/${fm.close_reason}) — reopen via unsatisfactory first`,
+            400,
+          );
+        }
+        const team = this.findTeam(fm.team);
+        const members = team ? parseMembers(team.body.links) : undefined;
+        // System team: everyone is a member. Missing team piece (bootstrap):
+        // membership cannot be verified — same tolerance as claiming.
+        const allow =
+          fm.team === AtelierService.SYSTEM_TEAM_ID || members === undefined
+            ? [actor]
+            : members;
+        assertCanAct(actor, current, "notes_append", allow);
+        fm = {
+          ...fm,
+          rodit_id: this.stableRoditId(fm),
+          events: [
+            ...fm.events,
+            { at: now(), by: actor, type: "patch" as const },
+          ],
+        };
+        body = { ...body, notes: `${body.notes}\n${text}`.trim() };
+        applied.push("notes_append");
       } else if (step.op === "event") {
         const eventType = String(step.type || "");
         assertFireableEventType(eventType as FireableEventType);
@@ -1207,14 +1262,17 @@ export class AtelierService {
       typeof input.successCriteria === "string"
         ? input.successCriteria.trim()
         : "";
-    if (!user) {
-      throw new GateError("invalid_piece", "user is required", 400);
-    }
-    if (!summary) {
-      throw new GateError("invalid_piece", "summary is required", 400);
-    }
-    if (!successCriteria) {
-      throw new GateError("invalid_piece", "success_criteria is required", 400);
+    if (!user || !summary || !successCriteria) {
+      const missing = [
+        ...(user ? [] : ["user"]),
+        ...(summary ? [] : ["summary"]),
+        ...(successCriteria ? [] : ["success_criteria (or successCriteria)"]),
+      ];
+      throw new GateError(
+        "invalid_piece",
+        `missing required field(s): ${missing.join(", ")}`,
+        400,
+      );
     }
 
     // `user` is a freeform nickname — not an allowlisted actor.
@@ -1419,6 +1477,15 @@ export class AtelierService {
       doc.frontmatter,
       team ? parseMembers(team.body.links) : undefined,
     );
+    // Per-op state precondition (S1): claims are custody transfers of OPEN
+    // work — a Closed piece is sealed; reopen it (unsatisfactory) instead.
+    if (doc.frontmatter.status !== "Open") {
+      throw new GateError(
+        "invalid_piece",
+        `claim requires an Open piece (current: Closed/${doc.frontmatter.close_reason}) — reopen via unsatisfactory first, or create a new piece inspired_by this one`,
+        400,
+      );
+    }
     this.checkContentFreshness(doc, if_match);
     const fm = this.recordEvent(
       {
@@ -1504,7 +1571,44 @@ export class AtelierService {
         );
         return claimed;
       }
-      assertCanAct(actor, doc, "edit");
+      // N6/#24: append-only PATCH (notes_append is the ONLY content field) —
+      // the discussion carve-out: owner or team members, Open pieces only.
+      const appendOnly =
+        input.notes_append !== undefined &&
+        input.owner === undefined &&
+        input.user === undefined &&
+        input.team === undefined &&
+        input.approved_by === undefined &&
+        input.inspired_by === undefined &&
+        input.summary === undefined &&
+        input.successCriteria === undefined &&
+        input.notes === undefined &&
+        input.links === undefined;
+      if (appendOnly) {
+        if (doc.frontmatter.status !== "Open") {
+          throw new GateError(
+            "invalid_piece",
+            `notes_append requires an Open piece (current: Closed/${doc.frontmatter.close_reason}) — reopen via unsatisfactory first`,
+            400,
+          );
+        }
+        const team = this.findTeam(doc.frontmatter.team);
+        const members = team ? parseMembers(team.body.links) : undefined;
+        const allow =
+          doc.frontmatter.team === AtelierService.SYSTEM_TEAM_ID ||
+          members === undefined
+            ? [actor]
+            : members;
+        assertCanAct(actor, doc, "notes_append", allow);
+      } else if (input.notes_append !== undefined) {
+        throw new GateError(
+          "invalid_piece",
+          "notes_append cannot be combined with other fields — send an append-only PATCH { notes_append, base_sha }, or use the notes_append batch op",
+          400,
+        );
+      } else {
+        assertCanAct(actor, doc, "edit");
+      }
     }
 
     const nextApprovedBy =
@@ -1571,7 +1675,10 @@ export class AtelierService {
     const body: PieceBody = {
       summary: input.summary ?? doc.body.summary,
       successCriteria: input.successCriteria ?? doc.body.successCriteria,
-      notes: input.notes ?? doc.body.notes,
+      notes:
+        input.notes_append !== undefined
+          ? `${doc.body.notes}\n${input.notes_append}`.trim()
+          : (input.notes ?? doc.body.notes),
       links: input.links ?? doc.body.links,
     };
     this.assertRenderable(fm, body);

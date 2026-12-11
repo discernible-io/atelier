@@ -16,7 +16,8 @@
     "sanity": "tsx scripts/sanity-check.mjs",
     "check:workflow-drift": "node scripts/check-workflow-drift.mjs",
     "check:package-age": "node scripts/enforce-minimum-package-age.mjs",
-    "sync:skill": "tsx scripts/sync-skill-swagger.mjs"
+    "sync:skill": "tsx scripts/sync-skill-swagger.mjs",
+    "check:api-version": "node scripts/check-api-version.mjs"
   },
   "keywords": [],
   "author": "",

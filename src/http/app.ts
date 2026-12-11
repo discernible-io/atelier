@@ -15,6 +15,7 @@ import {
 import { canonicalRequest } from "../docs/filesign.js";
 import { parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
+import type { PushOutcomeRecord } from "../feed/push.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicPiece } from "../service.js";
@@ -38,6 +39,11 @@ export type CreateAppOptions = {
   rodit?: RoditRuntime | null;
   /** Feed watch store; defaults to data/watches on the local mount. */
   watches?: WatchStore;
+  /** #23: per-actor push delivery status for the watches endpoints. */
+  pushInfo?: (actor: string) => {
+    mode: "standard-webhooks" | "rodit" | null;
+    recent: PushOutcomeRecord[];
+  };
 };
 
 function idemKey(req: Request): string | undefined {
@@ -225,20 +231,26 @@ export function createApp(
     "pieces",
     "teams",
     "prefixes",
-    "actors",
-    "mutes",
     "push",
     "rotate_push_secret",
     "confirm_wipe",
   ]);
-  const ignoredFields = (
+  // 1.6.0: hard 400 — unknown fields are rejected BY NAME (never silently
+  // dropped, never warned-and-ignored). The message teaches the remedy.
+  const rejectJunkFields = (
     req: Request,
     allowed: Set<string> = MUTATION_FIELDS,
-  ): string[] | undefined => {
-    const ignored = Object.keys(req.body ?? {}).filter(
+  ): void => {
+    const junk = Object.keys(req.body ?? {}).filter(
       (k) => !allowed.has(k) && !k.startsWith("x-"),
     );
-    return ignored.length ? ignored : undefined;
+    if (junk.length) {
+      throw new GateError(
+        "invalid_field",
+        `unknown field(s): ${junk.join(", ")} — allowed: ${[...allowed].join(", ")}; resend without them (or use the documented alias)`,
+        400,
+      );
+    }
   };
   const roditIdOf = (req: Request) => (req as Authed).roditId;
   const bg = (req: Request) => (req as Authed).breakglass;
@@ -410,6 +422,15 @@ export function createApp(
   app.get("/v1/feed", (req, res, next) => {
     try {
       const actor = actorOf(req);
+      // 1.6.0: scopes removed — filter client-side (typed events carry
+      // by/owner/changed_fields). Teaching error keeps old callers honest.
+      if (req.query.scope !== undefined) {
+        throw new GateError(
+          "invalid_field",
+          "scope= was removed in 1.6.0 — the feed returns typed events (by/owner/changed_fields); filter client-side after the call",
+          400,
+        );
+      }
       const query = parseFeedQuery(req);
       // Heal-before-announce: reconcile out-of-band drift so the feed carries
       // tombstones at teardown time, not whenever someone next runs sanity.
@@ -453,9 +474,16 @@ export function createApp(
   app.get("/v1/feed/watches", (req, res) => {
     const actor = actorOf(req);
     const w = watches.get(actor);
+    const pinfo = options.pushInfo?.(actor);
     res.json({
       actor,
-      watches: publicWatches(w, watches.hasSecret(actor)),
+      watches: {
+        ...publicWatches(w, watches.hasSecret(actor)),
+        push: {
+          ...publicWatches(w, watches.hasSecret(actor)).push,
+          ...(pinfo ? { mode: pinfo.mode, recent: pinfo.recent } : {}),
+        },
+      },
     });
   });
 
@@ -475,11 +503,15 @@ export function createApp(
         prefixes?: string[];
         actors?: string[];
       };
-      const hasAny =
-        (cur.pieces?.length ?? 0) > 0 ||
-        (cur.teams?.length ?? 0) > 0 ||
-        (cur.prefixes?.length ?? 0) > 0 ||
-        (cur.actors?.length ?? 0) > 0;
+      const totalEntries =
+        (cur.pieces?.length ?? 0) +
+        (cur.teams?.length ?? 0) +
+        (cur.prefixes?.length ?? 0) +
+        (cur.actors?.length ?? 0);
+      // A wipe is a wipe: any PUT that empties ALL watch sets needs
+      // confirm_wipe (teaches full-replace semantics; kills the silent-wipe
+      // incident class).
+      const hasAny = totalEntries >= 1;
       const nextWatches = parsed.watches as Record<string, unknown>;
       const nextAny =
         ((nextWatches.pieces as string[] | undefined)?.length ?? 0) > 0 ||
@@ -493,7 +525,7 @@ export function createApp(
           400,
         );
       }
-      const ignored = ignoredFields(req, WATCHES_FIELDS);
+      const ignored = rejectJunkFields(req, WATCHES_FIELDS);
       watches
         .set(actor, parsed.watches)
         .then(async (saved) => {
@@ -504,46 +536,9 @@ export function createApp(
             actor,
             watches: publicWatches(saved, watches.hasSecret(actor)),
             ...(pushSecret ? { push_secret: pushSecret } : {}),
-            ...(ignored ? { ignored } : {}),
           });
         })
         .catch(next);
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.get("/v1/views/:name", (req, res, next) => {
-    try {
-      const name = req.params.name as
-        | "active"
-        | "backlog"
-        | "planned-backlog"
-        | "unplanned-backlog"
-        | "overdue"
-        | "overdue-planned"
-        | "stale-claims"
-        | "by-owner"
-        | "by-team";
-      const result = service.view(name, req.query.team as string | undefined);
-      if (Array.isArray(result)) {
-        res.json({
-          tip: service.tip(),
-          pieces: result.map((d) => ({
-            ...publicPiece(d),
-            warnings: service.pieceWarnings(d),
-          })),
-        });
-      } else {
-        const grouped: Record<string, unknown[]> = {};
-        for (const [k, v] of Object.entries(result)) {
-          grouped[k] = v.map((d) => ({
-            ...publicPiece(d),
-            warnings: service.pieceWarnings(d),
-          }));
-        }
-        res.json({ tip: service.tip(), groups: grouped });
-      }
     } catch (e) {
       next(e);
     }
@@ -569,11 +564,10 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      const ignored = ignoredFields(req);
+      rejectJunkFields(req);
       res.status(201).json({
         tip: out.sha,
         piece: publicPiece(out.doc),
-        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -609,12 +603,11 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      const ignored = ignoredFields(req);
+      rejectJunkFields(req);
       res.status(201).json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
-        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -637,12 +630,11 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
-      const ignored = ignoredFields(req);
+      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
-        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -678,12 +670,11 @@ export function createApp(
         },
         bg(req),
       );
-      const ignored = ignoredFields(req);
+      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
-        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -709,12 +700,11 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
-      const ignored = ignoredFields(req);
+      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
-        ...(ignored ? { ignored } : {}),
       });
     } catch (e) {
       next(e);
@@ -726,34 +716,6 @@ export function createApp(
    * ops apply sequentially against evolving state; a CAS conflict rejects
    * the whole bundle — no partial application.
    */
-  app.post("/v1/work/:id/transact", (req, res, next) => {
-    try {
-      const out = service.transact(
-        actorOf(req),
-        req.params.id,
-        Array.isArray(req.body.ops) ? req.body.ops : [],
-        baseShaOf(req),
-        req.body.filesign
-          ? {
-              filesign: req.body.filesign,
-              request: canonicalRequest("transact", req.body),
-              signingRoditId: roditIdOf(req),
-            }
-          : undefined,
-        req.body.if_match,
-      );
-      const ignored2 = ignoredFields(req, new Set([...MUTATION_FIELDS, "ops"]));
-      res.json({
-        tip: out.sha,
-        piece: publicPiece(out.doc),
-        warnings: out.warnings,
-        applied: out.applied,
-        ...(ignored2 ? { ignored: ignored2 } : {}),
-      });
-    } catch (e) {
-      next(e);
-    }
-  });
 
   // 1.5.0 concept reduction: batch is THE mutation path — several changes,
   // one commit, one signature. `/v1/batch` with id mutates an existing
@@ -791,16 +753,12 @@ export function createApp(
           : undefined,
         req.body?.if_match,
       );
-      const ignored2 = ignoredFields(
-        req,
-        new Set([...MUTATION_FIELDS, "ops", "id"]),
-      );
+      rejectJunkFields(req, new Set([...MUTATION_FIELDS, "ops", "id"]));
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
         applied: out.applied,
-        ...(ignored2 ? { ignored: ignored2 } : {}),
       });
     } catch (e) {
       next(e);
@@ -837,35 +795,6 @@ export function createApp(
         req.body.message,
       );
       res.json(out);
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.post("/v1/ops/breakglass", (req, res, next) => {
-    try {
-      if (!bg(req)) {
-        throw new GateError(
-          "forbidden",
-          "ATELIER_BREAKGLASS_KEY required",
-          403,
-        );
-      }
-      const out = service.breakglassPatch({
-        id: req.body.id,
-        owner: req.body.owner,
-        due_date: req.body.due_date,
-        clear_owner: Boolean(req.body.clear_owner),
-        acting_actor: req.body.acting_actor,
-        base_sha: baseShaOf(req),
-      });
-      const ignored = ignoredFields(req);
-      res.json({
-        tip: out.sha,
-        piece: publicPiece(out.doc),
-        warnings: out.warnings,
-        ...(ignored ? { ignored } : {}),
-      });
     } catch (e) {
       next(e);
     }

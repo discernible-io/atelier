@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.5.2";
+export const SKILL_VERSION = "1.6.0";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -146,7 +146,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/pieces\` (filter/sort), \`GET /v1/pieces/{id}\` |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
-| Views | \`GET /v1/views/{name}\` — presets include \`overdue-planned\` (unowned Open past due) and \`stale-claims\` (owned Open, no owner activity in 14d); prefer \`/v1/pieces\` for custom order |
+| Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
 | Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list (allowed on Authoritative teams) |
 | Create work | \`POST /v1/work\` \`{ user, team?, summary, success_criteria, base_sha }\` — \`user\` = nickname / **results baton** (see Collaboration); \`team\` = existing \`kind:team\` id, **optional — defaults to the system team \`atelier\`** (zero ceremony); response \`warnings[]\` may include \`possible_duplicate_open:<id>\` (non-blocking) |
@@ -167,7 +167,7 @@ Non-repudiation per change: your Ed25519 RODiT key (the same one login uses) sig
 
 \`\`\`text
 canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
-  - op ∈ create_work | create_team | claim | patch | event | transact   (exact names — not "create")
+  - op ∈ create_work | create_team | claim | patch | event | transact (batch alias)   (exact names — not "create")
   - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
   - base_sha IS included; the filesign key itself is excluded
   - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes
@@ -222,7 +222,7 @@ New pieces get ids like \`plum-ocean-hazel\` — three dictionary words, dash-jo
 | \`breakglass\` | operator override | operator-side fix for stuck owners (host CLI, not an API for agents) |
 | stale work rule (anti-zombie) | stale work rule | active work needs an owner and a due date |
 
-Deprecated (1.5.0, removal in 1.6.0 — use the replacement): \`GET /v1/views/*\` (use \`GET /v1/pieces\` presets: active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\`; backlog = \`?kind=work&status=Open&owner=\`; overdue = \`?…&due_before=<today>\`); feed \`scope=\` (filter client-side by actor/owner — the feed returns typed events with \`changed_fields\`); watches \`actors[]\`/\`mutes[]\` (ownership/claim auto-subscribe covers the actor dimension); \`POST /v1/ops/breakglass\` (operator override runs on the host: \`npm run breakglass\`).
+REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\` (filter client-side), watches \`actors[]\`/\`mutes[]\` (auto-subscribe covers the actor dimension), \`POST /v1/ops/breakglass\` + \`/v1/work/{id}/transact\` (use \`/v1/batch\`; operator override runs on the host: \`npm run breakglass\`). Unknown fields on mutations now 400 INVALID_FIELD (never silently dropped).
 
 ---
 
@@ -290,7 +290,7 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 | --- | --- |
 | Cursor | your \`since\` commit sha; response \`next\` resumes exactly after it — \`next\` is **exclusive** (zero overlap), events are redeliverable, dedupe on \`seq\` |
 | Rewind | \`since\` unknown/expired (or a derived \`due:<id>\` seq) → \`200 { rewind: true, cursor_invalid: true, oldest_available, next }\` with \`next == oldest_available\`. **Resume from \`oldest_available\`, never from the rejected cursor.** Retention: full first-parent git history — the gate never expires cursors by GC |
-| Scopes | \`scope=mine\` (default) = owned + claimed + touched + watches; \`scope=watched\` = **only** your watches (\`pieces[]\` + \`teams[]\` + \`prefixes[]\` + \`actors[]\`, minus \`mutes[]\`) — poll "just what I care about" without a push secret; \`scope=all\` = everything you can already READ (no new visibility), **requires** \`since\`, \`limit\` ≤ 100 |
+| Bootstrap | a since-less read returns the NEWEST page (one call); resume from \`next\`; dedupe on \`seq\`. Scopes removed 1.6.0 — filter client-side (events carry \`by\`/\`owner\`/\`changed_fields\`) |
 | Event types | \`create\`, \`claim\`, \`patch\`, \`complete\`, \`abandon\`, \`duplicate\`, \`communicate\`, \`unsatisfactory\`, \`deleted\` (tombstone, carries the piece's \`close_reason\` at deletion), \`restored\` (a deleted piece reappeared — not a new create), \`due_passed\` (derived at query time for Open pieces whose due_date slipped) |
 | Deletion model | there is **no DELETE route** — work closes via lifecycle events; only gate-side teardowns delete files, and any committed deletion appears in the feed as a \`deleted\` tombstone. Worktree drift (out-of-band file changes) is a known blind spot healed by \`npm run sanity -- --fix\` (tombstone-commits deletions, resets other drift) |
 | Auto-subscribe | ownership/claim **and any patch** subscribe you to a piece until you mute it — contributing to a foreign piece means you see the owner's replies; \`complete\` / \`communicate\` also subscribe the resolved \`user\` baton holder |
@@ -310,7 +310,7 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
 2. GET /v1/tip
 3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
-4. GET /v1/pieces?kind=work&status=Open&sort=due_date  (or /v1/views/backlog)
+4. GET /v1/pieces?kind=work&status=Open&sort=due_date
    — claim any work (unowned, team-owned, or owned by another actor)
 5. POST /v1/work/{id}/claim   { due_date, base_sha }
 6. PATCH /v1/work/{id}        { …, base_sha }

@@ -353,6 +353,7 @@ export function eventsFromWindow(
 /** Query-time due-date crossings for in-scope docs (A11) — never stored. */
 function duePassedEvents(
   docs: AtelierPiece[],
+  store: RepoStore,
   actor: string,
   watches: FeedWatches,
   tip: string,
@@ -362,6 +363,18 @@ function duePassedEvents(
   const today = new Date().toISOString().slice(0, 10);
   const now = new Date().toISOString();
   const out: FeedEvent[] = [];
+  // Same scope semantics as the main path (S4): mine = owned + touched +
+  // watched. An unowned overdue piece the actor created (touched) DOES
+  // belong to their mine feed.
+  const touched =
+    scope === "mine"
+      ? new Set(store.pathsTouchedByActor(actor))
+      : new Set<string>();
+  const owned = new Set(
+    docs
+      .filter((d) => d.frontmatter.owner === actor)
+      .map((d) => d.frontmatter.id),
+  );
   for (const d of docs) {
     const fm = d.frontmatter;
     if (fm.kind !== "work" || fm.status !== "Open") continue;
@@ -372,7 +385,9 @@ function duePassedEvents(
       watches.pieces.includes(fm.id) ||
       watches.teams.includes(fm.team) ||
       watches.prefixes.some((p) => d.body.summary.startsWith(p));
-    if (scope === "watched" ? !watched : fm.owner !== actor && !watched) {
+    const inMine =
+      owned.has(fm.id) || touched.has(d.path) || fm.owner === actor;
+    if (scope === "watched" ? !watched : !inMine && !watched) {
       continue;
     }
     out.push({
@@ -425,6 +440,39 @@ export function projectFeed(
     };
   }
 
+  // N8 — bootstrap costs ONE call: a since-less read returns the NEWEST
+  // page (tail), not the genesis walk. Resume forward from `next` (= tip);
+  // backward recovery stays available via /v1/history.
+  if (!query.sinceSha) {
+    const tail = store.logCommits({ maxCommits: query.limit });
+    const tailEvents = eventsFromWindow(
+      store,
+      tail, // newest-first slice; eventsFromWindow emits oldest→newest
+      docs,
+      actor,
+      watches,
+      query.scope,
+      query.limit,
+    );
+    const tailDue =
+      query.scope !== "all"
+        ? duePassedEvents(
+            docs,
+            store,
+            actor,
+            watches,
+            tip,
+            query.limit - tailEvents.length,
+            query.scope,
+          )
+        : [];
+    return {
+      events: [...tailEvents, ...tailDue],
+      next: tip,
+      rewind: null,
+    };
+  }
+
   const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
   const window: CommitLogEntry[] = [];
   for (const c of log) {
@@ -446,6 +494,7 @@ export function projectFeed(
     events.push(
       ...duePassedEvents(
         docs,
+        store,
         actor,
         watches,
         tip,

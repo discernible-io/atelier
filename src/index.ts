@@ -136,7 +136,6 @@ async function main(): Promise<void> {
   });
 
   const rodit = await initRoditAuth(cfg);
-  const app = createApp(service, auth, { rodit, watches });
 
   // Best-effort signed push tail; consumes the same feed projection as the
   // pull route. No cron semantics for derived events, no write-path coupling.
@@ -152,6 +151,13 @@ async function main(): Promise<void> {
     timeoutMs: cfg.feed.pushTimeoutMs,
     deliverRodit,
   });
+
+  const app = createApp(service, auth, {
+    rodit,
+    watches,
+    pushInfo: (actor: string) => feedPusher.pushInfo(actor),
+  });
+
   if (cfg.feed.pushIntervalMs > 0) {
     feedPusher.start();
   }

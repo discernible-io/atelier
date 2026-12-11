@@ -50,9 +50,42 @@ export type PushOutcome = {
   delivered: number;
   skipped?: string;
   error?: string;
+  /** #23 observability: delivery classification for the watcher. */
+  at?: string;
+  mode?: "standard-webhooks" | "rodit" | null;
+  causeCode?:
+    | "ok"
+    | "timeout"
+    | "http_5xx"
+    | "http_4xx"
+    | "network"
+    | "no_signer"
+    | "rodit_error";
+  peerStatus?: string;
 };
 
-type PushState = { lastSha?: string };
+type PushState = {
+  lastSha?: string;
+  outcomes?: Record<string, PushOutcomeRecord[]>;
+};
+
+/** #23: delivery record visible to the watcher (via GET /v1/feed/watches). */
+export type PushOutcomeRecord = {
+  at: string;
+  ok: boolean;
+  delivered: number;
+  mode: "standard-webhooks" | "rodit" | null;
+  causeCode:
+    | "ok"
+    | "timeout"
+    | "http_5xx"
+    | "http_4xx"
+    | "network"
+    | "no_signer"
+    | "rodit_error";
+  peerStatus?: string;
+  error?: string;
+};
 
 const MAX_PUSH_COMMITS = 500;
 
@@ -186,6 +219,7 @@ export class FeedPusher {
 
     const docs = this.deps.listPieces();
     const outcomes: PushOutcome[] = [];
+    const stateOutcomes = state.outcomes ?? {};
     for (const actor of actors) {
       const rec = watches.get(actor);
       const endpoint = rec.push.endpoint;
@@ -203,12 +237,43 @@ export class FeedPusher {
       if (!events.length) continue;
 
       const body = JSON.stringify({ actor, events });
+      const mode = secret ? "standard-webhooks" : "rodit";
       const outcome = await this.deliver(actor, endpoint, body, secret);
+      const record: PushOutcomeRecord = {
+        at: new Date().toISOString(),
+        ok: outcome.delivered > 0,
+        delivered: outcome.delivered,
+        mode: outcome.mode ?? mode,
+        causeCode:
+          outcome.causeCode ?? (outcome.delivered > 0 ? "ok" : "network"),
+        ...(outcome.peerStatus ? { peerStatus: outcome.peerStatus } : {}),
+        ...(outcome.error ? { error: outcome.error } : {}),
+      };
+      // #23: the WATCHER sees delivery outcomes (last 10), not just the logs.
+      stateOutcomes[actor] = [record, ...(stateOutcomes[actor] ?? [])].slice(
+        0,
+        10,
+      );
       outcomes.push(outcome);
     }
 
-    this.saveState({ lastSha: window[0].sha });
+    this.saveState({ lastSha: window[0].sha, outcomes: stateOutcomes });
     return outcomes;
+  }
+
+  /** #23: per-actor recent push outcomes — visible to the WATCHER. */
+  pushInfo(actor: string): {
+    mode: "standard-webhooks" | "rodit" | null;
+    recent: PushOutcomeRecord[];
+  } {
+    const state = this.loadState();
+    const secret = this.deps.watches.getSecret(actor);
+    const mode: PushOutcome["mode"] = secret
+      ? "standard-webhooks"
+      : this.deps.deliverRodit
+        ? "rodit"
+        : null;
+    return { mode, recent: state.outcomes?.[actor] ?? [] };
   }
 
   private async deliver(
@@ -218,12 +283,13 @@ export class FeedPusher {
     hmacSecret: string | undefined,
   ): Promise<PushOutcome> {
     if (hmacSecret) {
-      return this.deliverWithFetch(
+      const out = await this.deliverWithFetch(
         actor,
         endpoint,
         body,
         signStandardWebhooksPush(hmacSecret, body).headers,
       );
+      return { ...out, mode: "standard-webhooks" };
     }
 
     if (this.deps.deliverRodit) {
@@ -239,7 +305,13 @@ export class FeedPusher {
             endpoint,
             via: "rodit",
           });
-          return { actor, endpoint, delivered: 1 };
+          return {
+            actor,
+            endpoint,
+            delivered: 1,
+            mode: "rodit",
+            causeCode: "ok",
+          };
         }
         logger.warn("Feed push delivery failed", {
           component: "feed",
@@ -256,6 +328,8 @@ export class FeedPusher {
           endpoint,
           delivered: 0,
           error: result.error ?? "rodit push failed",
+          mode: "rodit",
+          causeCode: "rodit_error",
         };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -264,6 +338,9 @@ export class FeedPusher {
           endpoint,
           delivered: 0,
           skipped: `rodit deliver unavailable: ${msg}`,
+          mode: "rodit",
+          causeCode: "rodit_error",
+          error: msg,
         };
       }
     }
@@ -271,10 +348,11 @@ export class FeedPusher {
     if (this.deps.roditSigner) {
       try {
         const signed = await this.deps.roditSigner({ actor, body, endpoint });
-        return this.deliverWithFetch(actor, endpoint, body, {
+        const out = await this.deliverWithFetch(actor, endpoint, body, {
           "content-type": "application/json",
           ...signed,
         });
+        return { ...out, mode: "standard-webhooks" };
       } catch (e) {
         return {
           actor,
@@ -283,6 +361,8 @@ export class FeedPusher {
           skipped: `rodit signer unavailable: ${
             e instanceof Error ? e.message : String(e)
           }`,
+          mode: "rodit",
+          causeCode: "no_signer",
         };
       }
     }
@@ -293,6 +373,8 @@ export class FeedPusher {
       delivered: 0,
       skipped:
         "no signer configured (rotate_push_secret for API-key HMAC, or federated rodit delivery)",
+      mode: null,
+      causeCode: "no_signer",
     };
   }
 
@@ -304,7 +386,14 @@ export class FeedPusher {
   ): Promise<PushOutcome> {
     const timeoutMs = Math.max(500, this.deps.timeoutMs ?? 5000);
     let lastError = "";
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let lastCause: PushOutcome["causeCode"] = "network";
+    let lastPeer: string | undefined;
+    // Bounded retry with backoff (1s/4s): transient failures (network /
+    // timeout / 5xx) get up to 3 attempts; 4xx never retries.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, attempt === 1 ? 1000 : 4000));
+      }
       try {
         const res = await fetch(endpoint, {
           method: "POST",
@@ -321,11 +410,21 @@ export class FeedPusher {
             actor,
             endpoint,
           });
-          return { actor, endpoint, delivered: 1 };
+          return {
+            actor,
+            endpoint,
+            delivered: 1,
+            causeCode: "ok",
+            peerStatus: String(res.status),
+          };
         }
+        lastPeer = String(res.status);
         lastError = `http ${res.status}`;
+        lastCause = res.status >= 500 ? "http_5xx" : "http_4xx";
+        if (lastCause === "http_4xx") break;
       } catch (e) {
         lastError = e instanceof Error ? e.message : String(e);
+        lastCause = /timeout/i.test(lastError) ? "timeout" : "network";
       }
     }
     logger.warn("Feed push delivery failed", {
@@ -337,6 +436,13 @@ export class FeedPusher {
       actor,
       endpoint,
     });
-    return { actor, endpoint, delivered: 0, error: lastError };
+    return {
+      actor,
+      endpoint,
+      delivered: 0,
+      error: lastError,
+      causeCode: lastCause,
+      ...(lastPeer ? { peerStatus: lastPeer } : {}),
+    };
   }
 }

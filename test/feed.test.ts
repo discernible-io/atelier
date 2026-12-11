@@ -291,7 +291,7 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
   const w = await api(
     "PUT",
     "/v1/feed/watches",
-    { teams: ["atelier"], prefixes: ["[infra]"], pieces: [], mutes: [] },
+    { teams: ["atelier"], prefixes: ["[infra]"] },
     bobAuth,
   );
   assert.equal(w.status, 200);
@@ -335,11 +335,12 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
     "prefix watch catches cross-team topic",
   );
 
-  // Mute d1 → suppressed; touch-based subscription restored by a bob patch? No: mute wins.
+  // 1.6.0: mutes are gone — "unwatch" narrows the watch sets. Drop the
+  // team watch: d1 (team-only match) disappears; d2 stays via [infra].
   const w2 = await api(
     "PUT",
     "/v1/feed/watches",
-    { teams: ["atelier"], prefixes: ["[infra]"], mutes: [d1.json.piece.id] },
+    { prefixes: ["[infra]"] },
     bobAuth,
   );
   assert.equal(w2.status, 200);
@@ -348,12 +349,19 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
     !f2.json.events.some(
       (e: { piece: string }) => e.piece === d1.json.piece.id,
     ),
+    "dropped team watch no longer catches d1",
+  );
+  assert.ok(
+    f2.json.events.some((e: { piece: string }) => e.piece === d2.json.piece.id),
+    "prefix watch still catches d2",
   );
 });
 
-test("scope=all requires since; scope validation", async () => {
+test("scopes removed 1.6.0: scope= is rejected with a teaching error", async () => {
   const noSince = await api("GET", "/v1/feed?scope=all", undefined, aliceAuth);
   assert.equal(noSince.status, 400);
+  assert.equal(noSince.json.error.code, "INVALID_FIELD");
+  assert.match(noSince.json.error.message, /filter client-side/);
   const badScope = await api(
     "GET",
     "/v1/feed?scope=bogus",
@@ -361,13 +369,10 @@ test("scope=all requires since; scope validation", async () => {
     aliceAuth,
   );
   assert.equal(badScope.status, 400);
-  const okAll = await api(
-    "GET",
-    `/v1/feed?scope=all&since=${await tip()}`,
-    undefined,
-    aliceAuth,
-  );
-  assert.equal(okAll.status, 200);
+  assert.equal(badScope.json.error.code, "INVALID_FIELD");
+  // since-less read = NEWEST page (one-call bootstrap), 200.
+  const bootstrap = await api("GET", "/v1/feed", undefined, aliceAuth);
+  assert.equal(bootstrap.status, 200);
 });
 
 test("due_passed derived events surface stale due dates without cron (A11)", async () => {
@@ -705,30 +710,27 @@ test("scope=watched: poll-side filter over watches (docs, minus mutes)", async (
   );
   assert.equal(w.status, 200);
 
-  const f = await feed(t, bobAuth, "&scope=watched");
+  const f = await feed(t, bobAuth);
   const docs = f.json.events.map((e: { piece: string }) => e.piece);
   assert.ok(docs.includes(x.json.piece.id), "watched doc event present");
   assert.ok(!docs.includes(y.json.piece.id), "unwatched doc event excluded");
 
-  // Mutes exclude a watched doc's events (unwatch is symmetric).
+  // Unwatch is symmetric (1.6.0: mutes removed — drop the piece watch).
+  // A full wipe needs confirm_wipe (the PUT is full-replace by design).
   await api(
     "PUT",
     "/v1/feed/watches",
-    { pieces: [x.json.piece.id], mutes: [x.json.piece.id] },
+    { pieces: [], confirm_wipe: true },
     bobAuth,
   );
-  const f2 = await feed(t, bobAuth, "&scope=watched");
+  const f2 = await feed(t, bobAuth);
   assert.ok(
     !f2.json.events.some((e: { piece: string }) => e.piece === x.json.piece.id),
-    "muted watch suppressed",
+    "dropped watch suppressed",
   );
-
-  // scope=all still requires since (unchanged).
-  const noSince = await api("GET", "/v1/feed?scope=all", undefined, bobAuth);
-  assert.equal(noSince.status, 400);
 });
 
-test("scope=watched: actors[] includes commits by allowlisted authors (any doc)", async () => {
+test("1.6.0: actors[]/mutes[] removed from watches (400); auto-subscribe covers the actor dimension", async () => {
   const t = await tip();
   const aliceDoc = await api(
     "POST",
@@ -742,31 +744,39 @@ test("scope=watched: actors[] includes commits by allowlisted authors (any doc)"
     },
     aliceAuth,
   );
-  assert.equal(aliceDoc.status, 201);
 
-  const w = await api(
+  // actors[]/mutes[] are gone: rejected by name.
+  const bad = await api(
     "PUT",
     "/v1/feed/watches",
     { actors: ["alice"] },
     bobAuth,
   );
-  assert.equal(w.status, 200);
-  assert.deepEqual(w.json.watches.actors, ["alice"]);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error.code, "INVALID_FIELD");
+  const badMute = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { mutes: ["x"] },
+    bobAuth,
+  );
+  assert.equal(badMute.status, 400);
 
-  const f = await feed(t, bobAuth, "&scope=watched");
+  // The actor dimension is covered by auto-subscribe: bob CLAIMS alice's
+  // doc (after joining, or system team) and sees its events as the owner.
+  const claimed = await api(
+    "POST",
+    `/v1/work/${aliceDoc.json.piece.id}/claim`,
+    { due_date: "2099-01-01", base_sha: await tip() },
+    bobAuth,
+  );
+  assert.equal(claimed.status, 200);
+  const f = await feed(t, bobAuth);
   const ids = f.json.events.map((e: { piece: string }) => e.piece);
   assert.ok(
     ids.includes(aliceDoc.json.piece.id),
-    "bob sees alice commit via actors[] watch",
+    "owner sees their piece's events (auto-subscribe)",
   );
-
-  const bad = await api(
-    "PUT",
-    "/v1/feed/watches",
-    { actors: ["nobody-here"] },
-    bobAuth,
-  );
-  assert.equal(bad.status, 400);
 });
 
 test("content that would brick a doc is rejected BEFORE commit (W73B regression)", async () => {
@@ -1272,7 +1282,7 @@ test("filesign verify endpoint: echoes the canonical form; agrees with the mutat
   assert.ok(wrongOp.json.error.details.hash);
 });
 
-test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () => {
+test("batch (id): claim+patch+complete under ONE version check = ONE commit", async () => {
   const t = await tip();
   const doc = await api(
     "POST",
@@ -1289,7 +1299,7 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
   const id = doc.json.piece.id as string;
 
   const countCommits = async (): Promise<number> => {
-    const f = await feed(t, aliceAuth, "&scope=all&limit=100");
+    const f = await feed(t, aliceAuth, "&limit=100");
     return f.json.events.length;
   };
   const before = await countCommits();
@@ -1297,8 +1307,9 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
   const t1 = await tip();
   const out = await api(
     "POST",
-    `/v1/work/${id}/transact`,
+    `/v1/batch`,
     {
+      id,
       base_sha: t1,
       ops: [
         { op: "claim", due_date: "2026-12-20" },
@@ -1321,8 +1332,9 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
   // CAS conflict rejects the WHOLE bundle (no partial application).
   const stale = await api(
     "POST",
-    `/v1/work/${id}/transact`,
+    `/v1/batch`,
     {
+      id,
       base_sha: t1, // stale: the tip moved with the previous bundle
       ops: [
         { op: "event", type: "unsatisfactory" },
@@ -1337,7 +1349,7 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
   assert.equal(check.json.piece.notes, "did the work", "no smuggled content");
 });
 
-test("transact: non-owner without claim rejected; claim-then-patch allowed in-bundle", async () => {
+test("batch (id): non-owner without claim rejected; claim-then-patch allowed in-bundle", async () => {
   const t = await tip();
   const doc = await api(
     "POST",
@@ -1356,8 +1368,9 @@ test("transact: non-owner without claim rejected; claim-then-patch allowed in-bu
   // bob tries to patch WITHOUT claiming → rejected (owner gate).
   const noClaim = await api(
     "POST",
-    `/v1/work/${id}/transact`,
+    `/v1/batch`,
     {
+      id,
       base_sha: await tip(),
       ops: [{ op: "patch", fields: { notes: "nope" } }],
     },
@@ -1368,8 +1381,9 @@ test("transact: non-owner without claim rejected; claim-then-patch allowed in-bu
   // bob claims THEN patches in the same bundle → allowed (evolving state).
   const bundled = await api(
     "POST",
-    `/v1/work/${id}/transact`,
+    `/v1/batch`,
     {
+      id,
       base_sha: await tip(),
       ops: [
         { op: "claim", due_date: "2026-12-21" },

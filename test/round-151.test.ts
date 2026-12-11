@@ -105,7 +105,7 @@ test("#25: unknown fields named in ignored[], batch rejects them outright", asyn
   service.ensureWorkflowMirror("atelier", "");
   const tip = (await call("GET", "/v1/tip")).json.sha;
 
-  // Soft surface: created, but the junk field is NAMED.
+  // Hard surface (1.6.0): unknown fields are rejected BY NAME.
   const r = await call("POST", "/v1/work", {
     user: "alice",
     team: "atelier",
@@ -114,9 +114,10 @@ test("#25: unknown fields named in ignored[], batch rejects them outright", asyn
     base_sha: tip,
     notes_append: "not a field yet",
   });
-  assert.equal(r.status, 201);
-  assert.deepEqual(r.json.ignored, ["notes_append"]);
-  assert.equal(r.json.piece.notes, ""); // not applied
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error.code, "INVALID_FIELD");
+  assert.match(r.json.error.message, /notes_append/);
+  assert.match(r.json.error.message, /allowed/); // the error teaches the fix
 
   // Strict surface: batch rejects unknown op keys by name.
   const tip2 = (await call("GET", "/v1/tip")).json.sha;
@@ -167,14 +168,19 @@ test("#25: watches PUT that would wipe everything requires confirm_wipe", async 
   assert.equal(wiped.status, 400);
   assert.equal(wiped.json.error.code, "DESTRUCTIVE_WRITE");
 
-  // Confirmed wipe passes; and unknown fields are named.
+  // Confirmed wipe passes; unknown fields are still hard-rejected.
   const ok = await call("PUT", "/v1/feed/watches", {
+    pieces: [],
+    confirm_wipe: true,
+  });
+  assert.equal(ok.status, 200);
+  const junk = await call("PUT", "/v1/feed/watches", {
     pieces: [],
     confirm_wipe: true,
     junk_field: 1,
   });
-  assert.equal(ok.status, 200);
-  assert.deepEqual(ok.json.ignored, ["junk_field"]);
+  assert.equal(junk.status, 400);
+  assert.equal(junk.json.error.code, "INVALID_FIELD");
 });
 
 test("historical reads: ?at= reads as-of a commit; diff between commits", async () => {
@@ -306,18 +312,14 @@ test("N5: owner-clears record the acting actor", async () => {
   service.claim("bob", work.doc.frontmatter.id, "2099-01-01", service.tip());
 
   // Break-glass clear, attributed to the operator account.
-  const bg = await call(
-    "POST",
-    "/v1/ops/breakglass",
-    {
-      id: work.doc.frontmatter.id,
-      clear_owner: true,
-      acting_actor: "carol",
-      base_sha: (await call("GET", "/v1/tip")).json.sha,
-    },
-    "breakglass",
-  );
-  assert.equal(bg.status, 200, JSON.stringify(bg.json));
+  // (1.6.0: the HTTP breakglass endpoint is removed — operator override
+  // runs on the host via the CLI/service; attribution still recorded.)
+  const bg = service.breakglassPatch({
+    id: work.doc.frontmatter.id,
+    clear_owner: true,
+    acting_actor: "carol",
+    base_sha: service.tip(),
+  });
   const after = service.get(work.doc.frontmatter.id);
   assert.equal(after.frontmatter.owner, "");
   const last = after.frontmatter.events[after.frontmatter.events.length - 1];

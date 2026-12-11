@@ -278,49 +278,6 @@ async function main() {
   );
 
   server.tool(
-    "view",
-    desc("view", "Named view"),
-    {
-      name: z.enum([
-        "active",
-        "backlog",
-        "planned-backlog",
-        "unplanned-backlog",
-        "overdue",
-        "overdue-planned",
-        "stale-claims",
-        "by-owner",
-        "by-team",
-      ]),
-      team: z.string().optional(),
-    },
-    async ({ name, team }) => {
-      try {
-        const result = service.view(name, team);
-        if (Array.isArray(result)) {
-          return ok({
-            tip: service.tip(),
-            pieces: result.map((d) => ({
-              ...publicPiece(d),
-              warnings: service.pieceWarnings(d),
-            })),
-          });
-        }
-        const groups: Record<string, unknown[]> = {};
-        for (const [k, v] of Object.entries(result)) {
-          groups[k] = v.map((d) => ({
-            ...publicPiece(d),
-            warnings: service.pieceWarnings(d),
-          }));
-        }
-        return ok({ tip: service.tip(), groups });
-      } catch (e) {
-        return toolError(e);
-      }
-    },
-  );
-
-  server.tool(
     "workflow_drift",
     desc("workflow_drift", "Workflow drift"),
     {},
@@ -597,90 +554,6 @@ async function main() {
   );
 
   server.tool(
-    "transact",
-    desc("transact", "Bundle claim|patch|event"),
-    {
-      op: z.enum(["claim", "patch", "event"]),
-      id: z.string(),
-      base_sha: z.string(),
-      due_date: z.string().optional(),
-      type: z
-        .enum([
-          "complete",
-          "abandon",
-          "duplicate",
-          "communicate",
-          "unsatisfactory",
-        ])
-        .optional(),
-      duplicate_of: z.string().optional(),
-      patch: z.record(z.string(), z.unknown()).optional(),
-      idempotency_key: z.string().optional(),
-      filesign: z.string().optional(),
-    },
-    async (input) => {
-      try {
-        // Delegates to the single-CAS transact (one commit per bundle).
-        const fields = (input.patch ?? {}) as Record<string, unknown>;
-        const out = service.transact(
-          actor,
-          input.id,
-          [
-            {
-              op: input.op,
-              ...(input.op === "claim" ? { due_date: input.due_date } : {}),
-              ...(input.op === "event"
-                ? { type: input.type, duplicate_of: input.duplicate_of }
-                : {}),
-              ...(input.op === "patch"
-                ? {
-                    fields: {
-                      owner: fields.owner as string | undefined,
-                      user: fields.user as string | undefined,
-                      team: fields.team as string | undefined,
-                      due_date: fields.due_date as string | null | undefined,
-                      approved_by: fields.approved_by as
-                        | string
-                        | null
-                        | undefined,
-                      inspired_by: fields.inspired_by as
-                        | string
-                        | null
-                        | undefined,
-                      summary: fields.summary as string | undefined,
-                      successCriteria: (fields.success_criteria ??
-                        fields.successCriteria) as string | undefined,
-                      notes: fields.notes as string | undefined,
-                      links: fields.links as string | undefined,
-                    },
-                  }
-                : {}),
-            },
-          ],
-          input.base_sha,
-          input.filesign
-            ? {
-                filesign: input.filesign,
-                request: canonicalRequest("transact", {
-                  ...input,
-                  filesign: undefined,
-                }),
-              }
-            : undefined,
-        );
-        return ok({
-          tip: out.sha,
-          piece: publicPiece(out.doc),
-          warnings: out.warnings,
-          applied: out.applied,
-        });
-      } catch (e) {
-        return toolError(e);
-      }
-    },
-  );
-
-  server.tool(
     "batch",
     desc("batch", "Several changes, one commit (THE mutation path)"),
     {
@@ -763,22 +636,15 @@ async function main() {
 
   server.tool(
     "feed",
-    desc("feed", "Change feed since cursor"),
+    desc("feed", "Change feed since cursor (tail on bootstrap)"),
     {
       since: z.string().optional(),
-      scope: z.enum(["mine", "watched", "all"]).optional(),
       limit: z.number().int().min(1).max(100).optional(),
     },
     async (input) => {
       try {
-        const scope: FeedScope = input.scope ?? "mine";
+        const scope: FeedScope = "mine";
         const sinceSha = input.since?.trim() || undefined;
-        if (scope === "all" && !sinceSha) {
-          throw new GateError(
-            "invalid_piece",
-            "since is required for scope=all",
-          );
-        }
         const out = projectFeed(
           service.repo,
           service.listAll(),
@@ -820,8 +686,6 @@ async function main() {
       pieces: z.array(z.string()).optional(),
       teams: z.array(z.string()).optional(),
       prefixes: z.array(z.string()).optional(),
-      actors: z.array(z.string()).optional(),
-      mutes: z.array(z.string()).optional(),
       push_endpoint: z.string().optional(),
       rotate_push_secret: z.boolean().optional(),
     },
@@ -833,8 +697,6 @@ async function main() {
             pieces: input.pieces,
             teams: input.teams,
             prefixes: input.prefixes,
-            actors: input.actors,
-            mutes: input.mutes,
             push: input.push_endpoint
               ? { endpoint: input.push_endpoint }
               : undefined,
