@@ -238,7 +238,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
-| GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `by-owner`, … |
+| GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `overdue-planned`, `stale-claims`, `by-owner`, … |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
@@ -254,7 +254,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 
 ### Auth notes
 
-- Document `user` is a **freeform nickname**. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
+- Document `user` is a **freeform nickname** and optional **results baton** (who should get outcomes); trailing `(actorId)` or an exact allowlisted id resolves the holder for auto-watch on `complete`/`communicate`. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
 - Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
 - Claim any work → set yourself as `owner` **and** a `due_date` (takeover allowed; edit stays owner-gated).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`

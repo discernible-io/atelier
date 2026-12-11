@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { authConfigFromParts } from "../src/auth/users.js";
+import { duplicateCreateWarnings } from "../src/policy/duplicates.js";
+import { isPlannedOverdue, staleClaimWarning } from "../src/policy/rules.js";
+import { resolveBatonActor } from "../src/policy/user-baton.js";
+import type { AtelierPiece, Frontmatter } from "../src/types.js";
+
+function fm(partial: Partial<Frontmatter>): Frontmatter {
+  return {
+    id: "a",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    rodit_id: "alice",
+    owner: "",
+    user: "alice",
+    team: "t",
+    due_date: null,
+    approved_by: null,
+    inspired_by: null,
+    duplicate_of: null,
+    events: [],
+    ...partial,
+  };
+}
+
+function piece(
+  id: string,
+  partial: Partial<Frontmatter>,
+  summary: string,
+): AtelierPiece {
+  return {
+    path: `work/${id}.md`,
+    frontmatter: fm({ id, ...partial }),
+    body: { summary, successCriteria: "x", notes: "", links: "" },
+    raw: "",
+  };
+}
+
+test("duplicateCreateWarnings matches same normalized summary on team", () => {
+  const existing = [
+    piece("dup-1", { team: "atelier", status: "Open" }, "[infra] Fix nginx"),
+  ];
+  const w = duplicateCreateWarnings(existing, "atelier", "[infra] fix nginx");
+  assert.deepEqual(w, ["possible_duplicate_open:dup-1"]);
+});
+
+test("resolveBatonActor from parenthetical suffix", () => {
+  const auth = authConfigFromParts({ users: ["alice", "bob"] });
+  assert.equal(resolveBatonActor("Hermes (alice)", auth), "alice");
+  assert.equal(resolveBatonActor("bob", auth), "bob");
+  assert.equal(resolveBatonActor("Random Name", auth), undefined);
+});
+
+test("isPlannedOverdue is unowned open with past due", () => {
+  assert.equal(
+    isPlannedOverdue(fm({ owner: "", due_date: "2020-01-01" }), "2026-01-01"),
+    true,
+  );
+  assert.equal(
+    isPlannedOverdue(
+      fm({ owner: "alice", due_date: "2020-01-01" }),
+      "2026-01-01",
+    ),
+    false,
+  );
+});
+
+test("staleClaimWarning after 14d without owner activity", () => {
+  const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  const fmStale = fm({
+    owner: "alice",
+    due_date: "2099-01-01",
+    events: [{ at: old, by: "alice", type: "create" }],
+  });
+  assert.deepEqual(staleClaimWarning(fmStale, [], 14), ["stale_claim"]);
+});

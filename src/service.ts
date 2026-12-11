@@ -34,6 +34,7 @@ import {
 } from "./http/gate-changelog.js";
 import { SKILL_VERSION } from "./http/skill-content.js";
 import { newDocId } from "./ids/words.js";
+import { duplicateCreateWarnings } from "./policy/duplicates.js";
 import {
   assertFireableEventType,
   assertWorkEventTransition,
@@ -49,22 +50,26 @@ import {
   isBacklog,
   isOverdue,
   isPlannedBacklog,
+  isPlannedOverdue,
   isUnplannedBacklog,
   overdueWarning,
   sortByDueDateAsc,
+  staleClaimWarning,
 } from "./policy/rules.js";
+import { resolveBatonActor } from "./policy/user-baton.js";
 import {
   checkWorkflowDrift,
   formatWorkflowMirrorNotes,
   formatWorkflowMirrorSuccessCriteria,
 } from "./policy/workflow.js";
 import { IdempotencyStore } from "./store/idempotency.js";
+import type { WatchStore } from "./store/watches.js";
 import {
-  type AtelierPiece,
   type AtelierEvent,
-  type PieceBody,
+  type AtelierPiece,
   type Frontmatter,
   GateError,
+  type PieceBody,
 } from "./types.js";
 
 export type ServiceOptions = {
@@ -74,6 +79,8 @@ export type ServiceOptions = {
   allowMissingTeamBootstrap?: boolean;
   /** Durable idempotency directory on the data mount. */
   idempotencyDir?: string;
+  /** Optional feed watches — baton auto-subscribe on complete/communicate. */
+  watches?: WatchStore;
 };
 
 export type CreateWorkInput = {
@@ -431,10 +438,7 @@ export class AtelierService {
         fm = { ...fm, events: [...fm.events, ev] };
         applied.push(`event:${eventType}`);
       } else {
-        throw new GateError(
-          "invalid_piece",
-          `unknown op: ${String(step.op)}`,
-        );
+        throw new GateError("invalid_piece", `unknown op: ${String(step.op)}`);
       }
       if (fm.kind === "work" && fm.status === "Open") {
         assertWorkRequiredFields(fm);
@@ -461,6 +465,14 @@ export class AtelierService {
       trailer,
     );
     const updated = parsePiece(start.path, this.readRequired(start.path));
+    if (
+      applied.some((a) => a === "event:complete" || a === "event:communicate")
+    ) {
+      this.autoSubscribeBatonHolder(
+        updated.frontmatter.id,
+        updated.frontmatter.user,
+      );
+    }
     return {
       doc: updated,
       sha,
@@ -474,7 +486,7 @@ export class AtelierService {
     if (this.opts.requireBaseSha && !sha) {
       throw new GateError(
         "cas_required",
-        "base_sha is required (empty-sha skip is development-only; set ATELIER_REQUIRE_BASE_SHA=false)",
+        "base_sha is required — GET /v1/tip and send the current sha on mutations (development-only skip: ATELIER_REQUIRE_BASE_SHA=false)",
         400,
       );
     }
@@ -507,10 +519,25 @@ export class AtelierService {
   }
 
   pieceWarnings(doc: AtelierPiece): string[] {
+    const commits = this.store.pathHistory(doc.path, 50);
+    const history = commits.map((c) => ({
+      at: c.at,
+      actor: c.actor,
+    }));
     return [
       ...closedEditWarning(doc.frontmatter),
       ...overdueWarning(doc.frontmatter),
+      ...staleClaimWarning(doc.frontmatter, history),
     ];
+  }
+
+  /** On complete/communicate, add resolved baton holder to feed watches (unless muted). */
+  private autoSubscribeBatonHolder(pieceId: string, user: string): void {
+    const watches = this.opts.watches;
+    if (!watches) return;
+    const baton = resolveBatonActor(user, this.opts.auth);
+    if (!baton) return;
+    void watches.addPieceWatch(baton, pieceId);
   }
 
   /**
@@ -582,6 +609,8 @@ export class AtelierService {
       | "planned-backlog"
       | "unplanned-backlog"
       | "overdue"
+      | "overdue-planned"
+      | "stale-claims"
       | "by-owner"
       | "by-team",
     filter?: string,
@@ -602,6 +631,21 @@ export class AtelierService {
         );
       case "overdue":
         return sortByDueDateAsc(work.filter((d) => isOverdue(d.frontmatter)));
+      case "overdue-planned":
+        return sortByDueDateAsc(
+          work.filter((d) => isPlannedOverdue(d.frontmatter)),
+        );
+      case "stale-claims":
+        return sortByDueDateAsc(
+          work.filter((d) => {
+            const commits = this.store.pathHistory(d.path, 50);
+            const history = commits.map((c) => ({
+              at: c.at,
+              actor: c.actor,
+            }));
+            return staleClaimWarning(d.frontmatter, history).length > 0;
+          }),
+        );
       case "by-owner": {
         const grouped: Record<string, AtelierPiece[]> = {};
         for (const d of work) {
@@ -616,8 +660,7 @@ export class AtelierService {
         return grouped;
       }
       case "by-team": {
-        if (!filter)
-          throw new GateError("invalid_piece", "team id required");
+        if (!filter) throw new GateError("invalid_piece", "team id required");
         return sortByDueDateAsc(
           work.filter((d) => d.frontmatter.team === filter),
         );
@@ -738,11 +781,7 @@ export class AtelierService {
       throw new GateError("invalid_piece", "summary is required", 400);
     }
     if (!successCriteria) {
-      throw new GateError(
-        "invalid_piece",
-        "success_criteria is required",
-        400,
-      );
+      throw new GateError("invalid_piece", "success_criteria is required", 400);
     }
 
     const base_sha = this.requireBaseSha(input.base_sha);
@@ -750,7 +789,8 @@ export class AtelierService {
     this.assertActors(actor, input.owner);
     this.assertTeamExists(team);
 
-    const id = newDocId(this.listAll().map((d) => d.frontmatter.id));
+    const existing = this.listAll();
+    const id = newDocId(existing.map((d) => d.frontmatter.id));
     const owner = input.owner ?? "";
     if (owner && owner !== actor) {
       throw new GateError(
@@ -819,7 +859,10 @@ export class AtelierService {
     const result = {
       doc,
       sha,
-      warnings: [...overdueWarning(doc.frontmatter)],
+      warnings: [
+        ...overdueWarning(doc.frontmatter),
+        ...duplicateCreateWarnings(existing, team, summary),
+      ],
     };
     this.idempotencySet(actor, input.idempotency_key, sha, result);
     return result;
@@ -858,11 +901,7 @@ export class AtelierService {
       throw new GateError("invalid_piece", "user is required", 400);
     }
     if (!successCriteria) {
-      throw new GateError(
-        "invalid_piece",
-        "success_criteria is required",
-        400,
-      );
+      throw new GateError("invalid_piece", "success_criteria is required", 400);
     }
 
     const base_sha = this.requireBaseSha(input.base_sha);
@@ -1238,6 +1277,12 @@ export class AtelierService {
       trailer,
     );
     const updated = parsePiece(doc.path, this.readRequired(doc.path));
+    if (eventType === "complete" || eventType === "communicate") {
+      this.autoSubscribeBatonHolder(
+        updated.frontmatter.id,
+        updated.frontmatter.user,
+      );
+    }
     const result = {
       doc: updated,
       sha,

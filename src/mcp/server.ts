@@ -40,10 +40,12 @@ function bootService(): {
   } catch {
     /* ignore */
   }
+  const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,
     idempotencyDir: cfg.idempotencyDir,
+    watches,
   });
   try {
     service.ensureWorkflowMirror("atelier", service.tip() || "");
@@ -95,7 +97,7 @@ function bootService(): {
     service,
     actor,
     auth,
-    watches: new WatchStore(path.join(cfg.dataRoot, "watches")),
+    watches,
   };
 }
 
@@ -235,8 +237,7 @@ async function main() {
     async ({ id, path: docPath, limit }) => {
       try {
         const key = id ?? docPath;
-        if (!key)
-          throw new GateError("invalid_piece", "id or path required");
+        if (!key) throw new GateError("invalid_piece", "id or path required");
         return ok({ tip: service.tip(), ...service.history(key, limit ?? 20) });
       } catch (e) {
         return toolError(e);
@@ -254,6 +255,8 @@ async function main() {
         "planned-backlog",
         "unplanned-backlog",
         "overdue",
+        "overdue-planned",
+        "stale-claims",
         "by-owner",
         "by-team",
       ]),

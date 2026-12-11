@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.3.8": [
+    "Views: GET /v1/views/overdue-planned (planned backlog past due) and stale-claims (owned Open with stale_claim warning — 14d owner inactivity from events + git history).",
+    "POST /v1/work warnings: possible_duplicate_open:<id> when same-team Open summary looks like a duplicate (non-blocking).",
+    "On complete/communicate, resolved user baton holder (nickname with optional (actorId) suffix) is auto-added to feed watches pieces[] unless muted.",
+    "piece warnings[] includes stale_claim; CAS_REQUIRED message points at GET /v1/tip. Skill documents baton-holder semantics and untrusted text in feed/webhooks.",
+  ],
   "1.3.7": [
     "Federated feed push wired: when Rodit auth is enabled and the watcher has push.endpoint but no rotate_push_secret, the gate calls sendWebhookToEndpoint (IdentyClaw/lastcradle signing contract, event atelier.feed.push). API-key HMAC Standard Webhooks unchanged.",
   ],

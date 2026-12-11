@@ -185,4 +185,23 @@ export class WatchStore {
   getSecret(actor: string): string | undefined {
     return this.read().actors[actor]?.hmacSecret;
   }
+
+  /** Add a piece id to watches unless muted (idempotent). */
+  addPieceWatch(actor: string, pieceId: string): Promise<FeedWatches> {
+    return this.mutate(() => {
+      const data = this.read();
+      const rec = data.actors[actor] ?? { watches: emptyWatches() };
+      const w = rec.watches ?? emptyWatches();
+      if (w.mutes.includes(pieceId)) return w;
+      const pieces = sanitizeStringArray(w.pieces);
+      if (!pieces.includes(pieceId)) pieces.push(pieceId);
+      const clean: FeedWatches = { ...w, pieces };
+      data.actors[actor] = {
+        watches: clean,
+        ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
+      };
+      this.writeAtomic(data);
+      return clean;
+    });
+  }
 }

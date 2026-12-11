@@ -47,7 +47,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "view",
     http: "GET /v1/views/{name}",
     description:
-      "Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|by-owner|by-team); prefer list for custom filter/sort",
+      "Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|overdue-planned|stale-claims|by-owner|by-team); prefer list for custom filter/sort",
   },
   {
     name: "workflow_drift",

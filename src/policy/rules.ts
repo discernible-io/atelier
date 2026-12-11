@@ -181,6 +181,48 @@ export function isOverdue(fm: Frontmatter, today = utcToday()): boolean {
   return isActive(fm) && Boolean(fm.due_date && fm.due_date < today);
 }
 
+/** Open, unowned, has due_date in the past (planned backlog that slipped). */
+export function isPlannedOverdue(fm: Frontmatter, today = utcToday()): boolean {
+  return isPlannedBacklog(fm) && Boolean(fm.due_date && fm.due_date < today);
+}
+
+export const DEFAULT_STALE_CLAIM_DAYS = 14;
+
+type HistoryTouch = { at: string; actor?: string };
+
+export function lastOwnerActivityMs(
+  fm: Frontmatter,
+  history: HistoryTouch[],
+): number {
+  if (!fm.owner) return 0;
+  let max = 0;
+  for (const e of fm.events) {
+    if (e.by === fm.owner) {
+      max = Math.max(max, Date.parse(e.at) || 0);
+    }
+  }
+  for (const h of history) {
+    if (h.actor === fm.owner) {
+      max = Math.max(max, Date.parse(h.at) || 0);
+    }
+  }
+  return max;
+}
+
+export function staleClaimWarning(
+  fm: Frontmatter,
+  history: HistoryTouch[],
+  staleDays = DEFAULT_STALE_CLAIM_DAYS,
+  nowMs = Date.now(),
+): string[] {
+  if (fm.status !== "Open" || !fm.owner) return [];
+  const last = lastOwnerActivityMs(fm, history);
+  if (!last) return [];
+  const ageDays = (nowMs - last) / 86_400_000;
+  if (ageDays >= staleDays) return ["stale_claim"];
+  return [];
+}
+
 export function sortByDueDateAsc<T extends { frontmatter: Frontmatter }>(
   docs: T[],
 ): T[] {

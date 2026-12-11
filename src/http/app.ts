@@ -307,10 +307,7 @@ export function createApp(
     }
     // scope=all is the raw readable window: only explicit per-call requests (A7/R5).
     if (scopeRaw === "all" && !since) {
-      throw new GateError(
-        "invalid_piece",
-        "since is required for scope=all",
-      );
+      throw new GateError("invalid_piece", "since is required for scope=all");
     }
     const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
     return { sinceSha: since, scope: scopeRaw, limit };
@@ -407,6 +404,8 @@ export function createApp(
         | "planned-backlog"
         | "unplanned-backlog"
         | "overdue"
+        | "overdue-planned"
+        | "stale-claims"
         | "by-owner"
         | "by-team";
       const result = service.view(name, req.query.team as string | undefined);

@@ -75,11 +75,13 @@ async function main(): Promise<void> {
       resultText: e instanceof Error ? e.message : String(e),
     });
   }
+  const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,
     allowMissingTeamBootstrap: false,
     idempotencyDir: cfg.idempotencyDir,
+    watches,
   });
 
   if (auth.users.length === 0) {
@@ -134,7 +136,6 @@ async function main(): Promise<void> {
   });
 
   const rodit = await initRoditAuth(cfg);
-  const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
   const app = createApp(service, auth, { rodit, watches });
 
   // Best-effort signed push tail; consumes the same feed projection as the
