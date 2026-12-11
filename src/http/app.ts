@@ -421,17 +421,23 @@ export function createApp(
       typeof req.query.since === "string" && req.query.since.trim()
         ? req.query.since.trim()
         : undefined;
-    const scopeRaw =
-      typeof req.query.scope === "string" ? req.query.scope : "mine";
-    if (scopeRaw !== "mine" && scopeRaw !== "watched" && scopeRaw !== "all") {
-      throw new GateError("invalid_piece", "scope must be mine|watched|all");
+    // 1.6.0: scopes removed — the route rejects scope= before this runs;
+    // the projection always computes the mine-scope state.
+    const scope: FeedScope = "mine";
+    // Bug 13: query params are under the #25 hard-validation contract.
+    const limitRaw = req.query.limit;
+    if (limitRaw !== undefined) {
+      const s = typeof limitRaw === "string" ? limitRaw : "";
+      if (!/^\d+$/.test(s) || Number(s) < 1 || Number(s) > 100) {
+        throw new GateError(
+          "invalid_field",
+          `limit must be an integer between 1 and 100 (got ${JSON.stringify(limitRaw)})`,
+          400,
+        );
+      }
     }
-    // scope=all is the raw readable window: only explicit per-call requests (A7/R5).
-    if (scopeRaw === "all" && !since) {
-      throw new GateError("invalid_piece", "since is required for scope=all");
-    }
-    const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
-    return { sinceSha: since, scope: scopeRaw, limit };
+    const limit = Math.max(1, Math.min(Number(limitRaw) || 50, 100));
+    return { sinceSha: since, scope, limit };
   };
 
   /**

@@ -148,7 +148,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
-| Nickname | `user` (freeform; not allowlisted) |
+| Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
 | Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |

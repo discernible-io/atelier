@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.7.2
+version: 1.7.3
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.7.2**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.7.3**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -95,7 +95,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Create work | `POST /v1/work` `{ user, team?, summary, success_criteria, base_sha }` — `user` = nickname / **results baton** (see Collaboration); `team` = existing `kind:team` id, **optional — defaults to the system team `atelier`** (zero ceremony); response `warnings[]` may include `possible_duplicate_open:<id>` (non-blocking) |
 | Duplicate rule | the create warning fires when an OPEN piece on the SAME team has a matching summary: normalized (strip the `[topic]` prefix, lowercase) EXACT match, or first-10-chars substring (normalized >= 10 chars); it names the OTHER piece's id |
 | Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha, if_match? }` — **team members only**: be on the team's `Links` roster first (self-join; system team `atelier` is membership-exempt). This is how you unlock "orphans"; not PATCH. `NOT_TEAM_MEMBER` → join the team |
-| Edit | `PATCH /v1/work/{id}` (must already be `owner`; send `if_match` = the piece's `rev` to guard against clobbering newer changes; WORKFLOW owner is `atelier` — agents cannot patch it) |
+| Seeding vs claiming | creating work into ANY team is allowed (seeding is cheap + open); claiming that team’s work requires membership — the asymmetry is intended (ruling 12-11) || Edit | `PATCH /v1/work/{id}` (must already be `owner`; send `if_match` = the piece's `rev` to guard against clobbering newer changes; WORKFLOW owner is `atelier` — agents cannot patch it) |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
 | Reopen | `unsatisfactory` from `Closed`/`Success`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed piece. `Duplicated` never reopens (it points at the surviving piece) |
@@ -350,4 +350,4 @@ HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.7.2**
+- Cache this skill below version **1.7.3**

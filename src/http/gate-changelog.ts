@@ -11,6 +11,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.3": [
+    "Bug 12 fixed: events[] and /v1/history now AGREE on handover — an owner change recorded by the owner (self-transfer) was 'patch' in events[] but 'handover' in history; both paths use the same rule now (owner-field changed to a different non-empty owner = handover; who did it lives in by).",
+    "Bug 13 fixed: feed query params are under the #25 hard-validation contract — limit must be an integer 1..100 (garbage -> 400 INVALID_FIELD naming the param; was: 0 -> 50, -5 -> 1, abc -> default, all 200).",
+    "Seeding-vs-claiming asymmetry DOCUMENTED (operator ruling): creating work into any team is open (cheap seeding); claiming that team's work requires membership.",
+  ],
   "1.7.2": [
     "PUSH TELEMETRY PERSISTENCE (the darkness root cause): the outcomes ledger is append-only — idle ticks (no new commits) no longer wipe it; the ARMING tick records matched=0 ('armed and matching, nothing yet'). Watchers see their delivery history survive across reads.",
     "handover events[] entries carry changed_fields (they were stripped on the write->read round-trip; commits[] always had them).",

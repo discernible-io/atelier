@@ -30,7 +30,7 @@ function setup() {
     idempotencyDir: path.join(tmp, "idem"),
   });
   service.ensureWorkflowMirror("atelier", "");
-  return { store, service };
+  return { store, service, auth };
 }
 
 afterEach(() => {
@@ -477,4 +477,93 @@ test("1.7.2: handover events[] entries carry changed_fields", () => {
   const handover = evs.find((e) => e.type === "handover");
   assert.ok(handover, "takeover recorded as handover");
   assert.deepEqual(handover.changed_fields, ["owner", "due_date"]);
+});
+
+test("1.7.3: events[] and history AGREE on handover (bug 12)", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "s",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+  // OWNER-INITIATED transfer (actor === previous owner): still a handover.
+  service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    owner: "bob",
+    due_date: "2099-02-02",
+  });
+  const evTypes = service.get(id).frontmatter.events.map((e) => e.type);
+  assert.ok(
+    evTypes.includes("handover"),
+    `events[] must carry handover: ${evTypes}`,
+  );
+  const hist = service.history(id, 10);
+  const histTypes = hist.commits.map((c) => (c as { type?: string }).type);
+  assert.equal(histTypes[0], "handover"); // newest-first: the transfer is the newest commit
+  assert.deepEqual(evTypes, ["create", "claim", "handover"]); // events[] same story, oldest-first
+  // Both paths tell the same story for the transfer.
+  assert.equal(evTypes[evTypes.length - 1], "handover");
+});
+
+test("1.7.3: self-transfer (owner hands to another actor) is a handover", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "s",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+  service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    owner: "bob",
+    due_date: "2099-02-02",
+  });
+  const last = service.get(id).frontmatter.events.slice(-1)[0];
+  assert.equal(last.type, "handover");
+  assert.equal(last.by, "alice"); // who did it
+  assert.equal(service.get(id).frontmatter.owner, "bob"); // who has it
+});
+
+test("1.7.3: feed limit validation (bug 13) — garbage limits 400", async () => {
+  freshRoot();
+  const { service, auth } = setup();
+  const { createApp } = await import("../src/http/app.js");
+  const app = createApp(service, auth);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((r) => server.once("listening", r));
+    const port = (server.address() as { port: number }).port;
+    const call = async (q: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}/v1/feed?${q}`, {
+        headers: { authorization: "Bearer alice-dev-key" },
+      });
+      return { status: res.status, json: await res.json().catch(() => ({})) };
+    };
+    for (const q of ["limit=0", "limit=-5", "limit=abc", "limit=1e2"]) {
+      const r = await call(q);
+      assert.equal(r.status, 400, `limit ${q} must 400`);
+      assert.equal(
+        r.json.error.code,
+        "INVALID_FIELD",
+        `limit ${q} names the param`,
+      );
+      assert.match(r.json.error.message, /limit/);
+    }
+    const ok = await call("limit=7");
+    assert.equal(ok.status, 200);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

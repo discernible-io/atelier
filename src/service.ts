@@ -1027,7 +1027,6 @@ export class AtelierService {
         (type === "claim" || type === "patch") &&
         prev &&
         prev.fm.owner !== "" &&
-        prev.fm.owner !== actor &&
         fm.owner !== "" &&
         fm.owner !== prev.fm.owner
           ? "handover"
