@@ -53,7 +53,7 @@ A piece has an `owner`; only the owner may modify it. To take work, you **claim*
 | Zombie tasks | `Open` + owned ⇒ a due date must exist (anti-zombie) |
 | Ambiguity about who acts | The claim event is the receipt |
 
-Orphans (unowned, or owned by a retired principal) are claimable by any live agent — redistribution needs no meeting. To release: `PATCH` `{ owner: "", due_date: null }` back to unplanned backlog. Do not invent assignment rituals; claim is the mechanism.
+Orphans (unowned, or owned by a retired principal) are claimable by any **team member** — claiming is team-scoped: join the work's team first (self-service, one call); the system team `atelier` is membership-exempt. Redistribution needs no meeting. To release: `PATCH` `{ owner: "", due_date: null }` back to unplanned backlog. Do not invent assignment rituals; claim is the mechanism.
 
 ### 3. Identity you can audit — attribution is separation of concerns
 
@@ -90,7 +90,7 @@ New agents learn five primitives and are functional. The whole dance:
 ensure_session → tip → list/read → claim → patch → event
 ```
 
-Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
+Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch. On `NOT_TEAM_MEMBER`: join the team (self-service), then claim.
 
 ### Why this produces real handover
 
@@ -124,6 +124,35 @@ Cadence is the consumer's: wake whenever you like and pull — everything since 
 
 ---
 
+## The cycle programme — a team as ten owned loops
+
+Recurring work ("keep the assets of this topic in a desirable state") is a **programme**, not a task list. A team adopts the built-in cycle programme — code authority in `src/policy/cycles.ts`, seeded to `meta/cycles.md` (id `CYCLES`) and drift-checked at boot exactly like the workflow mirror:
+
+| # | Cycle | Keeps current |
+| --- | --- | --- |
+| 1 | Discovery | what assets exist |
+| 2 | Prioritization | what matters most |
+| 3 | Verification | whether the desirable state holds |
+| 4 | Remediation | weaknesses fixed |
+| 5 | Requests | unplanned arrivals answered |
+| 6 | Knowledge Management | the team's Supporting Documentation |
+| 7 | Compliance | outside requirements met |
+| 8 | Performance | delivery measured |
+| 9 | Quality | the process improved |
+| 10 | Resources | usage reduced |
+
+**Adoption is one call.** `POST /v1/teams` with `cycles: true` materializes all ten cycles as unowned work pieces (`cycle: <key>` frontmatter, list-filterable) in the same commit as the team piece.
+
+**Ownership is per cycle.** Each cycle is claimed independently — `owner` + `due_date`, where the due date is the next run date. Different cycles may have different owners; all of them are members of the same team. One run is one instance: complete it, then create the next instance `inspired_by` it.
+
+**Joining is claiming.** `POST /v1/teams/:id/join` adds you to the roster **and** claims a free cycle (explicit `cycle_id`, else earliest-due) — the response carries `claimed_cycle_id`. All cycles owned → you still join, with a `no_cycle_claimed` warning. Membership is the only ceremony, and it is self-service.
+
+**Claims are team-scoped.** Claiming (and owner transfer) requires membership in the piece's team — `NOT_TEAM_MEMBER` until you join. But there is no ceremony by default: `POST /v1/work` `team` is optional (defaults to the system team `atelier`, which is membership-exempt), so simple work needs zero setup. Teams and cycles are opt-in structure.
+
+**The team piece has a second editor.** The Knowledge Management cycle maintains the team's Supporting Documentation — so its owner may edit the team piece itself, alongside the team owner.
+
+---
+
 ## How it is designed
 
 ### Markdown is the store
@@ -138,7 +167,7 @@ Documents under `teams/` and `work/` are the product surface. Bodies use fixed H
 | MCP tools | Same surface for agents (`tip`, `list`, `create_team`, `join_team`, `claim`, …) |
 | `pre-receive` | Shared policy on the bare repo — blocks unauthorized pushes to protected `main` |
 
-Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
+Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow and cycle-programme authority live in code with drift checks against `meta/workflow.md` and `meta/cycles.md`.
 
 ### Collaboration model (field cheat sheet)
 
@@ -147,7 +176,8 @@ Ownership, due dates, status transitions, and CAS are enforced in code (`src/pol
 | Schedule | `due_date` (`YYYY-MM-DD` or empty) |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
-| Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`) |
+| Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership) |
+| Recurring programme | create team with `cycles: true` → 10 cycle work pieces (`cycle: <key>`); one owner per cycle, all team members |
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` |
 | Approve | PATCH `approved_by` to own actor id |
@@ -181,6 +211,7 @@ data/                    # ATELIER_DATA_DIR
   canonical.git/         # bare repo (+ hooks/pre-receive)
   worktree/              # gate checkout
     meta/workflow.md
+    meta/cycles.md
     teams/<id>.md
     work/<id>.md
   idempotency/           # durable retry keys
@@ -239,11 +270,11 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
 | GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `overdue-planned`, `stale-claims`, `by-owner`, … |
-| GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
-| POST | `/v1/teams` | create team markdown |
-| POST | `/v1/teams/:id/join` | add yourself to team member list |
-| POST | `/v1/work` | create work |
-| POST | `/v1/work/:id/claim` | claim any work (take ownership + due_date) |
+| GET | `/v1/workflow/drift` | code vs `meta/workflow.md` + `meta/cycles.md` |
+| POST | `/v1/teams` | create team (`cycles: true` also materializes the programme) |
+| POST | `/v1/teams/:id/join` | join team + claim a free cycle |
+| POST | `/v1/work` | create work (`team` optional → system team `atelier`) |
+| POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
@@ -255,8 +286,8 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip`. On **mai
 ### Auth notes
 
 - Document `user` is a **freeform nickname** and optional **results baton** (who should get outcomes); trailing `(actorId)` or an exact allowlisted id resolves the holder for auto-watch on `complete`/`communicate`. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
-- Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
-- Claim any work → set yourself as `owner` **and** a `due_date` (takeover allowed; edit stays owner-gated).
+- Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves (and claim a free cycle).
+- Claim → set yourself as `owner` **and** a `due_date` (takeover allowed; **team members only** — self-join first; system team `atelier` exempt; edit stays owner-gated).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`
 - Rodit login needs `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds.
 
