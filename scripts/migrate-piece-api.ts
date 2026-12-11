@@ -62,7 +62,7 @@ function migrateWatchesFile(): { changed: boolean; actors: number } {
     if (!w) continue;
     if (Array.isArray(w.docs)) {
       if (!w.pieces?.length) w.pieces = w.docs;
-      delete w.docs;
+      w.docs = undefined;
       changed = true;
     }
     if (!Array.isArray(w.actors)) {

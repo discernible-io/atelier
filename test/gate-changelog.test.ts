@@ -103,7 +103,7 @@ ${lagging}
   service.ensureGateChangelog("atelier", service.tip());
   const doc = parsePiece(
     GATE_CHANGELOG_PATH,
-    store.readFile(GATE_CHANGELOG_PATH)!,
+    store.readFile(GATE_CHANGELOG_PATH) ?? "",
   );
   assert.equal(parseDeployedSkillVersion(doc.body.notes), SKILL_VERSION);
   assert.ok(doc.body.notes.includes("### 1.3.2"));
