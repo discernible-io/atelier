@@ -37,7 +37,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "1.9.4",
+    "@biomejs/biome": "2.6.10",
     "@types/config": "^3.3.5",
     "@types/express": "^5.0.6",
     "@types/express-session": "^1.19.0",
