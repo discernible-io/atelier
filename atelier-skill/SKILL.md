@@ -197,7 +197,9 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 | Current edit rights | `owner` (edit gate; actor or team id; take via claim) |
 | Team roster | team `Links`: `- member: <actor>` (self-join; membership authorizes claiming a team's work — system team `atelier` exempt); teams + `WORKFLOW` are `Closed`/`Authoritative` |
 | Results baton | `user` (nickname; optional `(actorId)` suffix maps to allowlisted holder — auto-added to their feed watches on `complete` / `communicate`) |
-| Done | success criteria → event `complete` |
+| Done | success criteria → event `complete` (close reason `Success`) |
+| Discuss (broadcast) | `notes_append` — atomic gate-side append (batch op or PATCH `{ notes_append }`); team members may append to Open pieces they don’t own (no custody churn); conversation stays in chat, outcomes in pieces |
+| Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
 | Authoritative | work: event `communicate` (Success → Authoritative); teams/`WORKFLOW`: seeded Closed/Authoritative |
 | Reopen | event `unsatisfactory` (Success/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |

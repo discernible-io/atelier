@@ -449,6 +449,14 @@
               "type": "string"
             },
             "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+          },
+          "notes_append": {
+            "type": "string",
+            "description": "N6/#24: atomic gate-side append to Notes \u2014 team members may append to OPEN pieces they do not own (no custody churn); conversation stays in chat, outcomes in pieces. Append-only: cannot be combined with other fields"
+          },
+          "confirm_empty": {
+            "type": "boolean",
+            "description": "Required confirmation when a whole-field write would set Notes/Summary to EMPTY over non-empty content (the degraded-read recipe); 400 otherwise"
           }
         }
       },
@@ -679,12 +687,21 @@
               "endpoint": {
                 "type": "string",
                 "description": "Best-effort signed webhook target. API-key: Standard Webhooks (webhook-signature v1 over id.timestamp.body) when rotate_push_secret is set. Federated Rodit login: gate sendWebhookToEndpoint (atelier.feed.push) when no push secret; push.endpoint only."
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["rodit", "standard-webhooks"],
+                "description": "F2: force the delivery mode \u2014 overrides the secret-based default (secret present = standard-webhooks)"
               }
             }
           },
           "rotate_push_secret": {
             "type": "boolean",
             "description": "Mint a new per-agent HMAC push secret (returned once in push_secret)"
+          },
+          "clear_push_secret": {
+            "type": "boolean",
+            "description": "F2: release this actor's legacy HMAC pin \u2014 delivery falls back to RODiT (honored at body level or inside push{})"
           }
         }
       },
