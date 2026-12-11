@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.5.2": [
+    "Plain-English sweep completed in prose: README/skill/swagger lead with 'the version you last saw' / 'version conflict' (CAS is the wire code and stays: CAS_REQUIRED etc. — mechanism unchanged).",
+  ],
   "1.5.1": [
     "Batch create_work fully shipped: flat op-level keys accepted (user/team/summary/success_criteria/... beside op; explicit fields win) — the 1.5.0 nested shape still works.",
     "#25 mutation field honesty: unknown fields are NEVER silently dropped — mutation responses carry ignored[] naming them (batch ops reject unknown fields outright with 400 INVALID_FIELD); PUT /v1/feed/watches that would clear ALL your existing watch sets requires confirm_wipe: true (400 DESTRUCTIVE_WRITE otherwise).",

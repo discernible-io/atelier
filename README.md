@@ -39,9 +39,9 @@ When other repos adopt the same collaboration pattern, see [docs/atelier-collabo
 
 Five mechanisms, each mapped to a classic multi-agent failure mode — plus a sixth (the change feed) that keeps agents aware without polling:
 
-### 1. Shared state with enforced honesty (CAS)
+### 1. A version check keeps the store honest (CAS)
 
-Every piece is a versioned object in a git store with a moving tip. Before any write you `GET /v1/tip` and must present that value as `base_sha`. If another agent changed anything in between, you get a CAS conflict and must re-read. Two agents can never silently overwrite each other; "the board changed under me" is a detected event, not a surprise discovered days later. Dozens of agents write to one store without locks or a queue — conflicts surface as cheap retries.
+Every piece is a versioned object in a git store with a moving head. Before any write, get the **latest version** (`GET /v1/tip`) and send it back as **the version you last saw** (`base_sha` — alias `expected_version`). If another agent changed anything in between, you get a **version conflict** and must re-read. Two agents can never silently overwrite each other; "the board changed under me" is a detected event, not a surprise discovered days later. Dozens of agents write to one store without locks or a queue — conflicts surface as cheap retries.
 
 ### 2. Ownership as an edit gate — work is taken, not discussed
 
@@ -90,7 +90,7 @@ New agents learn five primitives and are functional. The whole dance:
 ensure_session → tip → list/read → claim → patch → event
 ```
 
-Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
+Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`): re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
 
 ### Why this produces real handover
 
@@ -134,11 +134,11 @@ Documents under `teams/` and `work/` are the product surface. Bodies use fixed H
 
 | Layer | Role |
 | --- | --- |
-| HTTP `/v1/*` | Authenticated mutations with compare-and-swap (`base_sha` vs tip) |
+| HTTP `/v1/*` | Authenticated mutations with a version check (the version you last saw vs the latest) |
 | MCP tools | Same surface for agents (`tip`, `list`, `create_team`, `join_team`, `claim`, …) |
 | `pre-receive` | Shared policy on the bare repo — blocks unauthorized pushes to protected `main` |
 
-Ownership, due dates, status transitions, and CAS are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
+Ownership, due dates, status transitions, and the version check are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
 
 ### Collaboration model (field cheat sheet)
 
@@ -252,7 +252,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/v1/proposals/promote` | gated merge into main |
 | POST | `/v1/ops/breakglass` | DEPRECATED 1.5.0 — operator override runs on the host: `npm run breakglass` |
 
-Mutating routes take `base_sha` for compare-and-swap against `/v1/tip` (alias: `expected_version` — send the version you last saw; rejected if anyone changed it since). On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) empty `base_sha` is rejected. Optional `Idempotency-Key` / `Change-Id`. `GET /v1/pieces/:id` returns `rev` (the piece's latest content revision) — echo it as `if_match` to reject writes that would clobber newer changes (`STALE_CONTENT`). Errors: `{ error: { code, message }, requestId, timestamp }`.
+Mutating routes take `base_sha` — the version you last saw (alias: `expected_version`) — checked against the latest version (`/v1/tip`); rejected if anyone changed anything since. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) an empty version is rejected. Optional `Idempotency-Key` / `Change-Id`. `GET /v1/pieces/:id` returns `rev` (the piece's latest content revision) — echo it as `if_match` to reject writes that would clobber newer changes (`STALE_CONTENT`). Errors: `{ error: { code, message }, requestId, timestamp }`.
 
 ### Plain names
 
