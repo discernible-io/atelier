@@ -1,3 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { CommitLogEntry, RepoStore } from "../git/types.js";
+import { logger } from "../logging/logger.js";
+import type { WatchStore } from "../store/watches.js";
+import type { AtelierPiece } from "../types.js";
+import { eventsFromWindow } from "./project.js";
 /**
  * Best-effort push delivery for the change feed.
  *
@@ -22,13 +29,6 @@
  *   duplicate a batch; consumers dedupe on seq.
  */
 import { signStandardWebhooksPush } from "./webhook-sign.js";
-import fs from "node:fs";
-import path from "node:path";
-import type { CommitLogEntry, RepoStore } from "../git/types.js";
-import { logger } from "../logging/logger.js";
-import type { WatchStore } from "../store/watches.js";
-import type { AtelierPiece } from "../types.js";
-import { eventsFromWindow } from "./project.js";
 
 /** Full delivery via `@rodit/rodit-auth-be` sendWebhookToEndpoint (passport path). */
 export type RoditPushDeliverer = (input: {

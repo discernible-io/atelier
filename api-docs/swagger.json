@@ -116,10 +116,7 @@
         "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form"
       }
     ],
-    "x-httpOnlyOps": [
-      "POST /v1/ops/breakglass",
-      "POST /api/logout"
-    ],
+    "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
@@ -168,18 +165,11 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": [
-          "error",
-          "requestId",
-          "timestamp"
-        ],
+        "required": ["error", "requestId", "timestamp"],
         "properties": {
           "error": {
             "type": "object",
-            "required": [
-              "code",
-              "message"
-            ],
+            "required": ["code", "message"],
             "properties": {
               "code": {
                 "type": "string"
@@ -215,24 +205,14 @@
           },
           "kind": {
             "type": "string",
-            "enum": [
-              "work",
-              "team",
-              "workflow"
-            ]
+            "enum": ["work", "team", "workflow"]
           },
           "status": {
             "type": "string",
-            "enum": [
-              "Open",
-              "Closed"
-            ]
+            "enum": ["Open", "Closed"]
           },
           "close_reason": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "enum": [
               "Completed",
               "Authoritative",
@@ -257,28 +237,16 @@
             "type": "string"
           },
           "due_date": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "approved_by": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "inspired_by": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "duplicate_of": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "events": {
             "type": "array",
@@ -303,12 +271,7 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": [
-          "name",
-          "user",
-          "success_criteria",
-          "base_sha"
-        ],
+        "required": ["name", "user", "success_criteria", "base_sha"],
         "properties": {
           "name": {
             "type": "string",
@@ -336,13 +299,7 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": [
-          "user",
-          "team",
-          "summary",
-          "success_criteria",
-          "base_sha"
-        ],
+        "required": ["user", "team", "summary", "success_criteria", "base_sha"],
         "properties": {
           "user": {
             "type": "string",
@@ -363,17 +320,11 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "YYYY-MM-DD; required when owner set"
           },
           "inspired_by": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "notes": {
             "type": "string"
@@ -391,10 +342,7 @@
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": [
-          "due_date",
-          "base_sha"
-        ],
+        "required": ["due_date", "base_sha"],
         "properties": {
           "due_date": {
             "type": "string",
@@ -410,9 +358,7 @@
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": [
-          "base_sha"
-        ],
+        "required": ["base_sha"],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -422,9 +368,7 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": [
-          "base_sha"
-        ],
+        "required": ["base_sha"],
         "properties": {
           "base_sha": {
             "type": "string"
@@ -448,22 +392,13 @@
             "type": "string"
           },
           "due_date": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "approved_by": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "inspired_by": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "summary": {
             "type": "string"
@@ -481,9 +416,7 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": [
-          "base_sha"
-        ],
+        "required": ["base_sha"],
         "properties": {
           "base_sha": {
             "type": "string"
@@ -496,10 +429,7 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": [
-          "ref",
-          "base_sha"
-        ],
+        "required": ["ref", "base_sha"],
         "properties": {
           "ref": {
             "type": "string"
@@ -514,10 +444,7 @@
       },
       "BreakglassRequest": {
         "type": "object",
-        "required": [
-          "id",
-          "base_sha"
-        ],
+        "required": ["id", "base_sha"],
         "properties": {
           "id": {
             "type": "string"
@@ -529,10 +456,7 @@
             "type": "string"
           },
           "due_date": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "clear_owner": {
             "type": "boolean"
@@ -542,11 +466,7 @@
       "FilesignPackage": {
         "type": "object",
         "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
-        "required": [
-          "envelope",
-          "agentSig",
-          "publicKey"
-        ],
+        "required": ["envelope", "agentSig", "publicKey"],
         "properties": {
           "envelope": {
             "type": "object",
@@ -570,15 +490,7 @@
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": [
-          "seq",
-          "at",
-          "by",
-          "type",
-          "piece",
-          "path",
-          "tip"
-        ],
+        "required": ["seq", "at", "by", "type", "piece", "path", "tip"],
         "properties": {
           "seq": {
             "type": "string",
@@ -616,10 +528,7 @@
             "type": "string"
           },
           "team": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "tip": {
             "type": "string",
@@ -636,10 +545,7 @@
             "type": "string"
           },
           "close_reason": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -979,11 +885,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "work",
-                "team",
-                "workflow"
-              ]
+              "enum": ["work", "team", "workflow"]
             }
           },
           {
@@ -999,10 +901,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "Open",
-                "Closed"
-              ]
+              "enum": ["Open", "Closed"]
             }
           },
           {
@@ -1119,10 +1018,7 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
+              "enum": ["asc", "desc"],
               "default": "asc"
             }
           }
@@ -1357,10 +1253,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "op",
-                  "filesign"
-                ],
+                "required": ["op", "filesign"],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -1419,11 +1312,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "mine",
-                "watched",
-                "all"
-              ],
+              "enum": ["mine", "watched", "all"],
               "default": "mine"
             },
             "description": "mine = owned+claimed+touched+watches (default); watched = only watched pieces/teams/prefixes minus mutes (poll filter); all = readable window, requires since"
@@ -1843,26 +1732,17 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "ops",
-                  "base_sha"
-                ],
+                "required": ["ops", "base_sha"],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": [
-                        "op"
-                      ],
+                      "required": ["op"],
                       "properties": {
                         "op": {
                           "type": "string",
-                          "enum": [
-                            "claim",
-                            "patch",
-                            "event"
-                          ]
+                          "enum": ["claim", "patch", "event"]
                         },
                         "due_date": {
                           "type": "string"
@@ -1994,9 +1874,7 @@
         "security": [
           {
             "BearerAuth": [],
-            "AtelierPrivilegedRoutes": [
-              "/v1/ops/breakglass"
-            ]
+            "AtelierPrivilegedRoutes": ["/v1/ops/breakglass"]
           }
         ],
         "x-access-level": "privileged",

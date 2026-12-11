@@ -1,10 +1,10 @@
+import type { RoditClientLike } from "../auth/rodit-cjs.js";
 /**
  * Federated (Passport/RODiT) feed push — `@rodit/rodit-auth-be` outbound webhooks.
  * Same signing contract as IdentyClaw home (idclawserver) / lastcradle-be: Ed25519
  * over hashed payload+timestamp, not Standard Webhooks (API-key path).
  */
 import type { AuthConfig } from "../auth/users.js";
-import type { RoditClientLike } from "../auth/rodit-cjs.js";
 import type { RoditPushDeliverer } from "./push.js";
 
 const DEFAULT_PATHLESS_ENDPOINT = "/hooks/agent";
@@ -66,7 +66,8 @@ export function createRoditFeedPushDeliver(deps: {
       return { ok: false, error: "invalid push JSON body" };
     }
 
-    const { webhookUrl, sdkEndpoint } = pushEndpointToRoditWebhookClaim(endpoint);
+    const { webhookUrl, sdkEndpoint } =
+      pushEndpointToRoditWebhookClaim(endpoint);
     const req = {
       user: {
         rodit_webhookurl: webhookUrl,
@@ -80,13 +81,9 @@ export function createRoditFeedPushDeliver(deps: {
     };
 
     try {
-      const result = (await send.call(
-        deps.client,
-        payload,
-        sdkEndpoint,
-        req,
-        { sessionRoditId: peerRoditId },
-      )) as { isValid?: boolean; error?: { message?: string; code?: string } };
+      const result = (await send.call(deps.client, payload, sdkEndpoint, req, {
+        sessionRoditId: peerRoditId,
+      })) as { isValid?: boolean; error?: { message?: string; code?: string } };
       if (result?.isValid) return { ok: true };
       const msg =
         result?.error?.message ??

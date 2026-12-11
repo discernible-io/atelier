@@ -21,12 +21,15 @@ test("pushEndpointToRoditWebhookClaim preserves explicit paths", () => {
     pushEndpointToRoditWebhookClaim(
       "https://openclaw.example:7443/hooks/agent",
     ),
-    { webhookUrl: "openclaw.example:7443/hooks/agent", sdkEndpoint: "/webhook" },
+    {
+      webhookUrl: "openclaw.example:7443/hooks/agent",
+      sdkEndpoint: "/webhook",
+    },
   );
-  assert.deepEqual(
-    pushEndpointToRoditWebhookClaim("https://gw.example:7443"),
-    { webhookUrl: "gw.example:7443", sdkEndpoint: "/hooks/agent" },
-  );
+  assert.deepEqual(pushEndpointToRoditWebhookClaim("https://gw.example:7443"), {
+    webhookUrl: "gw.example:7443",
+    sdkEndpoint: "/hooks/agent",
+  });
 });
 
 test("createRoditFeedPushDeliver calls sendWebhookToEndpoint with sessionRoditId", async () => {

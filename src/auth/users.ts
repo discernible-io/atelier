@@ -256,7 +256,10 @@ function matchApiKey(cfg: AuthConfig, token: string): string | undefined {
   return undefined;
 }
 
-export function isKnownActor(cfg: AuthConfig | undefined, actor: string): boolean {
+export function isKnownActor(
+  cfg: AuthConfig | undefined,
+  actor: string,
+): boolean {
   if (!actor) return false;
   if (actor === "breakglass" || actor === "atelier") return true;
   if (!cfg) return true;
