@@ -664,8 +664,8 @@ test("1.7.5: recipient + claimer subscriptions; dup_scan diagnostic", async () =
     service.tip(),
   );
   assert.ok(out.dup_scan, "batch create exposes dup_scan");
-  assert.equal(typeof out.dup_scan!.considered, "number");
-  assert.equal(out.dup_scan!.norm, "dup_scan probe");
+  assert.equal(typeof out.dup_scan?.considered, "number");
+  assert.equal(out.dup_scan?.norm, "dup_scan probe");
 
   // dup_scan on the work path.
   const w2 = service.createWork("alice", {
