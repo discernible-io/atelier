@@ -91,7 +91,7 @@ test("history pages back with ?before (exclusive cursor)", () => {
   const id = w.doc.frontmatter.id;
   // 5×(claim+patch) → create + 10 = 11 commits on the path.
   for (let i = 0; i < 5; i++) {
-    service.claim("alice", id, "2099-01-0" + (i + 1), service.tip());
+    service.claim("alice", id, `2099-01-0${i + 1}`, service.tip());
     service.patch("alice", {
       id,
       base_sha: service.tip(),
