@@ -4,7 +4,7 @@ export type CloseReason =
   | "Authoritative"
   | "Abandoned"
   | "Duplicated";
-export type DocKind = "work" | "team" | "workflow";
+export type PieceKind = "work" | "team" | "workflow";
 export type EventType =
   | "create"
   | "complete"
@@ -22,7 +22,7 @@ export type AtelierEvent = {
 
 export type Frontmatter = {
   id: string;
-  kind: DocKind;
+  kind: PieceKind;
   status: Status;
   close_reason: CloseReason | null;
   /**
@@ -43,17 +43,17 @@ export type Frontmatter = {
   events: AtelierEvent[];
 };
 
-export type DocumentBody = {
+export type PieceBody = {
   summary: string;
   successCriteria: string;
   notes: string;
   links: string;
 };
 
-export type AtelierDocument = {
+export type AtelierPiece = {
   path: string;
   frontmatter: Frontmatter;
-  body: DocumentBody;
+  body: PieceBody;
   raw: string;
 };
 
@@ -62,7 +62,7 @@ export type GateErrorCode =
   | "forbidden"
   | "not_found"
   | "not_owner"
-  | "invalid_document"
+  | "invalid_piece"
   | "invalid_event"
   | "due_date_required_when_owned"
   | "cas_conflict"

@@ -1,5 +1,5 @@
-import type { AtelierDocument } from "../types.js";
-import { renderDocument } from "./parse.js";
+import type { AtelierPiece } from "../types.js";
+import { renderPiece } from "./parse.js";
 
 /** Match `- inspired: [ID](...)` / `- duplicated_by: [ID](...)` style lines. */
 const LINK_LINE_RE =
@@ -50,26 +50,26 @@ export function hasLinkLine(
 
 /** Append a reciprocal link line if missing (idempotent). */
 export function appendReciprocalLink(
-  doc: AtelierDocument,
+  doc: AtelierPiece,
   relation: LinkRelation,
   id: string,
   kind = "work",
 ): string {
   const line = linkLine(relation, id, kind);
   if (hasLinkLine(doc.body.links, relation, id)) {
-    return renderDocument(doc.frontmatter, doc.body);
+    return renderPiece(doc.frontmatter, doc.body);
   }
   const links = doc.body.links.trim();
   const body = {
     ...doc.body,
     links: links ? `${links}\n${line}` : line,
   };
-  return renderDocument(doc.frontmatter, body);
+  return renderPiece(doc.frontmatter, body);
 }
 
 /** Remove reciprocal link lines pointing at `id` for the given relation. */
 export function removeReciprocalLink(
-  doc: AtelierDocument,
+  doc: AtelierPiece,
   relation: LinkRelation,
   id: string,
 ): string {
@@ -82,7 +82,7 @@ export function removeReciprocalLink(
   // trim trailing empties but keep a single blank if section had content
   while (kept.length && kept[kept.length - 1].trim() === "") kept.pop();
   const body = { ...doc.body, links: kept.join("\n") };
-  return renderDocument(doc.frontmatter, body);
+  return renderPiece(doc.frontmatter, body);
 }
 
 /** Extract work/team ids referenced from markdown link hrefs in Links. */
@@ -120,9 +120,9 @@ export function hasMember(linksSection: string, actor: string): boolean {
 }
 
 /** Append `- member: <actor>` if missing (idempotent). Returns updated raw markdown. */
-export function appendMember(doc: AtelierDocument, actor: string): string {
+export function appendMember(doc: AtelierPiece, actor: string): string {
   if (hasMember(doc.body.links, actor)) {
-    return renderDocument(doc.frontmatter, doc.body);
+    return renderPiece(doc.frontmatter, doc.body);
   }
   const line = memberLine(actor);
   const links = doc.body.links.trim();
@@ -130,5 +130,5 @@ export function appendMember(doc: AtelierDocument, actor: string): string {
     ...doc.body,
     links: links ? `${links}\n${line}` : line,
   };
-  return renderDocument(doc.frontmatter, body);
+  return renderPiece(doc.frontmatter, body);
 }

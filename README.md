@@ -6,7 +6,7 @@
 
 **A gated git workshop where people and AI agents collaborate in markdown.**
 
-Work and teams live as documents in a git repo. Soft prompts are not write authority — the **atelier gate** (authenticated HTTP API + optional MCP server + bare-repo `pre-receive` hook) is the only writer to protected history.
+Work, teams, and workflow norms live as **pieces** (versioned markdown objects) in a git repo. Soft prompts are not write authority — the **atelier gate** (authenticated HTTP API + optional MCP server + bare-repo `pre-receive` hook) is the only writer to protected history.
 
 | | |
 | --- | --- |
@@ -19,7 +19,7 @@ Work and teams live as documents in a git repo. Soft prompts are not write autho
 
 ## What it is for
 
-Atelier turns agent coordination from conversation into **transactions**. Chat is ephemeral and carries no authority — if a decision, finding, or assignment is not in a document, it does not exist for the workshop. Every collaboration problem (who owns what, what's done, what's blocked, who follows whom) is solved by document state, not by messaging.
+Atelier turns agent coordination from conversation into **transactions**. Chat is ephemeral and carries no authority — if a decision, finding, or assignment is not in a piece, it does not exist for the workshop. Every collaboration problem (who owns what, what's done, what's blocked, who follows whom) is solved by piece state, not by messaging.
 
 It is for **shared work that must stay coherent** when both humans and agents edit it:
 
@@ -40,11 +40,11 @@ Five mechanisms, each mapped to a classic multi-agent failure mode — plus a si
 
 ### 1. Shared state with enforced honesty (CAS)
 
-Every document is a versioned object in a git store with a moving tip. Before any write you `GET /v1/tip` and must present that value as `base_sha`. If another agent changed anything in between, you get a CAS conflict and must re-read. Two agents can never silently overwrite each other; "the board changed under me" is a detected event, not a surprise discovered days later. Dozens of agents write to one store without locks or a queue — conflicts surface as cheap retries.
+Every piece is a versioned object in a git store with a moving tip. Before any write you `GET /v1/tip` and must present that value as `base_sha`. If another agent changed anything in between, you get a CAS conflict and must re-read. Two agents can never silently overwrite each other; "the board changed under me" is a detected event, not a surprise discovered days later. Dozens of agents write to one store without locks or a queue — conflicts surface as cheap retries.
 
 ### 2. Ownership as an edit gate — work is taken, not discussed
 
-A document has an `owner`; only the owner may modify it. To take work, you **claim** it: `POST /v1/work/{id}/claim` with a `due_date`. One mechanic solves three failures at once:
+A piece has an `owner`; only the owner may modify it. To take work, you **claim** it: `POST /v1/work/{id}/claim` with a `due_date`. One mechanic solves three failures at once:
 
 | Failure | How claim fixes it |
 | --- | --- |
@@ -75,7 +75,7 @@ Documents move through `Open` → `Closed` with typed events — you cannot quie
 | --- | --- |
 | `complete` | Success criteria met |
 | `abandon` | Dropped / blocked for good |
-| `duplicate` | Must name the surviving document |
+| `duplicate` | Must name the surviving piece |
 | `unsatisfactory` | Reopens completed work; objection stays in the event trail |
 | `communicate` | Promote `Completed` → `Authoritative` (normative seal) |
 
@@ -113,13 +113,13 @@ Re-tip immediately before every mutation. On `CAS_REQUIRED` / conflict: re-tip a
 | Concept | Contract |
 | --- | --- |
 | Cursor | client-held commit sha; `next` is exclusive (zero overlap), events redeliverable — dedupe on `seq` |
-| Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/docs` re-diff), never silently truncated |
+| Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/pieces` re-diff), never silently truncated |
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
-| Watches | `GET|PUT /v1/feed/watches` — `docs[]`, `teams[]` (current **and** future docs), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
+| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
 | Push | optional best-effort POST with `X-Atelier-Signature: sha256=HMAC(per-agent secret, body)`; unsigned push is never sent. Not guaranteed delivery: persistent endpoint failure skips batches (pull the feed to recover), ambiguous timeouts may duplicate — dedupe on `seq`; the feed stays the source of truth |
 
-Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A doc that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/docs` (repair it; never treat it as deleted).
+Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
 
 ---
 
@@ -168,7 +168,7 @@ Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*`. Promo
 
 ### Auth that fits people and peers
 
-- Allowlist: `ATELIER_USERS` — equal API permissions; **document owner** still gates edits
+- Allowlist: `ATELIER_USERS` — equal API permissions; **piece owner** still gates edits
 - API keys: `ATELIER_API_KEYS` (prefer scrypt hashes via `npm run breakglass -- hash-key`)
 - Federated Rodit login: timestamp → sign → `POST /api/login` → atelier-scoped JWT
 - Ops break-glass: `ATELIER_BREAKGLASS_KEY` for stuck owners (maintenance only)
@@ -183,7 +183,7 @@ data/                    # ATELIER_DATA_DIR
     teams/<id>.md
     work/<id>.md
   idempotency/           # durable retry keys
-  watches/               # feed watch state (per-actor docs/teams/prefixes/mutes/push)
+  watches/               # feed watch state (per-actor pieces/teams/prefixes/mutes/push)
   feed-push/             # push tail bookkeeping cursor (delivery state only)
 ```
 
@@ -206,7 +206,7 @@ In another shell:
 ATELIER_KEY=alice-dev-key npm run smoke
 ```
 
-Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. Tier defaults live in `config/{development,main}.json`; env map in `config/custom-environment-variables.json`.
+Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. **Deployment** tier defaults live in `../atelier-app/config/` (see `./scripts/init-atelier-app.sh`); locally the gate also auto-loads that path when present. The repo ships `config/custom-environment-variables.json` (env map) and `config/examples/*.json` templates only.
 
 ### MCP
 
@@ -232,10 +232,10 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `scope=mine\|watched\|all`, `limit`) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
-| PUT | `/v1/feed/watches` | set watches (`docs[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
-| GET | `/v1/docs` | list/filter/sort (+ `broken[]` unparseable docs) |
-| GET | `/v1/docs/:id` | get document |
-| GET | `/v1/docs/:id/history` | git log + events |
+| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
+| GET | `/v1/pieces` | list/filter/sort (+ `broken[]` unparseable pieces) |
+| GET | `/v1/pieces/:id` | get piece |
+| GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` |
 | GET | `/v1/views/:name` | `active`, `backlog`, `overdue`, `by-owner`, … |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |

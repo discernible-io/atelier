@@ -22,13 +22,13 @@
       },
       {
         "name": "list",
-        "http": "GET /v1/docs",
-        "description": "List documents (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)"
+        "http": "GET /v1/pieces",
+        "description": "List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)"
       },
       {
         "name": "read",
-        "http": "GET /v1/docs/{id}",
-        "description": "Read a document by id"
+        "http": "GET /v1/pieces/{id}",
+        "description": "Read a piece by id"
       },
       {
         "name": "history",
@@ -48,7 +48,7 @@
       {
         "name": "create_team",
         "http": "POST /v1/teams",
-        "description": "Create a team document (seeds Links member: caller)"
+        "description": "Create a team piece (seeds Links member: caller)"
       },
       {
         "name": "join_team",
@@ -58,12 +58,12 @@
       {
         "name": "create_work",
         "http": "POST /v1/work",
-        "description": "Create a work document"
+        "description": "Create a work piece"
       },
       {
         "name": "claim",
         "http": "POST /v1/work/{id}/claim",
-        "description": "Claim any work document (sets owner to caller + due_date)"
+        "description": "Claim any work piece (sets owner to caller + due_date)"
       },
       {
         "name": "patch_work",
@@ -98,17 +98,17 @@
       {
         "name": "watches",
         "http": "GET /v1/feed/watches",
-        "description": "Show your feed watches (docs/teams/prefixes/mutes) and push config"
+        "description": "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config"
       },
       {
         "name": "watch",
         "http": "PUT /v1/feed/watches",
-        "description": "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key"
+        "description": "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; rotate_push_secret mints HMAC webhook key"
       },
       {
         "name": "attestations",
-        "http": "GET /v1/docs/{id}/attestations",
-        "description": "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)"
+        "http": "GET /v1/pieces/{id}/attestations",
+        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)"
       },
       {
         "name": "filesign_verify",
@@ -116,11 +116,14 @@
         "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form"
       }
     ],
-    "x-httpOnlyOps": ["POST /v1/ops/breakglass", "POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /v1/ops/breakglass",
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.3.1",
+      "version": "1.3.5",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -153,11 +156,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -182,7 +192,7 @@
       },
       "Document": {
         "type": "object",
-        "description": "Public document projection (frontmatter + body fields)",
+        "description": "Public piece projection (frontmatter + body fields)",
         "properties": {
           "path": {
             "type": "string"
@@ -193,14 +203,24 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["work", "team", "workflow"]
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["Open", "Closed"]
+            "enum": [
+              "Open",
+              "Closed"
+            ]
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Completed",
               "Authoritative",
@@ -225,16 +245,28 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duplicate_of": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "events": {
             "type": "array",
@@ -259,7 +291,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "user", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "user",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -287,7 +324,13 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["user", "team", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "user",
+          "team",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "user": {
             "type": "string",
@@ -295,7 +338,7 @@
           },
           "team": {
             "type": "string",
-            "description": "Existing kind:team document id (system team id: atelier)"
+            "description": "Existing kind:team piece id (system team id: atelier)"
           },
           "summary": {
             "type": "string"
@@ -308,11 +351,17 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set"
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "notes": {
             "type": "string"
@@ -330,7 +379,10 @@
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
           "due_date": {
             "type": "string",
@@ -346,7 +398,9 @@
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -356,7 +410,9 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string"
@@ -366,7 +422,7 @@
           },
           "rodit_id": {
             "type": "string",
-            "description": "Immutable; rejected if changed from the document value"
+            "description": "Immutable; rejected if changed from the piece value"
           },
           "owner": {
             "type": "string",
@@ -380,13 +436,22 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "summary": {
             "type": "string"
@@ -404,7 +469,9 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string"
@@ -417,7 +484,10 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
           "ref": {
             "type": "string"
@@ -432,7 +502,10 @@
       },
       "BreakglassRequest": {
         "type": "object",
-        "required": ["id", "base_sha"],
+        "required": [
+          "id",
+          "base_sha"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -444,7 +517,10 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "clear_owner": {
             "type": "boolean"
@@ -453,8 +529,12 @@
       },
       "FilesignPackage": {
         "type": "object",
-        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/docs/{id}/attestations or @rodit/verify-signature offline).",
-        "required": ["envelope", "agentSig", "publicKey"],
+        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
+        "required": [
+          "envelope",
+          "agentSig",
+          "publicKey"
+        ],
         "properties": {
           "envelope": {
             "type": "object",
@@ -478,7 +558,15 @@
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "doc", "path", "tip"],
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "piece",
+          "path",
+          "tip"
+        ],
         "properties": {
           "seq": {
             "type": "string",
@@ -508,14 +596,18 @@
               "due_passed"
             ]
           },
-          "doc": {
-            "type": "string"
+          "piece": {
+            "type": "string",
+            "description": "Piece id"
           },
           "path": {
             "type": "string"
           },
           "team": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tip": {
             "type": "string",
@@ -532,7 +624,10 @@
             "type": "string"
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -541,11 +636,11 @@
           },
           "unparseable": {
             "type": "boolean",
-            "description": "True when the doc content at event time failed strict parse — the mutation still surfaced; see broken[] on GET /v1/docs for the parse error"
+            "description": "True when the doc content at event time failed strict parse — the mutation still surfaced; see broken[] on GET /v1/pieces for the parse error"
           },
           "attested": {
             "type": "boolean",
-            "description": "True when the commit carries a Filesign signature trailer (verify via GET /v1/docs/{id}/attestations)"
+            "description": "True when the commit carries a Filesign signature trailer (verify via GET /v1/pieces/{id}/attestations)"
           }
         }
       },
@@ -558,18 +653,19 @@
           "watches": {
             "type": "object",
             "properties": {
-              "docs": {
+              "pieces": {
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Explicit piece-id watches"
               },
               "teams": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "Team watches match current AND future docs of the team"
+                "description": "Team watches match current AND future pieces of the team"
               },
               "prefixes": {
                 "type": "array",
@@ -578,12 +674,19 @@
                 },
                 "description": "Summary-prefix watches ([topic] convention on Summary lines)"
               },
+              "actors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Commits authored by these allowlisted actor ids (any piece; read-path filter)"
+              },
               "mutes": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "Docs suppressed from touched/owned auto-subscription (unwatch)"
+                "description": "Pieces suppressed from touched/owned auto-subscription (unwatch)"
               },
               "push": {
                 "type": "object",
@@ -604,11 +707,12 @@
         "type": "object",
         "description": "Full replacement of watch arrays; omitted fields clear.",
         "properties": {
-          "docs": {
+          "pieces": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Explicit piece-id watches (must exist and be readable)"
           },
           "teams": {
             "type": "array",
@@ -621,6 +725,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Commits authored by these allowlisted actor ids (any piece)"
           },
           "mutes": {
             "type": "array",
@@ -666,7 +777,7 @@
         }
       },
       "BadRequest": {
-        "description": "Invalid document, unknown team/actor, or CAS required",
+        "description": "Invalid piece, unknown team/actor, or CAS required",
         "content": {
           "application/json": {
             "schema": {
@@ -840,7 +951,7 @@
         "x-mcp-tool": "tip"
       }
     },
-    "/v1/docs": {
+    "/v1/pieces": {
       "get": {
         "security": [
           {
@@ -848,15 +959,19 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "List documents with optional filter/sort (includes warnings)",
-        "description": "Response also carries broken[]: docs present on disk but failing strict parse (they 404 by id; repair via git or break-glass — do not treat them as deleted).",
+        "summary": "List pieces with optional filter/sort (includes warnings)",
+        "description": "Response also carries broken[]: pieces present on disk but failing strict parse (they 404 by id; repair via git or break-glass — do not treat them as deleted).",
         "parameters": [
           {
             "name": "kind",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -872,7 +987,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -989,14 +1107,17 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "tip, echoed query, docs"
+            "description": "tip, echoed query, pieces"
           },
           "400": {
             "description": "invalid filter/sort"
@@ -1008,7 +1129,7 @@
         "x-mcp-tool": "list"
       }
     },
-    "/v1/docs/{id}": {
+    "/v1/pieces/{id}": {
       "get": {
         "security": [
           {
@@ -1016,7 +1137,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Get document by id",
+        "summary": "Get piece by id",
         "parameters": [
           {
             "name": "id",
@@ -1029,7 +1150,7 @@
         ],
         "responses": {
           "200": {
-            "description": "doc"
+            "description": "piece"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1041,7 +1162,7 @@
         "x-mcp-tool": "read"
       }
     },
-    "/v1/docs/{id}/history": {
+    "/v1/pieces/{id}/history": {
       "get": {
         "security": [
           {
@@ -1130,7 +1251,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Named work views (presets; prefer GET /v1/docs for custom filter/sort)",
+        "summary": "Named work views (presets; prefer GET /v1/pieces for custom filter/sort)",
         "parameters": [
           {
             "name": "name",
@@ -1168,7 +1289,7 @@
         "x-mcp-tool": "view"
       }
     },
-    "/v1/docs/{id}/attestations": {
+    "/v1/pieces/{id}/attestations": {
       "get": {
         "security": [
           {
@@ -1176,8 +1297,8 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Verify a doc's Filesign commit signatures (any user can verify)",
-        "description": "Replays every identyclaw.filesign.v1 trailer on the doc's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
+        "summary": "Verify a piece's Filesign commit signatures (any user can verify)",
+        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
         "parameters": [
           {
             "name": "id",
@@ -1224,7 +1345,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["op", "filesign"],
+                "required": [
+                  "op",
+                  "filesign"
+                ],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -1268,7 +1392,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Projects main's first-parent history into per-agent events. Scopes: mine (default) = docs the caller owns, claimed, or ever patched (touched) plus explicit watches; watched = only docs matching the caller's watches (docs/teams/prefixes, minus mutes) — poll-side filtering for agents without push; all = everything the caller can already READ (no new visibility; requires since). Retention: full first-parent git history — no expiry. Unknown/expired/derived cursor → 200 {rewind:true, cursor_invalid:true, oldest_available, next:oldest_available}: resume from oldest_available (one full re-diff of /v1/docs), never from the rejected cursor. next is EXCLUSIVE (resume with zero overlap); events are redeliverable — dedupe on seq. due_passed events are derived at query time (stable seq due:<id>, never a valid cursor). Push is best-effort, not guaranteed delivery: in-tick retries only, the tail's cursor advances even on failure (a persistently failing endpoint skips batches — pull the feed to recover), and an ambiguous timeout can duplicate (consumers dedupe on seq).",
+        "description": "Projects main's first-parent history into per-agent events. Scopes: mine (default) = pieces the caller owns, claimed, or ever patched (touched) plus explicit watches; watched = only pieces matching the caller's watches (pieces/teams/prefixes, minus mutes) — poll-side filtering for agents without push; all = everything the caller can already READ (no new visibility; requires since). Retention: full first-parent git history — no expiry. Unknown/expired/derived cursor → 200 {rewind:true, cursor_invalid:true, oldest_available, next:oldest_available}: resume from oldest_available (one full re-diff of /v1/pieces), never from the rejected cursor. next is EXCLUSIVE (resume with zero overlap); events are redeliverable — dedupe on seq. due_passed events are derived at query time (stable seq due:<id>, never a valid cursor). Push is best-effort, not guaranteed delivery: in-tick retries only, the tail's cursor advances even on failure (a persistently failing endpoint skips batches — pull the feed to recover), and an ambiguous timeout can duplicate (consumers dedupe on seq).",
         "parameters": [
           {
             "name": "since",
@@ -1283,10 +1407,14 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["mine", "watched", "all"],
+              "enum": [
+                "mine",
+                "watched",
+                "all"
+              ],
               "default": "mine"
             },
-            "description": "mine = owned+claimed+touched+watches (default); watched = only watched docs/teams/prefixes minus mutes (poll filter); all = readable window, requires since"
+            "description": "mine = owned+claimed+touched+watches (default); watched = only watched pieces/teams/prefixes minus mutes (poll filter); all = readable window, requires since"
           },
           {
             "name": "limit",
@@ -1339,7 +1467,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Set feed watches (full replacement of arrays)",
-        "description": "docs must exist; teams must be kind:team; prefixes follow the [topic] summary convention; mutes suppress touched/owned auto-subscription (unwatch). Ownership/claim/patch imply auto-subscription. rotate_push_secret mints a per-agent HMAC secret for signed push (returned once as push_secret).",
+        "description": "pieces must exist; teams must be kind:team; prefixes follow the [topic] summary convention; mutes suppress touched/owned auto-subscription (unwatch). Ownership/claim/patch imply auto-subscription. rotate_push_secret mints a per-agent HMAC secret for signed push (returned once as push_secret).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1393,7 +1521,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
-        "description": "Creates a kind:team document. Seeds `## Links` with `- member: <caller>`. Membership has no separate roles plane — roster is markdown only.",
+        "description": "Creates a kind:team piece. Seeds `## Links` with `- member: <caller>`. Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1522,8 +1650,8 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Claim any work document",
-        "description": "Sets owner to caller + due_date. Any allowlisted actor may claim any kind:work document (takeover). Edit remains owner-gated after claim.",
+        "summary": "Claim any work piece",
+        "description": "Sets owner to caller + due_date. Any allowlisted actor may claim any kind:work piece (takeover). Edit remains owner-gated after claim.",
         "parameters": [
           {
             "name": "id",
@@ -1703,17 +1831,26 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["ops", "base_sha"],
+                "required": [
+                  "ops",
+                  "base_sha"
+                ],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["op"],
+                      "required": [
+                        "op"
+                      ],
                       "properties": {
                         "op": {
                           "type": "string",
-                          "enum": ["claim", "patch", "event"]
+                          "enum": [
+                            "claim",
+                            "patch",
+                            "event"
+                          ]
                         },
                         "due_date": {
                           "type": "string"

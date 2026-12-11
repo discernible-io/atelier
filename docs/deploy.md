@@ -34,6 +34,7 @@ Host runtime:
 
 ```text
 ~/atelier-app/
+  config/         # {development,main}.json tier defaults → bind-mounted /app/config (ro; mode 755 — API uid 1000 must read)
   certs/          # fullchain.pem, privkey.pem (nginx uid 101; mode 711)
   data/           # bind-mounted writable → /data (API uid 1000)
   logs/           # API logs + logs/nginx/
@@ -42,7 +43,7 @@ Host runtime:
     secrets.env   # --env-file; never committed; mode 0600
 ```
 
-Provision `secrets/secrets.env` and TLS PEMs on the host before the first Actions deploy.
+Provision host config, `secrets/secrets.env`, and TLS PEMs before the first Actions deploy (`./scripts/init-atelier-app.sh` seeds `config/` and placeholder secrets/certs).
 
 ## Environment
 
@@ -65,7 +66,7 @@ Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <act
 | `ATELIER_PASSPORT_*` | Legacy Passport JWT stub (prefer Rodit) |
 | `LOG_LEVEL` | `error` \| `warn` \| `info` \| `debug` |
 
-Non-secret tier defaults: `config/development.json`, `config/main.json`. Env map: `config/custom-environment-variables.json`.
+Non-secret tier defaults: `~/atelier-app/config/{development,main}.json` (mounted at `/app/config`; templates in `atelier/config/examples/`). Env-var map ships in the gate image and is copied into `atelier-app/config/` on init.
 
 ## Container
 

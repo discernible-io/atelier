@@ -104,7 +104,7 @@ test("every authenticated workshop path has mcp mapping or http-only", () => {
   const byHttp = catalogByHttp();
   byHttp.set("GET /v1/openapi.json", "openapi");
   byHttp.set("GET /api/skill.md", "skill");
-  byHttp.set("GET /v1/docs/{id}/history", "history");
+  byHttp.set("GET /v1/pieces/{id}/history", "history");
 
   for (const [p, methods] of Object.entries(swagger.paths)) {
     for (const [method, op] of Object.entries(methods)) {

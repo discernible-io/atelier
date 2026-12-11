@@ -77,6 +77,27 @@ const SENSITIVE_RE =
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
+/**
+ * Tier JSON (+ Rodit SDK via NODE_CONFIG_DIR) lives under the deployment app
+ * tree (~/atelier-app/config), not in the gate image. The image ships only the
+ * env-var map; deploy bind-mounts the host config directory to /app/config.
+ */
+export function resolveConfigDir(
+  env: NodeJS.ProcessEnv = process.env,
+  tier?: DeploymentTier,
+): string {
+  const fromEnv = env.ATELIER_CONFIG_DIR?.trim();
+  if (fromEnv) return path.resolve(fromEnv);
+
+  const activeTier = tier ?? readTier(env);
+  const sibling = path.resolve(repoRoot, "../atelier-app/config");
+  if (fs.existsSync(path.join(sibling, `${activeTier}.json`))) {
+    return sibling;
+  }
+
+  return path.join(repoRoot, "config");
+}
+
 /** Bootstrap only: read NODE_ENV to select the tier file. Not an app setting path. */
 function readTier(env: NodeJS.ProcessEnv): DeploymentTier {
   const raw = (env.NODE_ENV || "development").toLowerCase();
@@ -124,8 +145,18 @@ export class ConfigReader {
   constructor(env: NodeJS.ProcessEnv = process.env, tier?: DeploymentTier) {
     this.env = env;
     this.tier = tier ?? readTier(env);
-    const configDir = path.join(repoRoot, "config");
-    this.tierFile = loadJson(path.join(configDir, `${tier}.json`));
+    const configDir = resolveConfigDir(env, this.tier);
+    if (!env.NODE_CONFIG_DIR) {
+      process.env.NODE_CONFIG_DIR = configDir;
+    }
+    try {
+      fs.accessSync(configDir, fs.constants.R_OK);
+    } catch {
+      throw new Error(
+        `config directory not readable (${configDir}): API runs as uid 1000 — chmod 755 the mount (see docs/deploy.md)`,
+      );
+    }
+    this.tierFile = loadJson(path.join(configDir, `${this.tier}.json`));
     this.envMap = loadJson(
       path.join(configDir, "custom-environment-variables.json"),
     ) as Record<string, string>;

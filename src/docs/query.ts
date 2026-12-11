@@ -1,7 +1,7 @@
 import type {
-  AtelierDocument,
+  AtelierPiece,
   CloseReason,
-  DocKind,
+  PieceKind,
   EventType,
   Status,
 } from "../types.js";
@@ -23,8 +23,8 @@ export const LIST_SORT_FIELDS = [
 
 export type ListSortField = (typeof LIST_SORT_FIELDS)[number];
 
-export type ListDocsQuery = {
-  kind?: DocKind;
+export type ListPiecesQuery = {
+  kind?: PieceKind;
   /** Exact owner; empty string matches unowned. */
   owner?: string;
   status?: Status;
@@ -47,7 +47,7 @@ export type ListDocsQuery = {
   order?: "asc" | "desc";
 };
 
-const KINDS = new Set<DocKind>(["work", "team", "workflow"]);
+const KINDS = new Set<PieceKind>(["work", "team", "workflow"]);
 const STATUSES = new Set<Status>(["Open", "Closed"]);
 const CLOSE_REASONS = new Set<CloseReason>([
   "Completed",
@@ -72,17 +72,20 @@ function firstString(value: unknown): string | undefined {
 }
 
 /** Parse HTTP/MCP list query. Unknown keys ignored; invalid enums throw. */
-export function parseListDocsQuery(
+export function parseListPiecesQuery(
   raw: Record<string, unknown>,
-): ListDocsQuery {
-  const q: ListDocsQuery = {};
+): ListPiecesQuery {
+  const q: ListPiecesQuery = {};
 
   const kind = firstString(raw.kind);
   if (kind !== undefined) {
-    if (!KINDS.has(kind as DocKind)) {
-      throw new GateError("invalid_document", `invalid kind: ${kind}`);
+    if (!KINDS.has(kind as PieceKind)) {
+      throw new GateError(
+        "invalid_piece",
+        `kind must be work|team|workflow (got ${JSON.stringify(kind)})`,
+      );
     }
-    q.kind = kind as DocKind;
+    q.kind = kind as PieceKind;
   }
 
   if ("owner" in raw) {
@@ -93,7 +96,10 @@ export function parseListDocsQuery(
   const status = firstString(raw.status);
   if (status !== undefined) {
     if (!STATUSES.has(status as Status)) {
-      throw new GateError("invalid_document", `invalid status: ${status}`);
+      throw new GateError(
+        "invalid_piece",
+        `status must be Open|Closed (got ${JSON.stringify(status)})`,
+      );
     }
     q.status = status as Status;
   }
@@ -102,7 +108,10 @@ export function parseListDocsQuery(
     const cr = firstString(raw.close_reason);
     if (cr !== undefined) {
       if (cr !== "" && !CLOSE_REASONS.has(cr as CloseReason)) {
-        throw new GateError("invalid_document", `invalid close_reason: ${cr}`);
+        throw new GateError(
+          "invalid_piece",
+          `close_reason must be Completed|Authoritative|Abandoned|Duplicated (got ${JSON.stringify(cr)})`,
+        );
       }
       q.close_reason = cr;
     }
@@ -134,7 +143,10 @@ export function parseListDocsQuery(
   const event = firstString(raw.event);
   if (event !== undefined) {
     if (!EVENTS.has(event as EventType)) {
-      throw new GateError("invalid_document", `invalid event: ${event}`);
+      throw new GateError(
+        "invalid_piece",
+        `event filter must be create|complete|abandon|duplicate|communicate|unsatisfactory (got ${JSON.stringify(event)})`,
+      );
     }
     q.event = event as EventType;
   }
@@ -142,7 +154,10 @@ export function parseListDocsQuery(
   const sort = firstString(raw.sort);
   if (sort !== undefined) {
     if (!SORTS.has(sort)) {
-      throw new GateError("invalid_document", `invalid sort: ${sort}`);
+      throw new GateError(
+        "invalid_piece",
+        `sort must be one of: ${[...SORTS].join("|")} (got ${JSON.stringify(sort)})`,
+      );
     }
     q.sort = sort as ListSortField;
   }
@@ -150,7 +165,10 @@ export function parseListDocsQuery(
   const order = firstString(raw.order);
   if (order !== undefined) {
     if (order !== "asc" && order !== "desc") {
-      throw new GateError("invalid_document", `invalid order: ${order}`);
+      throw new GateError(
+        "invalid_piece",
+        `order must be asc|desc (got ${JSON.stringify(order)})`,
+      );
     }
     q.order = order;
   }
@@ -158,12 +176,12 @@ export function parseListDocsQuery(
   return q;
 }
 
-function lastEvent(doc: AtelierDocument) {
+function lastEvent(doc: AtelierPiece) {
   const events = doc.frontmatter.events;
   return events.length ? events[events.length - 1] : undefined;
 }
 
-function matches(doc: AtelierDocument, q: ListDocsQuery): boolean {
+function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   const fm = doc.frontmatter;
   if (q.kind !== undefined && fm.kind !== q.kind) return false;
   if (q.owner !== undefined && fm.owner !== q.owner) return false;
@@ -193,7 +211,7 @@ function matches(doc: AtelierDocument, q: ListDocsQuery): boolean {
   return true;
 }
 
-function sortKey(doc: AtelierDocument, field: ListSortField): string {
+function sortKey(doc: AtelierPiece, field: ListSortField): string {
   const fm = doc.frontmatter;
   switch (field) {
     case "due_date":
@@ -226,13 +244,13 @@ function sortKey(doc: AtelierDocument, field: ListSortField): string {
 }
 
 /**
- * Filter then order documents.
+ * Filter then order pieces.
  * Default sort: due_date asc (empty due_date last), tie-break id.
  */
-export function filterAndSortDocs(
-  docs: AtelierDocument[],
-  q: ListDocsQuery = {},
-): AtelierDocument[] {
+export function filterAndSortPieces(
+  docs: AtelierPiece[],
+  q: ListPiecesQuery = {},
+): AtelierPiece[] {
   const filtered = docs.filter((d) => matches(d, q));
   const field: ListSortField = q.sort ?? "due_date";
   const desc = q.order === "desc";

@@ -16,7 +16,7 @@ import {
   overdueWarning,
 } from "../src/policy/rules.js";
 import { WORKFLOW_SPEC, checkWorkflowDrift } from "../src/policy/workflow.js";
-import type { AtelierDocument, Frontmatter } from "../src/types.js";
+import type { AtelierPiece, Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
 
 function fm(partial: Partial<Frontmatter>): Frontmatter {
@@ -38,7 +38,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
   };
 }
 
-function doc(partial: Partial<Frontmatter>): AtelierDocument {
+function doc(partial: Partial<Frontmatter>): AtelierPiece {
   return {
     path: "work/1.md",
     frontmatter: fm(partial),
@@ -103,7 +103,13 @@ test("fireable event types reject unknown names", () => {
       e.code === "invalid_event" &&
       /unknown event type/.test(e.message),
   );
-  assert.throws(() => assertFireableEventType("create"), GateError);
+  assert.throws(
+    () => assertFireableEventType("create"),
+    (e: unknown) =>
+      e instanceof GateError &&
+      e.code === "invalid_event" &&
+      /piece creation only/.test(e.message),
+  );
 });
 
 test("approved_by must be acting actor id", () => {

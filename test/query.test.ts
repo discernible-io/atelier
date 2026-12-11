@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filterAndSortDocs, parseListDocsQuery } from "../src/docs/query.js";
-import type { AtelierDocument, Frontmatter } from "../src/types.js";
+import { filterAndSortPieces, parseListPiecesQuery } from "../src/docs/query.js";
+import type { AtelierPiece, Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
 
 function fm(partial: Partial<Frontmatter>): Frontmatter {
@@ -23,7 +23,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
   };
 }
 
-function doc(partial: Partial<Frontmatter>): AtelierDocument {
+function doc(partial: Partial<Frontmatter>): AtelierPiece {
   const frontmatter = fm(partial);
   return {
     path: `${frontmatter.kind}/${frontmatter.id}.md`,
@@ -69,9 +69,9 @@ const sample = [
   }),
 ];
 
-test("parseListDocsQuery accepts filters and rejects bad enums", () => {
+test("parseListPiecesQuery accepts filters and rejects bad enums", () => {
   assert.deepEqual(
-    parseListDocsQuery({
+    parseListPiecesQuery({
       kind: "work",
       owner: "",
       status: "Open",
@@ -89,42 +89,42 @@ test("parseListDocsQuery accepts filters and rejects bad enums", () => {
     },
   );
   assert.throws(
-    () => parseListDocsQuery({ sort: "priority" }),
-    (e: unknown) => e instanceof GateError && e.code === "invalid_document",
+    () => parseListPiecesQuery({ sort: "priority" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_piece",
   );
   assert.throws(
-    () => parseListDocsQuery({ status: "Done" }),
-    (e: unknown) => e instanceof GateError && e.code === "invalid_document",
+    () => parseListPiecesQuery({ status: "Done" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_piece",
   );
 });
 
 test("filter by owner / status / team / event", () => {
   assert.deepEqual(
-    filterAndSortDocs(sample, { owner: "alice", sort: "id" }).map(
+    filterAndSortPieces(sample, { owner: "alice", sort: "id" }).map(
       (d) => d.frontmatter.id,
     ),
     ["a", "d"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, { owner: "", sort: "id" }).map(
+    filterAndSortPieces(sample, { owner: "", sort: "id" }).map(
       (d) => d.frontmatter.id,
     ),
     ["c"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, { status: "Closed", sort: "id" }).map(
+    filterAndSortPieces(sample, { status: "Closed", sort: "id" }).map(
       (d) => d.frontmatter.id,
     ),
     ["b"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, { team: "ops", sort: "id" }).map(
+    filterAndSortPieces(sample, { team: "ops", sort: "id" }).map(
       (d) => d.frontmatter.id,
     ),
     ["c", "d"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, { event: "complete", sort: "id" }).map(
+    filterAndSortPieces(sample, { event: "complete", sort: "id" }).map(
       (d) => d.frontmatter.id,
     ),
     ["b"],
@@ -133,7 +133,7 @@ test("filter by owner / status / team / event", () => {
 
 test("default sort is due_date asc with nulls last", () => {
   assert.deepEqual(
-    filterAndSortDocs(sample).map((d) => d.frontmatter.id),
+    filterAndSortPieces(sample).map((d) => d.frontmatter.id),
     ["b", "d", "a", "c"],
   );
 });
@@ -141,14 +141,14 @@ test("default sort is due_date asc with nulls last", () => {
 test("sort by owner / status / event desc", () => {
   // empty owner sorts last in asc (same rule as null due_date)
   assert.deepEqual(
-    filterAndSortDocs(sample, { sort: "owner", order: "asc" }).map(
+    filterAndSortPieces(sample, { sort: "owner", order: "asc" }).map(
       (d) => d.frontmatter.id,
     ),
     ["a", "d", "b", "c"],
   );
   // status desc: Open > Closed lexicographically → Open first
   assert.deepEqual(
-    filterAndSortDocs(sample, {
+    filterAndSortPieces(sample, {
       kind: "work",
       sort: "status",
       order: "desc",
@@ -156,7 +156,7 @@ test("sort by owner / status / event desc", () => {
     ["a", "c", "d", "b"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, { sort: "event", order: "desc" }).map(
+    filterAndSortPieces(sample, { sort: "event", order: "desc" }).map(
       (d) => d.frontmatter.id,
     ),
     ["b", "a", "c", "d"],
@@ -165,14 +165,14 @@ test("sort by owner / status / event desc", () => {
 
 test("due_before / due_after", () => {
   assert.deepEqual(
-    filterAndSortDocs(sample, {
+    filterAndSortPieces(sample, {
       due_before: "2026-02-01",
       sort: "due_date",
     }).map((d) => d.frontmatter.id),
     ["b", "d"],
   );
   assert.deepEqual(
-    filterAndSortDocs(sample, {
+    filterAndSortPieces(sample, {
       due_after: "2026-02-01",
       sort: "due_date",
     }).map((d) => d.frontmatter.id),

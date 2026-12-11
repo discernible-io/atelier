@@ -29,14 +29,14 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   },
   {
     name: "list",
-    http: "GET /v1/docs",
+    http: "GET /v1/pieces",
     description:
-      "List documents (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)",
+      "List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)",
   },
   {
     name: "read",
-    http: "GET /v1/docs/{id}",
-    description: "Read a document by id",
+    http: "GET /v1/pieces/{id}",
+    description: "Read a piece by id",
   },
   {
     name: "history",
@@ -57,7 +57,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "create_team",
     http: "POST /v1/teams",
-    description: "Create a team document (seeds Links member: caller)",
+    description: "Create a team piece (seeds Links member: caller)",
   },
   {
     name: "join_team",
@@ -67,12 +67,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "create_work",
     http: "POST /v1/work",
-    description: "Create a work document",
+    description: "Create a work piece",
   },
   {
     name: "claim",
     http: "POST /v1/work/{id}/claim",
-    description: "Claim any work document (sets owner to caller + due_date)",
+    description: "Claim any work piece (sets owner to caller + due_date)",
   },
   {
     name: "patch_work",
@@ -114,19 +114,19 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watches",
     http: "GET /v1/feed/watches",
     description:
-      "Show your feed watches (docs/teams/prefixes/mutes) and push config",
+      "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config",
   },
   {
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key",
+      "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; rotate_push_secret mints HMAC webhook key",
   },
   {
     name: "attestations",
-    http: "GET /v1/docs/{id}/attestations",
+    http: "GET /v1/pieces/{id}/attestations",
     description:
-      "Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)",
+      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)",
   },
   {
     name: "filesign_verify",

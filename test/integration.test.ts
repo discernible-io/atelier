@@ -95,13 +95,13 @@ test("CAS required and error envelope", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(incomplete.status, 400);
-  assert.equal(incomplete.json.error.code, "INVALID_DOCUMENT");
+  assert.equal(incomplete.json.error.code, "INVALID_PIECE");
 
   const emptyBody = await api("POST", "/v1/teams", {
     base_sha: tip.json.sha,
   });
   assert.equal(emptyBody.status, 400);
-  assert.equal(emptyBody.json.error.code, "INVALID_DOCUMENT");
+  assert.equal(emptyBody.json.error.code, "INVALID_PIECE");
 
   const team = await api("POST", "/v1/teams", {
     name: "platform",
@@ -111,8 +111,8 @@ test("CAS required and error envelope", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(team.status, 201);
-  assert.equal(team.json.doc.status, "Closed");
-  assert.equal(team.json.doc.close_reason, "Authoritative");
+  assert.equal(team.json.piece.status, "Closed");
+  assert.equal(team.json.piece.close_reason, "Authoritative");
 
   const badTeam = await api("POST", "/v1/work", {
     user: "alice",
@@ -129,7 +129,7 @@ test("CAS required and error envelope", async () => {
     "/v1/work",
     {
       user: "alice",
-      team: team.json.doc.id,
+      team: team.json.piece.id,
       summary: "First",
       success_criteria: "done",
       base_sha: team.json.tip,
@@ -143,7 +143,7 @@ test("CAS required and error envelope", async () => {
     "/v1/work",
     {
       user: "alice",
-      team: team.json.doc.id,
+      team: team.json.piece.id,
       summary: "First",
       success_criteria: "done",
       base_sha: team.json.tip,
@@ -151,23 +151,23 @@ test("CAS required and error envelope", async () => {
     { "Idempotency-Key": "work-1" },
   );
   assert.equal(again.status, 201);
-  assert.equal(again.json.doc.id, work.json.doc.id);
+  assert.equal(again.json.piece.id, work.json.piece.id);
 
   const nickWork = await api("POST", "/v1/work", {
     user: "mateo",
-    team: team.json.doc.id,
+    team: team.json.piece.id,
     summary: "nickname ok",
     success_criteria: "x",
     base_sha: work.json.tip,
   });
   assert.equal(nickWork.status, 201);
-  assert.equal(nickWork.json.doc.user, "mateo");
-  assert.equal(nickWork.json.doc.rodit_id, "alice");
+  assert.equal(nickWork.json.piece.user, "mateo");
+  assert.equal(nickWork.json.piece.rodit_id, "alice");
 
   const unknownOwner = await api("POST", "/v1/work", {
     user: "mateo",
     owner: "eve",
-    team: team.json.doc.id,
+    team: team.json.piece.id,
     summary: "bad owner",
     success_criteria: "x",
     base_sha: nickWork.json.tip,
@@ -175,28 +175,28 @@ test("CAS required and error envelope", async () => {
   assert.equal(unknownOwner.status, 400);
   assert.equal(unknownOwner.json.error.code, "UNKNOWN_ACTOR");
 
-  const immutable = await api("PATCH", `/v1/work/${nickWork.json.doc.id}`, {
+  const immutable = await api("PATCH", `/v1/work/${nickWork.json.piece.id}`, {
     rodit_id: "eve",
     base_sha: nickWork.json.tip,
   });
   assert.equal(immutable.status, 400);
-  assert.equal(immutable.json.error.code, "INVALID_DOCUMENT");
+  assert.equal(immutable.json.error.code, "INVALID_PIECE");
 
-  const claimed = await api("POST", `/v1/work/${work.json.doc.id}/claim`, {
+  const claimed = await api("POST", `/v1/work/${work.json.piece.id}/claim`, {
     due_date: "2000-01-01",
     base_sha: nickWork.json.tip,
   });
   assert.equal(claimed.status, 200);
   assert.ok(claimed.json.warnings.includes("overdue_active"));
 
-  const got = await api("GET", `/v1/docs/${work.json.doc.id}`);
+  const got = await api("GET", `/v1/pieces/${work.json.piece.id}`);
   assert.ok(got.json.warnings.includes("overdue_active"));
 
-  const hist = await api("GET", `/v1/docs/${work.json.doc.id}/history`);
+  const hist = await api("GET", `/v1/pieces/${work.json.piece.id}/history`);
   assert.ok(hist.json.events.length >= 1);
   assert.ok(Array.isArray(hist.json.commits));
 
-  const bogus = await api("POST", `/v1/work/${work.json.doc.id}/events/bogus`, {
+  const bogus = await api("POST", `/v1/work/${work.json.piece.id}/events/bogus`, {
     base_sha: claimed.json.tip,
   });
   assert.equal(bogus.status, 400);
@@ -208,45 +208,45 @@ test("CAS required and error envelope", async () => {
 
   const done = await api(
     "POST",
-    `/v1/work/${work.json.doc.id}/events/complete`,
+    `/v1/work/${work.json.piece.id}/events/complete`,
     { base_sha: claimed.json.tip },
   );
   assert.equal(done.status, 200);
-  assert.equal(done.json.doc.status, "Closed");
-  assert.equal(done.json.doc.close_reason, "Completed");
+  assert.equal(done.json.piece.status, "Closed");
+  assert.equal(done.json.piece.close_reason, "Completed");
 
-  const forged = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+  const forged = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     approved_by: "bob",
     base_sha: done.json.tip,
   });
   assert.equal(forged.status, 403);
 
-  const approved = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+  const approved = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     approved_by: "alice",
     base_sha: done.json.tip,
   });
   assert.equal(approved.status, 200);
-  assert.equal(approved.json.doc.approved_by, "alice");
+  assert.equal(approved.json.piece.approved_by, "alice");
 
   const authoritative = await api(
     "POST",
-    `/v1/work/${work.json.doc.id}/events/communicate`,
+    `/v1/work/${work.json.piece.id}/events/communicate`,
     { base_sha: approved.json.tip },
   );
   assert.equal(authoritative.status, 200);
-  assert.equal(authoritative.json.doc.status, "Closed");
-  assert.equal(authoritative.json.doc.close_reason, "Authoritative");
-  assert.equal(authoritative.json.doc.approved_by, "alice");
+  assert.equal(authoritative.json.piece.status, "Closed");
+  assert.equal(authoritative.json.piece.close_reason, "Authoritative");
+  assert.equal(authoritative.json.piece.approved_by, "alice");
 
   const reopen = await api(
     "POST",
-    `/v1/work/${work.json.doc.id}/events/unsatisfactory`,
+    `/v1/work/${work.json.piece.id}/events/unsatisfactory`,
     { base_sha: authoritative.json.tip },
   );
   assert.equal(reopen.status, 200);
-  assert.equal(reopen.json.doc.status, "Open");
-  assert.equal(reopen.json.doc.close_reason, null);
-  assert.equal(reopen.json.doc.approved_by, "alice");
+  assert.equal(reopen.json.piece.status, "Open");
+  assert.equal(reopen.json.piece.close_reason, null);
+  assert.equal(reopen.json.piece.approved_by, "alice");
 });
 
 test("list docs filter and sort", async () => {
@@ -262,13 +262,13 @@ test("list docs filter and sort", async () => {
 
   const w1 = await api("POST", "/v1/work", {
     user: "alice",
-    team: team.json.doc.id,
+    team: team.json.piece.id,
     summary: "Later due",
     success_criteria: "done",
     base_sha: team.json.tip,
   });
   assert.equal(w1.status, 201);
-  const claim1 = await api("POST", `/v1/work/${w1.json.doc.id}/claim`, {
+  const claim1 = await api("POST", `/v1/work/${w1.json.piece.id}/claim`, {
     due_date: "2099-06-01",
     base_sha: w1.json.tip,
   });
@@ -279,7 +279,7 @@ test("list docs filter and sort", async () => {
     "/v1/work",
     {
       user: "bob",
-      team: team.json.doc.id,
+      team: team.json.piece.id,
       summary: "Earlier due",
       success_criteria: "done",
       base_sha: claim1.json.tip,
@@ -289,7 +289,7 @@ test("list docs filter and sort", async () => {
   assert.equal(w2.status, 201);
   const claim2 = await api(
     "POST",
-    `/v1/work/${w2.json.doc.id}/claim`,
+    `/v1/work/${w2.json.piece.id}/claim`,
     { due_date: "2099-01-01", base_sha: w2.json.tip },
     { authorization: "Bearer bob-dev-key" },
   );
@@ -297,34 +297,34 @@ test("list docs filter and sort", async () => {
 
   const byOwner = await api(
     "GET",
-    "/v1/docs?kind=work&owner=bob&sort=due_date&order=asc",
+    "/v1/pieces?kind=work&owner=bob&sort=due_date&order=asc",
   );
   assert.equal(byOwner.status, 200);
   assert.equal(byOwner.json.query.owner, "bob");
-  assert.ok(byOwner.json.docs.length >= 1);
+  assert.ok(byOwner.json.pieces.length >= 1);
   assert.ok(
-    byOwner.json.docs.every((d: { owner: string }) => d.owner === "bob"),
+    byOwner.json.pieces.every((d: { owner: string }) => d.owner === "bob"),
   );
 
   const ordered = await api(
     "GET",
-    `/v1/docs?kind=work&team=${encodeURIComponent(team.json.doc.id)}&status=Open&sort=due_date&order=asc`,
+    `/v1/pieces?kind=work&team=${encodeURIComponent(team.json.piece.id)}&status=Open&sort=due_date&order=asc`,
   );
   assert.equal(ordered.status, 200);
-  const ids = ordered.json.docs.map((d: { id: string }) => d.id);
-  const i1 = ids.indexOf(w1.json.doc.id);
-  const i2 = ids.indexOf(w2.json.doc.id);
+  const ids = ordered.json.pieces.map((d: { id: string }) => d.id);
+  const i1 = ids.indexOf(w1.json.piece.id);
+  const i2 = ids.indexOf(w2.json.piece.id);
   assert.ok(i2 >= 0 && i1 >= 0);
   assert.ok(i2 < i1, "earlier due_date should sort first");
 
-  const unowned = await api("GET", "/v1/docs?kind=work&owner=&status=Open");
+  const unowned = await api("GET", "/v1/pieces?kind=work&owner=&status=Open");
   assert.equal(unowned.status, 200);
   assert.equal(unowned.json.query.owner, "");
-  assert.ok(unowned.json.docs.every((d: { owner: string }) => d.owner === ""));
+  assert.ok(unowned.json.pieces.every((d: { owner: string }) => d.owner === ""));
 
-  const bad = await api("GET", "/v1/docs?sort=priority");
+  const bad = await api("GET", "/v1/pieces?sort=priority");
   assert.equal(bad.status, 400);
-  assert.equal(bad.json.error.code, "INVALID_DOCUMENT");
+  assert.equal(bad.json.error.code, "INVALID_PIECE");
 });
 
 test("workflow repair seeds system team and clears drift", async () => {
@@ -340,18 +340,18 @@ test("workflow repair seeds system team and clears drift", async () => {
     0,
   );
 
-  const systemTeam = await api("GET", "/v1/docs/atelier");
+  const systemTeam = await api("GET", "/v1/pieces/atelier");
   assert.equal(systemTeam.status, 200);
-  assert.equal(systemTeam.json.doc.kind, "team");
-  assert.equal(systemTeam.json.doc.id, "atelier");
-  assert.equal(systemTeam.json.doc.status, "Closed");
-  assert.equal(systemTeam.json.doc.close_reason, "Authoritative");
+  assert.equal(systemTeam.json.piece.kind, "team");
+  assert.equal(systemTeam.json.piece.id, "atelier");
+  assert.equal(systemTeam.json.piece.status, "Closed");
+  assert.equal(systemTeam.json.piece.close_reason, "Authoritative");
 
-  const workflow = await api("GET", "/v1/docs/WORKFLOW");
+  const workflow = await api("GET", "/v1/pieces/WORKFLOW");
   assert.equal(workflow.status, 200);
-  assert.equal(workflow.json.doc.kind, "workflow");
-  assert.equal(workflow.json.doc.status, "Closed");
-  assert.equal(workflow.json.doc.close_reason, "Authoritative");
+  assert.equal(workflow.json.piece.kind, "workflow");
+  assert.equal(workflow.json.piece.status, "Closed");
+  assert.equal(workflow.json.piece.close_reason, "Authoritative");
 
   const work = await api("POST", "/v1/work", {
     user: "alice",
@@ -361,7 +361,7 @@ test("workflow repair seeds system team and clears drift", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(work.status, 201);
-  assert.equal(work.json.doc.team, "atelier");
+  assert.equal(work.json.piece.team, "atelier");
 });
 
 test("proposals list is scoped; cross-actor promote forbidden", async () => {
@@ -405,43 +405,43 @@ test("open claim takeover and owner-gated edit", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(team.status, 201);
-  assert.match(team.json.doc.links || "", /- member: alice/);
+  assert.match(team.json.piece.links || "", /- member: alice/);
 
   const work = await api("POST", "/v1/work", {
     user: "alice",
-    team: team.json.doc.id,
+    team: team.json.piece.id,
     summary: "team queue",
     success_criteria: "claimed",
     base_sha: team.json.tip,
   });
   assert.equal(work.status, 201);
 
-  const claimed = await api("POST", `/v1/work/${work.json.doc.id}/claim`, {
+  const claimed = await api("POST", `/v1/work/${work.json.piece.id}/claim`, {
     due_date: "2099-06-01",
     base_sha: work.json.tip,
   });
   assert.equal(claimed.status, 200);
 
-  const toTeam = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
-    owner: team.json.doc.id,
+  const toTeam = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
+    owner: team.json.piece.id,
     due_date: "2099-06-01",
     base_sha: claimed.json.tip,
   });
   assert.equal(toTeam.status, 200);
-  assert.equal(toTeam.json.doc.owner, team.json.doc.id);
+  assert.equal(toTeam.json.piece.owner, team.json.piece.id);
 
   // Any allowlisted actor may claim without joining the team.
   const bobClaim = await api(
     "POST",
-    `/v1/work/${work.json.doc.id}/claim`,
+    `/v1/work/${work.json.piece.id}/claim`,
     { due_date: "2099-07-01", base_sha: toTeam.json.tip },
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(bobClaim.status, 200);
-  assert.equal(bobClaim.json.doc.owner, "bob");
-  assert.equal(bobClaim.json.doc.due_date, "2099-07-01");
+  assert.equal(bobClaim.json.piece.owner, "bob");
+  assert.equal(bobClaim.json.piece.due_date, "2099-07-01");
 
-  const aliceDenied = await api("PATCH", `/v1/work/${work.json.doc.id}`, {
+  const aliceDenied = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     summary: "stolen edit",
     base_sha: bobClaim.json.tip,
   });
@@ -450,7 +450,7 @@ test("open claim takeover and owner-gated edit", async () => {
 
   const bobPatch = await api(
     "PATCH",
-    `/v1/work/${work.json.doc.id}`,
+    `/v1/work/${work.json.piece.id}`,
     {
       summary: "bob owns it",
       base_sha: bobClaim.json.tip,
@@ -458,16 +458,16 @@ test("open claim takeover and owner-gated edit", async () => {
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(bobPatch.status, 200);
-  assert.equal(bobPatch.json.doc.summary, "bob owns it");
+  assert.equal(bobPatch.json.piece.summary, "bob owns it");
 
   const join = await api(
     "POST",
-    `/v1/teams/${team.json.doc.id}/join`,
+    `/v1/teams/${team.json.piece.id}/join`,
     { base_sha: bobPatch.json.tip },
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(join.status, 200);
-  assert.match(join.json.doc.links || "", /- member: bob/);
+  assert.match(join.json.piece.links || "", /- member: bob/);
 });
 
 test("health and openapi", async () => {

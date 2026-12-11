@@ -62,7 +62,7 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /base_sha/);
   assert.match(md, /Never.*push protected/i);
   assert.match(md, /List query/);
-  assert.match(md, /\/v1\/docs\?kind=work/);
+  assert.match(md, /\/v1\/pieces\?kind=work/);
   // Must not teach home-only IdentyClaw product paths as atelier routes
   assert.doesNotMatch(md, /GET \$\{.*\}\/api\/me\/identity/);
 });

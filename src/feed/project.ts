@@ -19,10 +19,10 @@
  * `due_passed` is a derived event computed at query time for in-scope docs
  * whose due_date has slipped (A11) — no cron, no storage.
  */
-import { parseDocument } from "../docs/parse.js";
+import { parsePiece } from "../docs/parse.js";
 import type { CommitLogEntry, RepoStore } from "../git/types.js";
 import type { FeedWatches } from "../store/watches.js";
-import type { AtelierDocument, DocumentBody, Frontmatter } from "../types.js";
+import type { AtelierPiece, PieceBody, Frontmatter } from "../types.js";
 
 export type FeedEventType =
   | "create"
@@ -43,7 +43,7 @@ export type FeedEvent = {
   at: string;
   by: string;
   type: FeedEventType;
-  doc: string;
+  piece: string;
   path: string;
   /** Doc team at event time (null for tombstones without a parent blob). */
   team: string | null;
@@ -58,11 +58,11 @@ export type FeedEvent = {
   /**
    * True when the doc content at event time failed to parse — the mutation
    * still surfaces (awareness never trails), but the envelope cannot carry
-   * team/summary. Pair with the `broken` list on GET /v1/docs.
+   * team/summary. Pair with the `broken` list on GET /v1/pieces.
    */
   unparseable?: boolean;
   /** True when the commit carries a Filesign signature trailer (verify via
-   * GET /v1/docs/{id}/attestations — any user, offline-first). */
+   * GET /v1/pieces/{id}/attestations — any user, offline-first). */
   attested?: boolean;
 };
 
@@ -92,7 +92,7 @@ type FeedScopeState = {
 
 const MAX_WALK_COMMITS = 5000;
 
-export function feedDocIdFromPath(path: string): string {
+export function feedPieceIdFromPath(path: string): string {
   const base = path.split("/").pop() ?? path;
   return base.endsWith(".md") ? base.slice(0, -3) : base;
 }
@@ -106,10 +106,10 @@ function isDocPath(path: string): boolean {
 
 function parseFm(
   raw: string | null,
-): { fm: Frontmatter; body: DocumentBody; summary: string } | null {
+): { fm: Frontmatter; body: PieceBody; summary: string } | null {
   if (raw === null) return null;
   try {
-    const doc = parseDocument("", raw);
+    const doc = parsePiece("", raw);
     return { fm: doc.frontmatter, body: doc.body, summary: doc.body.summary };
   } catch {
     return null;
@@ -119,8 +119,8 @@ function parseFm(
 function diffChangedFields(
   prev: Frontmatter | null,
   next: Frontmatter,
-  prevBody: DocumentBody | null,
-  nextBody: DocumentBody,
+  prevBody: PieceBody | null,
+  nextBody: PieceBody,
 ): string[] {
   const fields: string[] = [];
   const scalarKeys: (keyof Frontmatter)[] = [
@@ -138,7 +138,7 @@ function diffChangedFields(
   for (const k of scalarKeys) {
     if (prev[k] !== next[k]) fields.push(k);
   }
-  const bodyPairs: [string, keyof DocumentBody][] = [
+  const bodyPairs: [string, keyof PieceBody][] = [
     ["summary", "summary"],
     ["success_criteria", "successCriteria"],
     ["notes", "notes"],
@@ -157,7 +157,7 @@ function docStateAt(
   commit: CommitLogEntry,
   path: string,
   status: "A" | "M" | "D",
-): { fm: Frontmatter; body: DocumentBody; summary: string } | null {
+): { fm: Frontmatter; body: PieceBody; summary: string } | null {
   if (status === "D") {
     return parseFm(store.showFile(`${commit.sha}^`, path));
   }
@@ -185,14 +185,22 @@ function isRelevant(
   path: string,
   id: string,
   ctx: FeedScopeState,
+  commitActor?: string | null,
 ): boolean {
   if (ctx.scope === "all") return true;
   if (ctx.watches.mutes.includes(id)) return false;
+  if (
+    commitActor &&
+    ctx.watches.actors.length > 0 &&
+    ctx.watches.actors.includes(commitActor)
+  ) {
+    return true;
+  }
   if (ctx.scope === "mine") {
     if (ctx.touched.has(path)) return true;
     if (ctx.owned.has(id)) return true;
   }
-  if (ctx.watches.docs.includes(id)) return true;
+  if (ctx.watches.pieces.includes(id)) return true;
   if (!state) return false;
   if (state.fm.team && ctx.watches.teams.includes(state.fm.team)) return true;
   if (
@@ -211,7 +219,7 @@ function isRelevant(
 export function eventsFromWindow(
   store: RepoStore,
   window: CommitLogEntry[],
-  docs: AtelierDocument[],
+  docs: AtelierPiece[],
   actor: string,
   watches: FeedWatches,
   scope: FeedScope,
@@ -237,18 +245,22 @@ export function eventsFromWindow(
     const commit = window[i];
     for (const change of commit.changes) {
       if (!isDocPath(change.path)) continue;
-      const id = feedDocIdFromPath(change.path);
+      const id = feedPieceIdFromPath(change.path);
       if (seenSeqDoc.has(`${commit.sha}|${id}`)) continue;
 
+      const commitActor = commit.actor ?? "unknown";
+      const actorWatched =
+        watches.actors.length > 0 && watches.actors.includes(commitActor);
       // Cheap path-based pre-filter before any blob parse: for scope=mine
-      // without team/prefix watches, relevance is decidable from path sets.
+      // without team/prefix/actor watches, relevance is decidable from path sets.
       const needsParse =
         scope === "all" ||
+        actorWatched ||
         watches.teams.length > 0 ||
         watches.prefixes.length > 0 ||
         ctx.touched.has(change.path) ||
         owned.has(id) ||
-        watches.docs.includes(id);
+        watches.pieces.includes(id);
       if (!needsParse) continue;
 
       const state = docStateAt(store, commit, change.path, change.status);
@@ -258,6 +270,7 @@ export function eventsFromWindow(
           change.path,
           id,
           ctx,
+          commitActor,
         )
       ) {
         continue;
@@ -320,7 +333,7 @@ export function eventsFromWindow(
         at: commit.at,
         by: commit.actor ?? "unknown",
         type,
-        doc: id,
+        piece: id,
         path: change.path,
         team: state?.fm.team ?? null,
         tip: commit.sha,
@@ -339,7 +352,7 @@ export function eventsFromWindow(
 
 /** Query-time due-date crossings for in-scope docs (A11) — never stored. */
 function duePassedEvents(
-  docs: AtelierDocument[],
+  docs: AtelierPiece[],
   actor: string,
   watches: FeedWatches,
   tip: string,
@@ -356,7 +369,7 @@ function duePassedEvents(
     if (fm.due_date && !/^\d{4}-\d{2}-\d{2}$/.test(fm.due_date)) continue;
     if (watches.mutes.includes(fm.id)) continue;
     const watched =
-      watches.docs.includes(fm.id) ||
+      watches.pieces.includes(fm.id) ||
       watches.teams.includes(fm.team) ||
       watches.prefixes.some((p) => d.body.summary.startsWith(p));
     if (scope === "watched" ? !watched : fm.owner !== actor && !watched) {
@@ -367,7 +380,7 @@ function duePassedEvents(
       at: now,
       by: "atelier",
       type: "due_passed",
-      doc: fm.id,
+      piece: fm.id,
       path: d.path,
       team: fm.team || null,
       tip,
@@ -392,7 +405,7 @@ export type FeedQuery = {
  */
 export function projectFeed(
   store: RepoStore,
-  docs: AtelierDocument[],
+  docs: AtelierPiece[],
   actor: string,
   watches: FeedWatches,
   query: FeedQuery,

@@ -1,10 +1,10 @@
 import matter from "gray-matter";
 import {
-  type AtelierDocument,
+  type AtelierPiece,
   type AtelierEvent,
   type CloseReason,
-  type DocKind,
-  type DocumentBody,
+  type PieceKind,
+  type PieceBody,
   type Frontmatter,
   GateError,
   type Status,
@@ -30,7 +30,7 @@ function isCloseReason(v: unknown): v is CloseReason {
   );
 }
 
-function isKind(v: unknown): v is DocKind {
+function isKind(v: unknown): v is PieceKind {
   return v === "work" || v === "team" || v === "workflow";
 }
 
@@ -57,7 +57,7 @@ function parseEvents(raw: unknown): AtelierEvent[] {
   });
 }
 
-export function extractSections(markdownBody: string): DocumentBody {
+export function extractSections(markdownBody: string): PieceBody {
   const lines = markdownBody.replace(/^\uFEFF/, "").split(/\r?\n/);
   const sections: Record<string, string[]> = {};
   let current: string | null = null;
@@ -75,7 +75,7 @@ export function extractSections(markdownBody: string): DocumentBody {
   for (const h of REQUIRED_HEADINGS) {
     if (!(h in sections)) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         `Missing required heading ## ${h}`,
       );
     }
@@ -86,7 +86,7 @@ export function extractSections(markdownBody: string): DocumentBody {
   );
   if (extra.length) {
     throw new GateError(
-      "invalid_document",
+      "invalid_piece",
       `Unexpected headings: ${extra.join(", ")} — body fields must not contain markdown heading lines (lines starting with #); those are reserved for the Summary/Success Criteria/Notes/Links sections. Move logs under Notes as plain text or lists`,
     );
   }
@@ -103,10 +103,10 @@ export function normalizeFrontmatter(
   data: Record<string, unknown>,
 ): Frontmatter {
   if (!isKind(data.kind)) {
-    throw new GateError("invalid_document", "kind must be work|team|workflow");
+    throw new GateError("invalid_piece", "kind must be work|team|workflow");
   }
   if (!isStatus(data.status)) {
-    throw new GateError("invalid_document", "status must be Open|Closed");
+    throw new GateError("invalid_piece", "status must be Open|Closed");
   }
   const close = data.close_reason;
   if (
@@ -115,7 +115,10 @@ export function normalizeFrontmatter(
     close !== "" &&
     !isCloseReason(close)
   ) {
-    throw new GateError("invalid_document", "invalid close_reason");
+    throw new GateError(
+      "invalid_piece",
+      "close_reason must be Completed|Authoritative|Abandoned|Duplicated, or null on Open pieces",
+    );
   }
 
   const owner = asString(data.owner);
@@ -146,11 +149,11 @@ export function normalizeFrontmatter(
     events,
   };
 
-  if (!fm.id) throw new GateError("invalid_document", "id is required");
+  if (!fm.id) throw new GateError("invalid_piece", "id is required");
   return fm;
 }
 
-export function parseDocument(path: string, raw: string): AtelierDocument {
+export function parsePiece(path: string, raw: string): AtelierPiece {
   const parsed = matter(raw);
   const frontmatter = normalizeFrontmatter(
     parsed.data as Record<string, unknown>,
@@ -159,9 +162,9 @@ export function parseDocument(path: string, raw: string): AtelierDocument {
   return { path, frontmatter, body, raw };
 }
 
-export function renderDocument(
+export function renderPiece(
   frontmatter: Frontmatter,
-  body: DocumentBody,
+  body: PieceBody,
 ): string {
   // js-yaml rejects `undefined`; coerce so missing fields never 500.
   const data = {
@@ -200,8 +203,11 @@ export function renderDocument(
   return matter.stringify(bodyMd, data);
 }
 
-export function pathFor(kind: DocKind, id: string): string {
-  if (kind === "workflow") return "meta/workflow.md";
+export function pathFor(kind: PieceKind, id: string): string {
+  if (kind === "workflow") {
+    if (id === "GATE_CHANGELOG") return "meta/gate-changelog.md";
+    return "meta/workflow.md";
+  }
   if (kind === "team") return `teams/${id}.md`;
   return `work/${id}.md`;
 }

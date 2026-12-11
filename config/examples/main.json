@@ -1,12 +1,12 @@
 {
   "SERVICE_NAME": "atelier",
   "ATELIER_PORT": 8080,
-  "ATELIER_REQUIRE_BASE_SHA": "false",
+  "ATELIER_REQUIRE_BASE_SHA": "true",
   "ATELIER_GIT_BACKEND": "local",
   "ATELIER_GITLAB_HOST": "https://gitlab.com",
   "ATELIER_PASSPORT_ENABLED": "false",
   "ATELIER_PASSPORT_ACTOR_CLAIM": "actor_id",
-  "ATELIER_PASSPORT_DEV": "true",
+  "ATELIER_PASSPORT_DEV": "false",
   "ATELIER_PASSPORT_TRUST_UNVERIFIED": "false",
   "ATELIER_RODIT_AUTH_ENABLED": "false",
   "NEAR_CONTRACT_ID": "genaaaa-identyclaw-com.near",
@@ -18,5 +18,5 @@
     "SILENT_LOGIN_FAILURES": "false",
     "SESSION_SECRET": "HMAC-session-secret-is-not-set"
   },
-  "LOG_LEVEL": "debug"
+  "LOG_LEVEL": "info"
 }

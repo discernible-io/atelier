@@ -21,16 +21,28 @@ import {
   memberLine,
   removeReciprocalLink,
 } from "./docs/links.js";
-import { parseDocument, pathFor, renderDocument } from "./docs/parse.js";
-import { type ListDocsQuery, filterAndSortDocs } from "./docs/query.js";
+import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
+import { type ListPiecesQuery, filterAndSortPieces } from "./docs/query.js";
 import type { RepoStore } from "./git/types.js";
+import {
+  GATE_CHANGELOG_ID,
+  GATE_CHANGELOG_PATH,
+  catchUpGateChangelogNotes,
+  deployedVersionNeedsUpdate,
+  parseDeployedSkillVersion,
+  seedGateChangelogNotes,
+} from "./http/gate-changelog.js";
+import { SKILL_VERSION } from "./http/skill-content.js";
 import { newDocId } from "./ids/words.js";
+import {
+  assertFireableEventType,
+  assertWorkEventTransition,
+} from "./policy/events.js";
 import {
   type FireableEventType,
   assertAntiZombie,
   assertApprovedByActor,
   assertCanAct,
-  assertFireableEventType,
   assertWorkRequiredFields,
   closedEditWarning,
   isActive,
@@ -48,9 +60,9 @@ import {
 } from "./policy/workflow.js";
 import { IdempotencyStore } from "./store/idempotency.js";
 import {
-  type AtelierDocument,
+  type AtelierPiece,
   type AtelierEvent,
-  type DocumentBody,
+  type PieceBody,
   type Frontmatter,
   GateError,
 } from "./types.js";
@@ -205,7 +217,7 @@ export class AtelierService {
       reasons?: string[];
     }[];
   } {
-    let doc: AtelierDocument | undefined;
+    let doc: AtelierPiece | undefined;
     try {
       doc = this.get(idOrPath);
     } catch {
@@ -304,21 +316,21 @@ export class AtelierService {
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
   ): {
-    doc: AtelierDocument;
+    doc: AtelierPiece;
     sha: string;
     warnings: string[];
     applied: string[];
   } {
     const shaIn = this.requireBaseSha(base_sha);
     this.assertActors(actor);
-    if (!ops.length) throw new GateError("invalid_document", "ops required");
+    if (!ops.length) throw new GateError("invalid_piece", "ops required");
     const start = this.get(id);
     if (start.frontmatter.kind !== "work") {
-      throw new GateError("invalid_document", "transact applies to work docs");
+      throw new GateError("invalid_piece", "transact applies to work pieces");
     }
 
     let fm: Frontmatter = { ...start.frontmatter };
-    let body: DocumentBody = { ...start.body };
+    let body: PieceBody = { ...start.body };
     const applied: string[] = [];
     const changes: { path: string; content: string }[] = [];
     const now = () => new Date().toISOString();
@@ -377,28 +389,10 @@ export class AtelierService {
         assertFireableEventType(eventType as FireableEventType);
         if (eventType === "unsatisfactory") {
           assertCanAct(actor, current, "event_unsatisfactory");
-          if (fm.status !== "Closed" || fm.close_reason === "Duplicated") {
-            throw new GateError(
-              "invalid_event",
-              "unsatisfactory from Closed/Completed, Closed/Authoritative, or Closed/Abandoned only (Duplicated never reopens)",
-            );
-          }
         } else {
           assertCanAct(actor, current, "event_owner");
-          if (eventType === "communicate") {
-            if (fm.status !== "Closed" || fm.close_reason !== "Completed") {
-              throw new GateError(
-                "invalid_event",
-                "communicate requires Closed/Completed",
-              );
-            }
-          } else if (fm.status !== "Open") {
-            throw new GateError(
-              "invalid_event",
-              `${eventType} requires Open status`,
-            );
-          }
         }
+        assertWorkEventTransition(eventType as FireableEventType, fm);
         fm = { ...fm, rodit_id: this.stableRoditId(fm) };
         const ev: AtelierEvent = {
           at: now(),
@@ -438,7 +432,7 @@ export class AtelierService {
         applied.push(`event:${eventType}`);
       } else {
         throw new GateError(
-          "invalid_document",
+          "invalid_piece",
           `unknown op: ${String(step.op)}`,
         );
       }
@@ -457,7 +451,7 @@ export class AtelierService {
     );
     changes.push({
       path: start.path,
-      content: renderDocument(fm, body),
+      content: renderPiece(fm, body),
     });
     const sha = this.store.writeFiles(
       changes,
@@ -466,11 +460,11 @@ export class AtelierService {
       shaIn,
       trailer,
     );
-    const updated = parseDocument(start.path, this.readRequired(start.path));
+    const updated = parsePiece(start.path, this.readRequired(start.path));
     return {
       doc: updated,
       sha,
-      warnings: this.docWarnings(updated),
+      warnings: this.pieceWarnings(updated),
       applied,
     };
   }
@@ -487,13 +481,13 @@ export class AtelierService {
     return sha;
   }
 
-  listAll(): AtelierDocument[] {
-    const docs: AtelierDocument[] = [];
+  listAll(): AtelierPiece[] {
+    const docs: AtelierPiece[] = [];
     for (const p of this.store.listMarkdownFiles()) {
       const raw = this.store.readFile(p);
       if (!raw) continue;
       try {
-        docs.push(parseDocument(p, raw));
+        docs.push(parsePiece(p, raw));
       } catch {
         /* skip invalid during list */
       }
@@ -502,17 +496,17 @@ export class AtelierService {
   }
 
   /** List with optional filters and sort (default: due_date asc). */
-  list(query: ListDocsQuery = {}): AtelierDocument[] {
-    return filterAndSortDocs(this.listAll(), query);
+  list(query: ListPiecesQuery = {}): AtelierPiece[] {
+    return filterAndSortPieces(this.listAll(), query);
   }
 
-  get(id: string): AtelierDocument {
+  get(id: string): AtelierPiece {
     const doc = this.listAll().find((d) => d.frontmatter.id === id);
-    if (!doc) throw new GateError("not_found", `document ${id} not found`, 404);
+    if (!doc) throw new GateError("not_found", `piece ${id} not found`, 404);
     return doc;
   }
 
-  docWarnings(doc: AtelierDocument): string[] {
+  pieceWarnings(doc: AtelierPiece): string[] {
     return [
       ...closedEditWarning(doc.frontmatter),
       ...overdueWarning(doc.frontmatter),
@@ -521,17 +515,17 @@ export class AtelierService {
 
   /**
    * Round-trip guard: reject content that would render an unparseable
-   * document BEFORE the commit lands. A committed-but-unparseable doc is
+   * piece BEFORE the commit lands. A committed-but-unparseable piece is
    * skipped by listAll (404 while the file exists) and invisible to the
    * feed — a silent-loss failure class we refuse to ship (see the W73B
-   * incident: a patch adding a `## ` heading inside Notes bricked a doc).
+   * incident: a patch adding a `## ` heading inside Notes bricked a piece).
    */
-  private assertRenderable(fm: Frontmatter, body: DocumentBody): void {
+  private assertRenderable(fm: Frontmatter, body: PieceBody): void {
     try {
-      parseDocument("", renderDocument(fm, body));
+      parsePiece("", renderPiece(fm, body));
     } catch (e) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         `content rejected before commit: ${
           e instanceof Error ? e.message : String(e)
         }`,
@@ -547,7 +541,7 @@ export class AtelierService {
       const raw = this.store.readFile(p);
       if (!raw) continue;
       try {
-        parseDocument(p, raw);
+        parsePiece(p, raw);
       } catch (e) {
         broken.push({
           path: p,
@@ -563,10 +557,10 @@ export class AtelierService {
     limit = 20,
   ): {
     path: string;
-    events: AtelierDocument["frontmatter"]["events"];
+    events: AtelierPiece["frontmatter"]["events"];
     commits: ReturnType<RepoStore["pathHistory"]>;
   } {
-    let doc: AtelierDocument | undefined;
+    let doc: AtelierPiece | undefined;
     try {
       doc = this.get(idOrPath);
     } catch {
@@ -591,7 +585,7 @@ export class AtelierService {
       | "by-owner"
       | "by-team",
     filter?: string,
-  ): AtelierDocument[] | Record<string, AtelierDocument[]> {
+  ): AtelierPiece[] | Record<string, AtelierPiece[]> {
     const work = this.listAll().filter((d) => d.frontmatter.kind === "work");
     switch (name) {
       case "active":
@@ -609,7 +603,7 @@ export class AtelierService {
       case "overdue":
         return sortByDueDateAsc(work.filter((d) => isOverdue(d.frontmatter)));
       case "by-owner": {
-        const grouped: Record<string, AtelierDocument[]> = {};
+        const grouped: Record<string, AtelierPiece[]> = {};
         for (const d of work) {
           const key = d.frontmatter.owner || "(unassigned)";
           const bucket = grouped[key] ?? [];
@@ -623,7 +617,7 @@ export class AtelierService {
       }
       case "by-team": {
         if (!filter)
-          throw new GateError("invalid_document", "team id required");
+          throw new GateError("invalid_piece", "team id required");
         return sortByDueDateAsc(
           work.filter((d) => d.frontmatter.team === filter),
         );
@@ -633,7 +627,7 @@ export class AtelierService {
     }
   }
 
-  private findTeam(teamId: string): AtelierDocument | undefined {
+  private findTeam(teamId: string): AtelierPiece | undefined {
     return this.listAll().find(
       (d) => d.frontmatter.kind === "team" && d.frontmatter.id === teamId,
     );
@@ -641,7 +635,7 @@ export class AtelierService {
 
   private assertTeamExists(teamId: string): void {
     if (!teamId) {
-      throw new GateError("invalid_document", "team is required");
+      throw new GateError("invalid_piece", "team is required");
     }
     const teams = this.listAll().filter((d) => d.frontmatter.kind === "team");
     if (teams.length === 0 && this.opts.allowMissingTeamBootstrap) return;
@@ -693,7 +687,7 @@ export class AtelierService {
     actor: string,
     input: CreateWorkInput,
   ): {
-    doc: AtelierDocument;
+    doc: AtelierPiece;
     sha: string;
     warnings: string[];
   } {
@@ -709,17 +703,17 @@ export class AtelierService {
         ? input.successCriteria.trim()
         : "";
     if (!user) {
-      throw new GateError("invalid_document", "user is required", 400);
+      throw new GateError("invalid_piece", "user is required", 400);
     }
     if (!team) {
-      throw new GateError("invalid_document", "team is required", 400);
+      throw new GateError("invalid_piece", "team is required", 400);
     }
     if (!summary) {
-      throw new GateError("invalid_document", "summary is required", 400);
+      throw new GateError("invalid_piece", "summary is required", 400);
     }
     if (!successCriteria) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         "success_criteria is required",
         400,
       );
@@ -759,7 +753,7 @@ export class AtelierService {
     assertAntiZombie(fm);
     if (fm.inspired_by) this.get(fm.inspired_by);
 
-    const body: DocumentBody = {
+    const body: PieceBody = {
       summary,
       successCriteria,
       notes: input.notes ?? "",
@@ -768,7 +762,7 @@ export class AtelierService {
     this.assertRenderable(fm, body);
 
     const path = pathFor("work", id);
-    const rendered = renderDocument(fm, body);
+    const rendered = renderPiece(fm, body);
     const trailer = this.filesignTrailer(
       actor,
       input.filesign,
@@ -795,7 +789,7 @@ export class AtelierService {
       base_sha,
       trailer,
     );
-    const doc = parseDocument(path, this.readRequired(path));
+    const doc = parsePiece(path, this.readRequired(path));
     const result = {
       doc,
       sha,
@@ -819,7 +813,7 @@ export class AtelierService {
       signingRequest?: string;
       signingRoditId?: string;
     },
-  ): { doc: AtelierDocument; sha: string } {
+  ): { doc: AtelierPiece; sha: string } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createTeam"]>;
 
@@ -832,14 +826,14 @@ export class AtelierService {
         ? input.successCriteria.trim()
         : "";
     if (!name) {
-      throw new GateError("invalid_document", "name is required", 400);
+      throw new GateError("invalid_piece", "name is required", 400);
     }
     if (!user) {
-      throw new GateError("invalid_document", "user is required", 400);
+      throw new GateError("invalid_piece", "user is required", 400);
     }
     if (!successCriteria) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         "success_criteria is required",
         400,
       );
@@ -867,7 +861,7 @@ export class AtelierService {
       duplicate_of: null,
       events: [{ at: new Date().toISOString(), by: actor, type: "create" }],
     };
-    const body: DocumentBody = {
+    const body: PieceBody = {
       summary: summary || name,
       successCriteria,
       notes: "",
@@ -875,7 +869,7 @@ export class AtelierService {
     };
     this.assertRenderable(fm, body);
     const path = pathFor("team", id);
-    const raw = renderDocument(fm, body);
+    const raw = renderPiece(fm, body);
     const trailer = this.filesignTrailer(
       actor,
       input.filesign,
@@ -891,7 +885,7 @@ export class AtelierService {
       trailer,
     );
     const result = {
-      doc: parseDocument(path, this.readRequired(path)),
+      doc: parsePiece(path, this.readRequired(path)),
       sha,
     };
     this.idempotencySet(actor, input.idempotency_key, sha, result);
@@ -902,12 +896,12 @@ export class AtelierService {
     actor: string,
     id: string,
     base_sha: string,
-  ): { doc: AtelierDocument; sha: string } {
+  ): { doc: AtelierPiece; sha: string } {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
     const doc = this.get(id);
     if (doc.frontmatter.kind !== "team") {
-      throw new GateError("invalid_document", "only team docs can be joined");
+      throw new GateError("invalid_piece", "only team pieces can be joined");
     }
     if (hasMember(doc.body.links, actor)) {
       return { doc, sha: this.tip() };
@@ -920,7 +914,7 @@ export class AtelierService {
       sha,
     );
     return {
-      doc: parseDocument(doc.path, this.readRequired(doc.path)),
+      doc: parsePiece(doc.path, this.readRequired(doc.path)),
       sha: nextSha,
     };
   }
@@ -931,14 +925,14 @@ export class AtelierService {
     due_date: string,
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
-  ): { doc: AtelierDocument; sha: string; warnings: string[] } {
+  ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const sha = this.requireBaseSha(base_sha);
     this.assertActors(actor);
     const doc = this.get(id);
     if (doc.frontmatter.kind !== "work") {
       throw new GateError(
-        "invalid_document",
-        "only work docs are claimed this way",
+        "invalid_piece",
+        "only work pieces are claimed this way",
       );
     }
     assertCanAct(actor, doc, "claim_self");
@@ -963,7 +957,7 @@ export class AtelierService {
     actor: string,
     input: PatchWorkInput,
     breakglass = false,
-  ): { doc: AtelierDocument; sha: string; warnings: string[] } {
+  ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["patch"]>;
 
@@ -980,7 +974,7 @@ export class AtelierService {
       input.rodit_id !== rodit_id
     ) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         "rodit_id is immutable after create",
         400,
       );
@@ -1058,7 +1052,7 @@ export class AtelierService {
       assertAntiZombie(fm);
     }
 
-    const body: DocumentBody = {
+    const body: PieceBody = {
       summary: input.summary ?? doc.body.summary,
       successCriteria: input.successCriteria ?? doc.body.successCriteria,
       notes: input.notes ?? doc.body.notes,
@@ -1092,7 +1086,7 @@ export class AtelierService {
     }
 
     const path = doc.path;
-    const rendered = renderDocument(fm, body);
+    const rendered = renderPiece(fm, body);
     const trailer = this.filesignTrailer(
       actor,
       input.filesign,
@@ -1108,11 +1102,11 @@ export class AtelierService {
       base_sha,
       trailer,
     );
-    const updated = parseDocument(path, this.readRequired(path));
+    const updated = parsePiece(path, this.readRequired(path));
     const result = {
       doc: updated,
       sha,
-      warnings: this.docWarnings(updated),
+      warnings: this.pieceWarnings(updated),
     };
     this.idempotencySet(actor, input.idempotency_key, sha, result);
     return result;
@@ -1127,7 +1121,7 @@ export class AtelierService {
     breakglass = false,
     idempotency_key?: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
-  ): { doc: AtelierDocument; sha: string; warnings: string[] } {
+  ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["event"]>;
 
@@ -1138,44 +1132,13 @@ export class AtelierService {
     if (!breakglass) this.assertActors(actor);
 
     const doc = this.get(id);
-    if (doc.frontmatter.kind !== "work") {
-      throw new GateError("invalid_event", "events apply to work docs");
-    }
 
     if (eventType === "unsatisfactory") {
       if (!breakglass) assertCanAct(actor, doc, "event_unsatisfactory");
-      // Reopen path: Completed/Authoritative (objection to completion) and
-      // Abandoned (revive with outstanding items) may return to Open.
-      // Duplicated never reopens — it points at the surviving doc.
-      if (
-        doc.frontmatter.status !== "Closed" ||
-        doc.frontmatter.close_reason === "Duplicated"
-      ) {
-        throw new GateError(
-          "invalid_event",
-          "unsatisfactory from Closed/Completed, Closed/Authoritative, or Closed/Abandoned only (Duplicated never reopens)",
-        );
-      }
-    } else if (eventType === "communicate") {
-      if (!breakglass) assertCanAct(actor, doc, "event_owner");
-      if (
-        doc.frontmatter.status !== "Closed" ||
-        doc.frontmatter.close_reason !== "Completed"
-      ) {
-        throw new GateError(
-          "invalid_event",
-          "communicate only from Closed/Completed",
-        );
-      }
-    } else {
-      if (!breakglass) assertCanAct(actor, doc, "event_owner");
-      if (doc.frontmatter.status !== "Open") {
-        throw new GateError(
-          "invalid_event",
-          `${eventType} requires Open status`,
-        );
-      }
+    } else if (!breakglass) {
+      assertCanAct(actor, doc, "event_owner");
     }
+    assertWorkEventTransition(eventType, doc.frontmatter);
 
     const fm: Frontmatter = {
       ...doc.frontmatter,
@@ -1240,7 +1203,7 @@ export class AtelierService {
       shaIn,
       signing?.signingRoditId,
     );
-    changes.push({ path: doc.path, content: renderDocument(fm, doc.body) });
+    changes.push({ path: doc.path, content: renderPiece(fm, doc.body) });
     const sha = this.store.writeFiles(
       changes,
       `event ${eventType} ${id}`,
@@ -1248,11 +1211,11 @@ export class AtelierService {
       shaIn,
       trailer,
     );
-    const updated = parseDocument(doc.path, this.readRequired(doc.path));
+    const updated = parsePiece(doc.path, this.readRequired(doc.path));
     const result = {
       doc: updated,
       sha,
-      warnings: this.docWarnings(updated),
+      warnings: this.pieceWarnings(updated),
     };
     this.idempotencySet(actor, idempotency_key, sha, result);
     return result;
@@ -1265,7 +1228,7 @@ export class AtelierService {
     due_date?: string | null;
     base_sha: string;
     clear_owner?: boolean;
-  }): { doc: AtelierDocument; sha: string; warnings: string[] } {
+  }): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const patch: PatchWorkInput = {
       id: input.id,
       base_sha: input.base_sha,
@@ -1299,10 +1262,10 @@ export class AtelierService {
     return this.store.listProposalRefs(actorFilter);
   }
 
-  /** System team id referenced by the seeded WORKFLOW document. */
+  /** System team id referenced by the seeded WORKFLOW piece. */
   static readonly SYSTEM_TEAM_ID = "atelier";
 
-  /** Teams and WORKFLOW are normative docs (Closed/Authoritative). */
+  /** Teams and WORKFLOW are normative pieces (Closed/Authoritative). */
   private static isAuthoritativeClosed(fm: Frontmatter): boolean {
     return fm.status === "Closed" && fm.close_reason === "Authoritative";
   }
@@ -1336,7 +1299,7 @@ export class AtelierService {
         duplicate_of: null,
         events: [],
       };
-      const body: DocumentBody = {
+      const body: PieceBody = {
         summary:
           "Normative mirror of the atelier state machine (authority: gate code).",
         successCriteria: formatWorkflowMirrorSuccessCriteria(),
@@ -1345,11 +1308,11 @@ export class AtelierService {
       };
       changes.push({
         path: "meta/workflow.md",
-        content: renderDocument(fm, body),
+        content: renderPiece(fm, body),
       });
       reasons.push("seed workflow mirror");
     } else {
-      const doc = parseDocument("meta/workflow.md", existing);
+      const doc = parsePiece("meta/workflow.md", existing);
       const findings = checkWorkflowDrift(
         `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
       );
@@ -1369,7 +1332,7 @@ export class AtelierService {
           team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
           approved_by: doc.frontmatter.approved_by ?? null,
         });
-        const body: DocumentBody = {
+        const body: PieceBody = {
           summary:
             doc.body.summary ||
             "Normative mirror of the atelier state machine (authority: gate code).",
@@ -1383,7 +1346,7 @@ export class AtelierService {
         };
         changes.push({
           path: "meta/workflow.md",
-          content: renderDocument(fm, body),
+          content: renderPiece(fm, body),
         });
         reasons.push(
           driftErrors.length
@@ -1414,7 +1377,7 @@ export class AtelierService {
       });
       changes.push({
         path: doc.path,
-        content: renderDocument(fm, doc.body),
+        content: renderPiece(fm, doc.body),
       });
       reasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
     }
@@ -1424,6 +1387,79 @@ export class AtelierService {
       ? reasons.join("; ")
       : "seed workflow mirror";
     return this.store.writeFiles(changes, message, actor, base_sha);
+  }
+
+  /**
+   * Wishlist #2: when SKILL_VERSION changes, patch the pinned changelog meta
+   * doc so watchers get a normal feed event (no bespoke gate_upgrade type).
+   */
+  ensureGateChangelog(actor: string, base_sha: string): string {
+    const existing = this.store.readFile(GATE_CHANGELOG_PATH);
+    let notes: string;
+    let message: string;
+    let links = "- openapi: GET /v1/openapi.json";
+
+    const baseFm: Frontmatter = {
+      id: GATE_CHANGELOG_ID,
+      kind: "workflow",
+      status: "Closed",
+      close_reason: "Authoritative",
+      rodit_id: "atelier",
+      owner: "atelier",
+      user: "atelier",
+      team: AtelierService.SYSTEM_TEAM_ID,
+      due_date: null,
+      approved_by: null,
+      inspired_by: null,
+      duplicate_of: null,
+      events: [
+        {
+          at: new Date().toISOString(),
+          by: actor,
+          type: "create",
+        },
+      ],
+    };
+
+    if (!existing) {
+      notes = seedGateChangelogNotes(SKILL_VERSION);
+      message = `seed gate changelog ${SKILL_VERSION}`;
+    } else {
+      const doc = parsePiece(GATE_CHANGELOG_PATH, existing);
+      links = doc.body.links || links;
+      const recorded = parseDeployedSkillVersion(doc.body.notes);
+      if (!deployedVersionNeedsUpdate(recorded, SKILL_VERSION)) {
+        return this.tip();
+      }
+      notes = catchUpGateChangelogNotes(
+        doc.body.notes,
+        recorded,
+        SKILL_VERSION,
+      );
+      message = `gate changelog ${recorded ?? "?"} -> ${SKILL_VERSION}`;
+      baseFm.events = doc.frontmatter.events;
+      baseFm.rodit_id = this.stableRoditId(doc.frontmatter);
+    }
+
+    const body: PieceBody = {
+      summary: `Deployed gate skill changelog (live version ${SKILL_VERSION}).`,
+      successCriteria:
+        "Announces contract deltas over the change feed when the gate binary's skill version changes; agents watch team atelier or doc GATE_CHANGELOG.",
+      notes,
+      links,
+    };
+
+    return this.store.writeFiles(
+      [
+        {
+          path: GATE_CHANGELOG_PATH,
+          content: renderPiece(baseFm, body),
+        },
+      ],
+      message,
+      actor,
+      base_sha,
+    );
   }
 
   private renderSystemTeam(): string {
@@ -1449,14 +1485,14 @@ export class AtelierService {
         },
       ],
     };
-    const body: DocumentBody = {
+    const body: PieceBody = {
       summary: "System team for the atelier workshop gate.",
       successCriteria:
         "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
       notes: "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
       links: memberLine("atelier"),
     };
-    return renderDocument(fm, body);
+    return renderPiece(fm, body);
   }
 
   checkWorkflowDrift(): ReturnType<typeof checkWorkflowDrift> {
@@ -1469,7 +1505,7 @@ export class AtelierService {
         },
       ];
     }
-    const doc = parseDocument("meta/workflow.md", existing);
+    const doc = parsePiece("meta/workflow.md", existing);
     return checkWorkflowDrift(
       `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
     );
@@ -1477,15 +1513,15 @@ export class AtelierService {
 
   private writeDoc(
     actor: string,
-    doc: AtelierDocument,
+    doc: AtelierPiece,
     fm: Frontmatter,
-    body: DocumentBody,
+    body: PieceBody,
     message: string,
     base_sha: string,
     trailer?: string,
-  ): { doc: AtelierDocument; sha: string; warnings: string[] } {
+  ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     this.assertRenderable(fm, body);
-    const raw = renderDocument(fm, body);
+    const raw = renderPiece(fm, body);
     const sha = this.store.writeFiles(
       [{ path: doc.path, content: raw }],
       message,
@@ -1493,11 +1529,11 @@ export class AtelierService {
       base_sha,
       trailer,
     );
-    const updated = parseDocument(doc.path, this.readRequired(doc.path));
+    const updated = parsePiece(doc.path, this.readRequired(doc.path));
     return {
       doc: updated,
       sha,
-      warnings: this.docWarnings(updated),
+      warnings: this.pieceWarnings(updated),
     };
   }
 
@@ -1514,7 +1550,7 @@ export class AtelierService {
   }
 }
 
-export function publicDoc(doc: AtelierDocument) {
+export function publicPiece(doc: AtelierPiece) {
   return {
     path: doc.path,
     ...doc.frontmatter,

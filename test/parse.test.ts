@@ -3,8 +3,8 @@ import { test } from "node:test";
 import {
   extractSections,
   normalizeFrontmatter,
-  parseDocument,
-  renderDocument,
+  parsePiece,
+  renderPiece,
 } from "../src/docs/parse.js";
 
 test("extractSections requires all H2s", () => {
@@ -35,8 +35,8 @@ test("parse + render roundtrip", () => {
     notes: "n",
     links: "- inspired: [x](../work/x.md)",
   };
-  const raw = renderDocument(fm, body);
-  const doc = parseDocument("work/01TEST.md", raw);
+  const raw = renderPiece(fm, body);
+  const doc = parsePiece("work/01TEST.md", raw);
   assert.equal(doc.frontmatter.id, "01TEST");
   assert.equal(doc.body.summary, "s");
   assert.equal(doc.body.successCriteria, "sc");
@@ -84,6 +84,6 @@ test("rejects unknown close_reason", () => {
         user: "a",
         team: "t",
       }),
-    /invalid close_reason/,
+    /close_reason must be/,
   );
 });

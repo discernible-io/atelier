@@ -103,6 +103,18 @@ async function main(): Promise<void> {
     });
   }
 
+  try {
+    service.ensureGateChangelog("atelier", service.tip() || "");
+  } catch (e) {
+    logger.warn("gate changelog sync failed", {
+      component: "gate",
+      operation: "startup.gateChangelog",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
+
   const drift = service.checkWorkflowDrift();
   if (drift.some((d) => d.severity === "error")) {
     logger.warn("workflow drift detected", {
@@ -129,7 +141,7 @@ async function main(): Promise<void> {
   const feedPusher = new FeedPusher({
     store,
     watches,
-    listDocs: () => service.listAll(),
+    listPieces: () => service.listAll(),
     stateDir: path.join(cfg.dataRoot, "feed-push"),
     intervalMs: cfg.feed.pushIntervalMs,
     timeoutMs: cfg.feed.pushTimeoutMs,
@@ -137,6 +149,9 @@ async function main(): Promise<void> {
   if (cfg.feed.pushIntervalMs > 0) {
     feedPusher.start();
   }
+  // Real-time dispatch: a landing commit triggers an immediate push tick
+  // (the interval remains the safety net; consumers dedupe on seq).
+  store.onCommit = () => feedPusher.notifyCommit();
   let shuttingDown = false;
 
   const server: Server = app.listen(cfg.port, () => {

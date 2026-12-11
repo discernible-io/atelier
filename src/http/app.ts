@@ -13,11 +13,11 @@ import {
   authenticateSync,
 } from "../auth/users.js";
 import { canonicalRequest } from "../docs/filesign.js";
-import { parseListDocsQuery } from "../docs/query.js";
+import { parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { logger } from "../logging/logger.js";
-import { type AtelierService, publicDoc } from "../service.js";
+import { type AtelierService, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
@@ -198,16 +198,16 @@ export function createApp(
     res.json({ sha: service.tip() });
   });
 
-  app.get("/v1/docs", (req, res, next) => {
+  app.get("/v1/pieces", (req, res, next) => {
     try {
-      const query = parseListDocsQuery(req.query as Record<string, unknown>);
+      const query = parseListPiecesQuery(req.query as Record<string, unknown>);
       const docs = service.list(query);
       res.json({
         tip: service.tip(),
         query,
-        docs: docs.map((d) => ({
-          ...publicDoc(d),
-          warnings: service.docWarnings(d),
+        pieces: docs.map((d) => ({
+          ...publicPiece(d),
+          warnings: service.pieceWarnings(d),
         })),
         // Docs present on disk but failing strict parse — 404 by id, so
         // surface them here instead of letting them look deleted (W73B lesson).
@@ -218,20 +218,20 @@ export function createApp(
     }
   });
 
-  app.get("/v1/docs/:id", (req, res, next) => {
+  app.get("/v1/pieces/:id", (req, res, next) => {
     try {
       const doc = service.get(req.params.id);
       res.json({
         tip: service.tip(),
-        doc: publicDoc(doc),
-        warnings: service.docWarnings(doc),
+        piece: publicPiece(doc),
+        warnings: service.pieceWarnings(doc),
       });
     } catch (e) {
       next(e);
     }
   });
 
-  app.get("/v1/docs/:id/history", (req, res, next) => {
+  app.get("/v1/pieces/:id/history", (req, res, next) => {
     try {
       const limit = Number(req.query.limit || 20);
       const hist = service.history(req.params.id, limit);
@@ -245,7 +245,7 @@ export function createApp(
     try {
       const pathOrId = String(req.query.path || req.query.id || "");
       if (!pathOrId) {
-        throw new GateError("invalid_document", "path or id query required");
+        throw new GateError("invalid_piece", "path or id query required");
       }
       const limit = Number(req.query.limit || 20);
       const hist = service.history(pathOrId, limit);
@@ -280,7 +280,7 @@ export function createApp(
    * + request hash). The optional NEAR-RPC roditId↔publicKey binding is
    * available to verifiers via @rodit/verify-signature's rpc mode.
    */
-  app.get("/v1/docs/:id/attestations", (req, res, next) => {
+  app.get("/v1/pieces/:id/attestations", (req, res, next) => {
     try {
       const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 200));
       res.json(service.attestations(req.params.id, limit));
@@ -303,12 +303,12 @@ export function createApp(
     const scopeRaw =
       typeof req.query.scope === "string" ? req.query.scope : "mine";
     if (scopeRaw !== "mine" && scopeRaw !== "watched" && scopeRaw !== "all") {
-      throw new GateError("invalid_document", "scope must be mine|watched|all");
+      throw new GateError("invalid_piece", "scope must be mine|watched|all");
     }
     // scope=all is the raw readable window: only explicit per-call requests (A7/R5).
     if (scopeRaw === "all" && !since) {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         "since is required for scope=all",
       );
     }
@@ -379,6 +379,7 @@ export function createApp(
       const parsed = parseWatchesUpdate(
         service,
         (req.body ?? {}) as Record<string, unknown>,
+        { knownActors: new Set(auth.users) },
       );
       watches
         .set(actor, parsed.watches)
@@ -412,17 +413,17 @@ export function createApp(
       if (Array.isArray(result)) {
         res.json({
           tip: service.tip(),
-          docs: result.map((d) => ({
-            ...publicDoc(d),
-            warnings: service.docWarnings(d),
+          pieces: result.map((d) => ({
+            ...publicPiece(d),
+            warnings: service.pieceWarnings(d),
           })),
         });
       } else {
         const grouped: Record<string, unknown[]> = {};
         for (const [k, v] of Object.entries(result)) {
           grouped[k] = v.map((d) => ({
-            ...publicDoc(d),
-            warnings: service.docWarnings(d),
+            ...publicPiece(d),
+            warnings: service.pieceWarnings(d),
           }));
         }
         res.json({ tip: service.tip(), groups: grouped });
@@ -452,7 +453,7 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      res.status(201).json({ tip: out.sha, doc: publicDoc(out.doc) });
+      res.status(201).json({ tip: out.sha, piece: publicPiece(out.doc) });
     } catch (e) {
       next(e);
     }
@@ -465,7 +466,7 @@ export function createApp(
         req.params.id,
         req.body.base_sha ?? "",
       );
-      res.json({ tip: out.sha, doc: publicDoc(out.doc) });
+      res.json({ tip: out.sha, piece: publicPiece(out.doc) });
     } catch (e) {
       next(e);
     }
@@ -493,7 +494,7 @@ export function createApp(
       });
       res.status(201).json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
       });
     } catch (e) {
@@ -518,7 +519,7 @@ export function createApp(
       );
       res.json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
       });
     } catch (e) {
@@ -556,7 +557,7 @@ export function createApp(
       );
       res.json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
       });
     } catch (e) {
@@ -584,7 +585,7 @@ export function createApp(
       );
       res.json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
       });
     } catch (e) {
@@ -614,7 +615,7 @@ export function createApp(
       );
       res.json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
         applied: out.applied,
       });
@@ -676,7 +677,7 @@ export function createApp(
       });
       res.json({
         tip: out.sha,
-        doc: publicDoc(out.doc),
+        piece: publicPiece(out.doc),
         warnings: out.warnings,
       });
     } catch (e) {

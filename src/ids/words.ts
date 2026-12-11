@@ -1,7 +1,7 @@
 /**
  * Doc id scheme: word-word-word (EFF short list, 1295 words -> ~2.2e9 space).
  *
- * Replaces ULID as the generator for NEW documents. Rationale (operator
+ * Replaces ULID as the generator for NEW pieces. Rationale (operator
  * decision 2026-12-10): human-readable/speakable/typeable ids — the board's
  * differentiator is cross-team human trust; ids are dictated in calls,
  * pasted into chats, and read in feeds. ~16 chars vs 26.

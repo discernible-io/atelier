@@ -45,7 +45,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseDocument } from "../src/docs/parse.js";
+import { parsePiece } from "../src/docs/parse.js";
 import {
   assertAntiZombie,
   assertWorkRequiredFields,
@@ -260,7 +260,7 @@ for (const rel of docFiles) {
   let fm;
   let body;
   try {
-    const doc = parseDocument(rel, raw);
+    const doc = parsePiece(rel, raw);
     fm = doc.frontmatter;
     body = doc.body;
   } catch (e) {
@@ -291,7 +291,7 @@ for (const rel of docFiles) {
           )
           .join("\n");
         try {
-          const doc = parseDocument(rel, fixedRaw);
+          const doc = parsePiece(rel, fixedRaw);
           fs.writeFileSync(path.join(workTree, rel), fixedRaw, "utf8");
           fm = doc.frontmatter;
           body = doc.body;

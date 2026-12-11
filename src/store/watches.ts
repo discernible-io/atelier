@@ -3,7 +3,7 @@
  * mount. This is the ONLY persisted feed state, and it is advisory-only:
  * the pull feed's cursor is always client-supplied (see A10). Watches are
  * private coordination state (my subscriptions), not shared workshop
- * documents — hence a sidecar, not frontmatter.
+ * pieces — hence a sidecar, not frontmatter.
  *
  * Durability (bug chef-pogo-folic): every mutation is serialized through an
  * in-process write chain and written ATOMICALLY (tmp + rename), so a
@@ -15,12 +15,13 @@
  * deploys (bind mount; the deploy script only chowns/relabels it).
  *
  * Relevance model (all other subscription state is derived at read time):
- * - touched: any doc whose commit history includes the actor (derived from git)
- * - owned:   docs the actor currently owns (derived from current state)
- * - docs:    explicit doc watches (works before first touch)
- * - teams:   team watches — match current AND future docs of the team (A2)
+ * - touched: any piece whose commit history includes the actor (derived from git)
+ * - owned:   pieces the actor currently owns (derived from current state)
+ * - pieces:  explicit piece-id watches (works before first touch)
+ * - teams:   team watches — match current AND future pieces of the team (A2)
  * - prefixes: summary-prefix watches — `[topic]` convention on Summary lines
- * - mutes:   unwatch — suppress docs that touched/owned would otherwise match
+ * - actors:  feed commits authored by these allowlisted actor ids (any piece)
+ * - mutes:   unwatch — suppress pieces that touched/owned would otherwise match
  * - push:    best-effort webhook endpoint (signed; see src/feed/push.ts)
  */
 import { randomBytes } from "node:crypto";
@@ -29,9 +30,11 @@ import path from "node:path";
 import { logger } from "../logging/logger.js";
 
 export type FeedWatches = {
-  docs: string[];
+  pieces: string[];
   teams: string[];
   prefixes: string[];
+  /** Allowlisted actor ids — include commits where git actor matches (read-path filter). */
+  actors: string[];
   mutes: string[];
   push: { endpoint?: string };
 };
@@ -41,7 +44,7 @@ type ActorRecord = { watches: FeedWatches; hmacSecret?: string };
 type WatchFile = { actors: Record<string, ActorRecord> };
 
 export function emptyWatches(): FeedWatches {
-  return { docs: [], teams: [], prefixes: [], mutes: [], push: {} };
+  return { pieces: [], teams: [], prefixes: [], actors: [], mutes: [], push: {} };
 }
 
 function sanitizeStringArray(input: unknown): string[] {
@@ -118,9 +121,10 @@ export class WatchStore {
     if (!rec) return emptyWatches();
     const w = rec.watches ?? emptyWatches();
     return {
-      docs: sanitizeStringArray(w.docs),
+      pieces: sanitizeStringArray(w.pieces),
       teams: sanitizeStringArray(w.teams),
       prefixes: sanitizeStringArray(w.prefixes),
+      actors: sanitizeStringArray(w.actors),
       mutes: sanitizeStringArray(w.mutes),
       push: {
         ...(w.push?.endpoint ? { endpoint: w.push.endpoint } : {}),
@@ -134,9 +138,10 @@ export class WatchStore {
       const data = this.read();
       const prev = data.actors[actor];
       const clean: FeedWatches = {
-        docs: sanitizeStringArray(watches.docs),
+        pieces: sanitizeStringArray(watches.pieces),
         teams: sanitizeStringArray(watches.teams),
         prefixes: sanitizeStringArray(watches.prefixes),
+        actors: sanitizeStringArray(watches.actors),
         mutes: sanitizeStringArray(watches.mutes),
         push: {
           ...(watches.push?.endpoint

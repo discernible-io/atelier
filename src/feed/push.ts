@@ -28,7 +28,7 @@ import path from "node:path";
 import type { CommitLogEntry, RepoStore } from "../git/types.js";
 import { logger } from "../logging/logger.js";
 import type { WatchStore } from "../store/watches.js";
-import type { AtelierDocument } from "../types.js";
+import type { AtelierPiece } from "../types.js";
 import { eventsFromWindow } from "./project.js";
 
 /** Returns signed headers for a rodit-auth-be (self-addressed) delivery. */
@@ -58,7 +58,7 @@ export class FeedPusher {
     private readonly deps: {
       store: RepoStore;
       watches: WatchStore;
-      listDocs: () => AtelierDocument[];
+      listPieces: () => AtelierPiece[];
       stateDir: string;
       intervalMs?: number;
       timeoutMs?: number;
@@ -68,6 +68,11 @@ export class FeedPusher {
 
   start(): void {
     if (this.timer) return;
+    const state = this.loadState();
+    if (state.lastSha === undefined) {
+      // Baseline cursor so the first onCommit/interval tick can see new commits.
+      this.saveState({ lastSha: this.deps.store.tipSha() });
+    }
     const interval = Math.max(1000, this.deps.intervalMs ?? 15_000);
     this.timer = setInterval(() => {
       this.tick().catch((e) => {
@@ -81,6 +86,26 @@ export class FeedPusher {
       });
     }, interval);
     this.timer.unref?.();
+  }
+
+  /**
+   * Real-time trigger: called by the store's onCommit hook the instant a
+   * new commit lands. Decoupled from the write path (setImmediate) and
+   * deduplicated against the interval — whichever fires first delivers,
+   * the other is a no-op (tick() is reentrancy-guarded).
+   */
+  notifyCommit(): void {
+    setImmediate(() => {
+      this.tick().catch((e) => {
+        logger.warn("Feed push notify failed", {
+          component: "feed",
+          operation: "push.notify",
+          sourceId: "feed/push",
+          result: "failure",
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      });
+    });
   }
 
   stop(): void {
@@ -150,7 +175,7 @@ export class FeedPusher {
       return [];
     }
 
-    const docs = this.deps.listDocs();
+    const docs = this.deps.listPieces();
     const outcomes: PushOutcome[] = [];
     for (const actor of actors) {
       const rec = watches.get(actor);

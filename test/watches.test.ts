@@ -33,29 +33,29 @@ test("concurrent first-time PUTs do not clobber each other (the deploy-day wipe)
 
 test("rotateSecret survives a concurrent set (secret no longer vanishes)", async () => {
   const { store } = newStore();
-  await store.set("alice", { ...emptyWatches(), docs: ["x"] });
+  await store.set("alice", { ...emptyWatches(), pieces: ["x"] });
   const [secret] = await Promise.all([
     store.rotateSecret("alice"),
-    store.set("bob", { ...emptyWatches(), docs: ["y"] }),
+    store.set("bob", { ...emptyWatches(), pieces: ["y"] }),
   ]);
   assert.ok(store.hasSecret("alice"), "alice secret survived bob's set");
   assert.equal(store.getSecret("alice"), secret);
-  assert.deepEqual(store.get("bob").docs, ["y"]);
-  assert.deepEqual(store.get("alice").docs, ["x"]);
+  assert.deepEqual(store.get("bob").pieces, ["y"]);
+  assert.deepEqual(store.get("alice").pieces, ["x"]);
 });
 
 test("corrupt main file falls back to .bak instead of masquerading as empty", async () => {
   const { store, dir } = newStore();
-  await store.set("alice", { ...emptyWatches(), docs: ["keep-me"] });
+  await store.set("alice", { ...emptyWatches(), pieces: ["keep-me"] });
 
   // Simulate a torn write / corruption of the main file.
   fs.writeFileSync(path.join(dir, "watches.json"), '{"actors":{ "ali', "utf8");
 
   const w = store.get("alice");
-  assert.deepEqual(w.docs, ["keep-me"], "backup served on corrupt main");
+  assert.deepEqual(w.pieces, ["keep-me"], "backup served on corrupt main");
 
   // A subsequent set heals the main file (no empty view persisted).
-  await store.set("bob", { ...emptyWatches(), docs: ["b"] });
+  await store.set("bob", { ...emptyWatches(), pieces: ["b"] });
   const onDisk = JSON.parse(
     fs.readFileSync(path.join(dir, "watches.json"), "utf8"),
   );
@@ -63,7 +63,7 @@ test("corrupt main file falls back to .bak instead of masquerading as empty", as
   assert.ok(onDisk.actors.bob);
   assert.deepEqual(
     JSON.parse(fs.readFileSync(path.join(dir, "watches.json"), "utf8")).actors
-      .alice.watches.docs,
+      .alice.watches.pieces,
     ["keep-me"],
   );
 });

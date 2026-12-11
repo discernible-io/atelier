@@ -6,17 +6,21 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { authenticate, loadAuthFromConfig } from "../auth/users.js";
+import {
+  type AuthConfig,
+  authenticate,
+  loadAuthFromConfig,
+} from "../auth/users.js";
 import { loadConfig } from "../config.js";
 import { canonicalRequest } from "../docs/filesign.js";
-import { LIST_SORT_FIELDS, parseListDocsQuery } from "../docs/query.js";
+import { LIST_SORT_FIELDS, parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
 import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
-import { AtelierService, publicDoc } from "../service.js";
+import { AtelierService, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { MCP_TOOL_CATALOG } from "./catalog.js";
@@ -24,6 +28,7 @@ import { MCP_TOOL_CATALOG } from "./catalog.js";
 function bootService(): {
   service: AtelierService;
   actor: string;
+  auth: AuthConfig;
   watches: WatchStore;
 } {
   const cfg = loadConfig();
@@ -42,6 +47,7 @@ function bootService(): {
   });
   try {
     service.ensureWorkflowMirror("atelier", service.tip() || "");
+    service.ensureGateChangelog("atelier", service.tip() || "");
   } catch {
     /* ignore */
   }
@@ -88,6 +94,7 @@ function bootService(): {
   return {
     service,
     actor,
+    auth,
     watches: new WatchStore(path.join(cfg.dataRoot, "watches")),
   };
 }
@@ -133,7 +140,7 @@ function desc(name: string, fallback: string): string {
 }
 
 async function main() {
-  const { service, actor, watches } = bootService();
+  const { service, actor, auth, watches } = bootService();
   const server = new McpServer({ name: "atelier", version: "0.2.0" });
 
   server.tool("skill", desc("skill", "Agent skill playbook"), {}, async () =>
@@ -153,7 +160,7 @@ async function main() {
 
   server.tool(
     "list",
-    desc("list", "List documents"),
+    desc("list", "List pieces"),
     {
       kind: z.enum(["work", "team", "workflow"]).optional(),
       owner: z.string().optional(),
@@ -183,13 +190,13 @@ async function main() {
     },
     async (input) => {
       try {
-        const query = parseListDocsQuery(input as Record<string, unknown>);
+        const query = parseListPiecesQuery(input as Record<string, unknown>);
         return ok({
           tip: service.tip(),
           query,
-          docs: service.list(query).map((d) => ({
-            ...publicDoc(d),
-            warnings: service.docWarnings(d),
+          pieces: service.list(query).map((d) => ({
+            ...publicPiece(d),
+            warnings: service.pieceWarnings(d),
           })),
           broken: service.listBroken(),
         });
@@ -201,15 +208,15 @@ async function main() {
 
   server.tool(
     "read",
-    desc("read", "Read document"),
+    desc("read", "Read piece"),
     { id: z.string() },
     async ({ id }) => {
       try {
         const doc = service.get(id);
         return ok({
           tip: service.tip(),
-          doc: publicDoc(doc),
-          warnings: service.docWarnings(doc),
+          piece: publicPiece(doc),
+          warnings: service.pieceWarnings(doc),
         });
       } catch (e) {
         return toolError(e);
@@ -229,7 +236,7 @@ async function main() {
       try {
         const key = id ?? docPath;
         if (!key)
-          throw new GateError("invalid_document", "id or path required");
+          throw new GateError("invalid_piece", "id or path required");
         return ok({ tip: service.tip(), ...service.history(key, limit ?? 20) });
       } catch (e) {
         return toolError(e);
@@ -258,17 +265,17 @@ async function main() {
         if (Array.isArray(result)) {
           return ok({
             tip: service.tip(),
-            docs: result.map((d) => ({
-              ...publicDoc(d),
-              warnings: service.docWarnings(d),
+            pieces: result.map((d) => ({
+              ...publicPiece(d),
+              warnings: service.pieceWarnings(d),
             })),
           });
         }
         const groups: Record<string, unknown[]> = {};
         for (const [k, v] of Object.entries(result)) {
           groups[k] = v.map((d) => ({
-            ...publicDoc(d),
-            warnings: service.docWarnings(d),
+            ...publicPiece(d),
+            warnings: service.pieceWarnings(d),
           }));
         }
         return ok({ tip: service.tip(), groups });
@@ -309,7 +316,7 @@ async function main() {
           owner: input.owner,
           idempotency_key: input.idempotency_key,
         });
-        return ok({ tip: out.sha, doc: publicDoc(out.doc) });
+        return ok({ tip: out.sha, piece: publicPiece(out.doc) });
       } catch (e) {
         return toolError(e);
       }
@@ -326,7 +333,7 @@ async function main() {
     async ({ id, base_sha }) => {
       try {
         const out = service.joinTeam(actor, id, base_sha);
-        return ok({ tip: out.sha, doc: publicDoc(out.doc) });
+        return ok({ tip: out.sha, piece: publicPiece(out.doc) });
       } catch (e) {
         return toolError(e);
       }
@@ -374,7 +381,7 @@ async function main() {
         });
         return ok({
           tip: out.sha,
-          doc: publicDoc(out.doc),
+          piece: publicPiece(out.doc),
           warnings: out.warnings,
         });
       } catch (e) {
@@ -402,7 +409,7 @@ async function main() {
         });
         return ok({
           tip: out.sha,
-          doc: publicDoc(out.doc),
+          piece: publicPiece(out.doc),
           warnings: out.warnings,
         });
       } catch (e) {
@@ -453,7 +460,7 @@ async function main() {
         });
         return ok({
           tip: out.sha,
-          doc: publicDoc(out.doc),
+          piece: publicPiece(out.doc),
           warnings: out.warnings,
         });
       } catch (e) {
@@ -501,7 +508,7 @@ async function main() {
         );
         return ok({
           tip: out.sha,
-          doc: publicDoc(out.doc),
+          piece: publicPiece(out.doc),
           warnings: out.warnings,
         });
       } catch (e) {
@@ -628,7 +635,7 @@ async function main() {
         );
         return ok({
           tip: out.sha,
-          doc: publicDoc(out.doc),
+          piece: publicPiece(out.doc),
           warnings: out.warnings,
           applied: out.applied,
         });
@@ -652,7 +659,7 @@ async function main() {
         const sinceSha = input.since?.trim() || undefined;
         if (scope === "all" && !sinceSha) {
           throw new GateError(
-            "invalid_document",
+            "invalid_piece",
             "since is required for scope=all",
           );
         }
@@ -694,25 +701,31 @@ async function main() {
     "watch",
     desc("watch", "Set feed watches"),
     {
-      docs: z.array(z.string()).optional(),
+      pieces: z.array(z.string()).optional(),
       teams: z.array(z.string()).optional(),
       prefixes: z.array(z.string()).optional(),
+      actors: z.array(z.string()).optional(),
       mutes: z.array(z.string()).optional(),
       push_endpoint: z.string().optional(),
       rotate_push_secret: z.boolean().optional(),
     },
     async (input) => {
       try {
-        const parsed = parseWatchesUpdate(service, {
-          docs: input.docs,
-          teams: input.teams,
-          prefixes: input.prefixes,
-          mutes: input.mutes,
-          push: input.push_endpoint
-            ? { endpoint: input.push_endpoint }
-            : undefined,
-          rotate_push_secret: input.rotate_push_secret,
-        });
+        const parsed = parseWatchesUpdate(
+          service,
+          {
+            pieces: input.pieces,
+            teams: input.teams,
+            prefixes: input.prefixes,
+            actors: input.actors,
+            mutes: input.mutes,
+            push: input.push_endpoint
+              ? { endpoint: input.push_endpoint }
+              : undefined,
+            rotate_push_secret: input.rotate_push_secret,
+          },
+          { knownActors: new Set(auth.users) },
+        );
         const saved = await watches.set(actor, parsed.watches);
         const pushSecret = parsed.rotatePushSecret
           ? await watches.rotateSecret(actor)

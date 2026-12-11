@@ -5,6 +5,11 @@
 import { type FeedWatches, emptyWatches } from "../store/watches.js";
 import { GateError } from "../types.js";
 
+export type WatchesParseOptions = {
+  /** ATELIER_USERS allowlist — each actors[] entry must be listed. */
+  knownActors?: ReadonlySet<string>;
+};
+
 type DocChecker = {
   get(id: string): unknown; // throws not_found
 };
@@ -22,7 +27,7 @@ function stringArray(input: unknown, field: string): string[] {
   if (input === undefined) return [];
   if (!Array.isArray(input)) {
     throw new GateError(
-      "invalid_document",
+      "invalid_piece",
       `${field} must be an array of strings`,
     );
   }
@@ -30,7 +35,7 @@ function stringArray(input: unknown, field: string): string[] {
   for (const raw of input) {
     if (typeof raw !== "string") {
       throw new GateError(
-        "invalid_document",
+        "invalid_piece",
         `${field} entries must be strings`,
       );
     }
@@ -49,17 +54,18 @@ function stringArray(input: unknown, field: string): string[] {
 export function parseWatchesUpdate(
   service: DocChecker & TeamLister,
   body: Record<string, unknown>,
+  opts: WatchesParseOptions = {},
 ): ParsedWatchesUpdate {
   const next: FeedWatches = emptyWatches();
 
-  next.docs = stringArray(body.docs, "docs");
-  for (const id of next.docs) {
+  next.pieces = stringArray(body.pieces, "pieces");
+  for (const id of next.pieces) {
     try {
       service.get(id);
     } catch {
       throw new GateError(
-        "invalid_document",
-        `watch doc ${id} not found (readable docs only)`,
+        "invalid_piece",
+        `watch piece ${id} not found (readable pieces only)`,
         400,
       );
     }
@@ -86,17 +92,30 @@ export function parseWatchesUpdate(
 
   next.prefixes = stringArray(body.prefixes, "prefixes");
 
+  next.actors = stringArray(body.actors, "actors");
+  if (next.actors.length && opts.knownActors) {
+    for (const a of next.actors) {
+      if (!opts.knownActors.has(a)) {
+        throw new GateError(
+          "unknown_actor",
+          `watch actor "${a}" is not in ATELIER_USERS`,
+          400,
+        );
+      }
+    }
+  }
+
   next.mutes = stringArray(body.mutes, "mutes");
 
   if (body.push !== undefined) {
     if (body.push === null || typeof body.push !== "object") {
-      throw new GateError("invalid_document", "push must be an object");
+      throw new GateError("invalid_piece", "push must be an object");
     }
     const endpoint = (body.push as Record<string, unknown>).endpoint;
     if (endpoint !== undefined && endpoint !== null && endpoint !== "") {
       if (typeof endpoint !== "string" || !/^https?:\/\//i.test(endpoint)) {
         throw new GateError(
-          "invalid_document",
+          "invalid_piece",
           "push.endpoint must be an http(s) URL",
         );
       }
@@ -112,9 +131,10 @@ export function parseWatchesUpdate(
 /** Public view — never leaks the HMAC secret itself. */
 export function publicWatches(watches: FeedWatches, hasSecret: boolean) {
   return {
-    docs: watches.docs,
+    pieces: watches.pieces,
     teams: watches.teams,
     prefixes: watches.prefixes,
+    actors: watches.actors,
     mutes: watches.mutes,
     push: {
       ...(watches.push.endpoint ? { endpoint: watches.push.endpoint } : {}),

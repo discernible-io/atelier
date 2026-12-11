@@ -78,4 +78,6 @@ export interface RepoStore {
    * deletions, reset other drift to origin/main. Returns what it did.
    */
   reconcile(): { tombstoned: string[]; reset: boolean };
+  /** Optional real-time feed hook: fired after a NEW commit lands on main. */
+  onCommit?: (sha: string) => void;
 }

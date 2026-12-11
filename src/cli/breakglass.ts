@@ -10,7 +10,7 @@ import { hashApiKey, loadAuthFromConfig } from "../auth/users.js";
 import { loadConfig } from "../config.js";
 import { createRepoStore } from "../git/forge.js";
 import { logger } from "../logging/logger.js";
-import { AtelierService, publicDoc } from "../service.js";
+import { AtelierService, publicPiece } from "../service.js";
 
 function usage(): never {
   process.stderr.write(`atelier break-glass CLI
@@ -77,7 +77,7 @@ async function main() {
       base_sha,
     });
     process.stdout.write(
-      `${JSON.stringify({ tip: out.sha, doc: publicDoc(out.doc), warnings: out.warnings }, null, 2)}\n`,
+      `${JSON.stringify({ tip: out.sha, piece: publicPiece(out.doc), warnings: out.warnings }, null, 2)}\n`,
     );
     return;
   }
@@ -93,7 +93,7 @@ async function main() {
       base_sha,
     });
     process.stdout.write(
-      `${JSON.stringify({ tip: out.sha, doc: publicDoc(out.doc), warnings: out.warnings }, null, 2)}\n`,
+      `${JSON.stringify({ tip: out.sha, piece: publicPiece(out.doc), warnings: out.warnings }, null, 2)}\n`,
     );
     return;
   }

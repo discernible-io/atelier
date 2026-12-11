@@ -5,7 +5,8 @@ RUN apk add --no-cache git
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
-COPY config ./config
+# Tier JSON is host-mounted from atelier-app; image ships env map + build copies only.
+COPY config/custom-environment-variables.json ./config/
 COPY api-docs ./api-docs
 COPY src ./src
 COPY scripts ./scripts

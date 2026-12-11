@@ -178,7 +178,7 @@ test("feed projects create/claim/patch with types, changed_fields, tip; resumabl
     aliceAuth,
   );
   assert.equal(created.status, 201);
-  const workId = created.json.doc.id as string;
+  const workId = created.json.piece.id as string;
 
   const t1 = await tip();
   const claimed = await api(
@@ -207,7 +207,7 @@ test("feed projects create/claim/patch with types, changed_fields, tip; resumabl
   assert.equal(eventTypes(events)[2], "patch");
   const patchEv = events[2];
   assert.deepEqual(patchEv.changed_fields, ["notes"]);
-  assert.equal(patchEv.doc, workId);
+  assert.equal(patchEv.piece, workId);
   assert.equal(patchEv.by, "bob");
   // tip embedded == the commit sha == base_sha for immediate action (A9)
   assert.equal(patchEv.tip, f1.json.next);
@@ -240,7 +240,7 @@ test("feed is scoped per actor: bob sees alice's doc only after touching it", as
 
   const f = await feed(t, bobAuth);
   assert.ok(
-    !f.json.events.some((e: { doc: string }) => e.doc === other.json.doc.id),
+    !f.json.events.some((e: { piece: string }) => e.piece === other.json.piece.id),
   );
 });
 
@@ -258,8 +258,8 @@ test("deletions surface as typed tombstone events (A4)", async () => {
     },
     aliceAuth,
   );
-  const workId = created.json.doc.id as string;
-  const path = created.json.doc.path as string;
+  const workId = created.json.piece.id as string;
+  const path = created.json.piece.path as string;
 
   // Out-of-band deletion (what the service layer cannot see) — git records it.
   const t2 = await tip();
@@ -270,7 +270,7 @@ test("deletions surface as typed tombstone events (A4)", async () => {
     (e: { type: string }) => e.type === "deleted",
   );
   assert.equal(del.length, 1);
-  assert.equal(del[0].doc, workId);
+  assert.equal(del[0].piece, workId);
   // tombstone keeps event-time team + summary from the parent blob
   assert.equal(del[0].summary, "[infra] doomed doc");
 });
@@ -288,7 +288,7 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
   const w = await api(
     "PUT",
     "/v1/feed/watches",
-    { teams: ["atelier"], prefixes: ["[infra]"], docs: [], mutes: [] },
+    { teams: ["atelier"], prefixes: ["[infra]"], pieces: [], mutes: [] },
     bobAuth,
   );
   assert.equal(w.status, 200);
@@ -325,10 +325,10 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
   assert.equal(d2.status, 201);
 
   const f = await feed(t, bobAuth);
-  const docs = f.json.events.map((e: { doc: string }) => e.doc);
-  assert.ok(docs.includes(d1.json.doc.id), "team watch catches future doc");
+  const docs = f.json.events.map((e: { piece: string }) => e.piece);
+  assert.ok(docs.includes(d1.json.piece.id), "team watch catches future doc");
   assert.ok(
-    docs.includes(d2.json.doc.id),
+    docs.includes(d2.json.piece.id),
     "prefix watch catches cross-team topic",
   );
 
@@ -336,13 +336,13 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
   const w2 = await api(
     "PUT",
     "/v1/feed/watches",
-    { teams: ["atelier"], prefixes: ["[infra]"], mutes: [d1.json.doc.id] },
+    { teams: ["atelier"], prefixes: ["[infra]"], mutes: [d1.json.piece.id] },
     bobAuth,
   );
   assert.equal(w2.status, 200);
   const f2 = await feed(t, bobAuth);
   assert.ok(
-    !f2.json.events.some((e: { doc: string }) => e.doc === d1.json.doc.id),
+    !f2.json.events.some((e: { piece: string }) => e.piece === d1.json.piece.id),
   );
 });
 
@@ -388,7 +388,7 @@ test("due_passed derived events surface stale due dates without cron (A11)", asy
     (e: { type: string }) => e.type === "due_passed",
   );
   assert.equal(due.length, 1);
-  assert.equal(due[0].doc, stale.json.doc.id);
+  assert.equal(due[0].piece, stale.json.piece.id);
   assert.equal(due[0].derived, true);
   // A derived seq must never become the resume cursor.
   assert.notEqual(f.json.next, due[0].seq);
@@ -406,7 +406,7 @@ test("watch validation: unknown team/doc rejected", async () => {
   const badDoc = await api(
     "PUT",
     "/v1/feed/watches",
-    { docs: ["01NOPE"] },
+    { pieces: ["01NOPE"] },
     aliceAuth,
   );
   assert.equal(badDoc.status, 400);
@@ -447,7 +447,7 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
   const pusher = new FeedPusher({
     store,
     watches,
-    listDocs: () => service.listAll(),
+    listPieces: () => service.listAll(),
     stateDir: pushDir,
     intervalMs: 15_000,
   });
@@ -516,6 +516,79 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
   }
 });
 
+test("real-time push: onCommit delivers within the interval, not at it", async () => {
+  // Wire the store hook the way index.ts does.
+  const pusher2 = new FeedPusher({
+    store,
+    watches,
+    listPieces: () => service.listAll(),
+    stateDir: `${pushDir}-rt`,
+    intervalMs: 60_000, // interval deliberately LONG — real-time must beat it
+  });
+  store.onCommit = () => pusher2.notifyCommit();
+  pusher2.start();
+
+  const got: string[] = [];
+  const rt = await new Promise<Server>((resolve) => {
+    const h = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        got.push(Buffer.concat(chunks).toString("utf8"));
+        res.statusCode = 200;
+        res.end("ok");
+      });
+    });
+    h.listen(0, "127.0.0.1", () => resolve(h));
+  });
+  const port = (rt.address() as AddressInfo).port;
+  try {
+    const w = await api(
+      "PUT",
+      "/v1/feed/watches",
+      {
+        teams: ["atelier"],
+        push: { endpoint: `http://127.0.0.1:${port}/rt` },
+        rotate_push_secret: true,
+      },
+      bobAuth,
+    );
+    assert.equal(w.status, 200);
+    const secret = w.json.push_secret as string;
+
+    const t0 = Date.now();
+    const before = await tip();
+    await api(
+      "POST",
+      "/v1/work",
+      {
+        user: "alice",
+        team: "atelier",
+        summary: "real-time push bait",
+        success_criteria: "sc",
+        base_sha: before,
+      },
+      aliceAuth,
+    );
+
+    // Delivery must arrive well under the 60s interval (real-time).
+    for (let i = 0; i < 40 && got.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const elapsed = Date.now() - t0;
+    assert.ok(got.length > 0, `real-time delivery failed after ${elapsed}ms`);
+    assert.ok(elapsed < 15_000, `took ${elapsed}ms — not real-time`);
+    const sig = (rt as unknown as { _sig?: string })._sig;
+    void sig;
+    assert.ok(got[0].length > 0);
+    const payload = JSON.parse(got[0]) as { actor: string };
+    assert.equal(payload.actor, "bob");
+  } finally {
+    await new Promise<void>((resolve) => rt.close(() => resolve()));
+    store.onCommit = undefined;
+  }
+});
+
 test("rewind never echoes an invalid cursor — resume from next terminates (no loop)", async () => {
   // A derived seq (due:<id>) is not a valid cursor…
   const f = await feed("due:01M9EDQVBRTWYYZV5RTNQ5MDR8", aliceAuth);
@@ -563,32 +636,73 @@ test("scope=watched: poll-side filter over watches (docs, minus mutes)", async (
   const w = await api(
     "PUT",
     "/v1/feed/watches",
-    { docs: [x.json.doc.id] },
+    { pieces: [x.json.piece.id] },
     bobAuth,
   );
   assert.equal(w.status, 200);
 
   const f = await feed(t, bobAuth, "&scope=watched");
-  const docs = f.json.events.map((e: { doc: string }) => e.doc);
-  assert.ok(docs.includes(x.json.doc.id), "watched doc event present");
-  assert.ok(!docs.includes(y.json.doc.id), "unwatched doc event excluded");
+  const docs = f.json.events.map((e: { piece: string }) => e.piece);
+  assert.ok(docs.includes(x.json.piece.id), "watched doc event present");
+  assert.ok(!docs.includes(y.json.piece.id), "unwatched doc event excluded");
 
   // Mutes exclude a watched doc's events (unwatch is symmetric).
   await api(
     "PUT",
     "/v1/feed/watches",
-    { docs: [x.json.doc.id], mutes: [x.json.doc.id] },
+    { pieces: [x.json.piece.id], mutes: [x.json.piece.id] },
     bobAuth,
   );
   const f2 = await feed(t, bobAuth, "&scope=watched");
   assert.ok(
-    !f2.json.events.some((e: { doc: string }) => e.doc === x.json.doc.id),
+    !f2.json.events.some((e: { piece: string }) => e.piece === x.json.piece.id),
     "muted watch suppressed",
   );
 
   // scope=all still requires since (unchanged).
   const noSince = await api("GET", "/v1/feed?scope=all", undefined, bobAuth);
   assert.equal(noSince.status, 400);
+});
+
+test("scope=watched: actors[] includes commits by allowlisted authors (any doc)", async () => {
+  const t = await tip();
+  const aliceDoc = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "alice",
+      team: "atelier",
+      summary: "alice-only visibility",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  assert.equal(aliceDoc.status, 201);
+
+  const w = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { actors: ["alice"] },
+    bobAuth,
+  );
+  assert.equal(w.status, 200);
+  assert.deepEqual(w.json.watches.actors, ["alice"]);
+
+  const f = await feed(t, bobAuth, "&scope=watched");
+  const ids = f.json.events.map((e: { piece: string }) => e.piece);
+  assert.ok(
+    ids.includes(aliceDoc.json.piece.id),
+    "bob sees alice commit via actors[] watch",
+  );
+
+  const bad = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { actors: ["nobody-here"] },
+    bobAuth,
+  );
+  assert.equal(bad.status, 400);
 });
 
 test("content that would brick a doc is rejected BEFORE commit (W73B regression)", async () => {
@@ -605,8 +719,8 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
-  const path = doc.json.doc.path as string;
+  const id = doc.json.piece.id as string;
+  const path = doc.json.piece.path as string;
 
   // Own it first (unowned docs are claim-only).
   const t1 = await tip();
@@ -627,11 +741,11 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
     aliceAuth,
   );
   assert.equal(brick.status, 400);
-  assert.equal(brick.json.error.code, "INVALID_DOCUMENT");
+  assert.equal(brick.json.error.code, "INVALID_PIECE");
   assert.match(brick.json.error.message, /before commit/);
   // No commit landed: tip unchanged, doc still parses and lists.
   assert.equal(await tip(), t2);
-  const after = await api("GET", `/v1/docs/${id}`, undefined, aliceAuth);
+  const after = await api("GET", `/v1/pieces/${id}`, undefined, aliceAuth);
   assert.equal(after.status, 200);
 
   // Store-level regression: a doc ALREADY unparseable must not vanish from
@@ -641,13 +755,13 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
   const t3 = await tip();
   store.writeFiles([{ path, content: brokenRaw }], `patch ${id}`, "alice", t3);
   const f = await feed(t2, aliceAuth);
-  const ev = f.json.events.find((e: { doc: string }) => e.doc === id);
+  const ev = f.json.events.find((e: { piece: string }) => e.piece === id);
   assert.ok(ev, "bricking patch still surfaces in the feed");
   assert.equal(ev.unparseable, true);
   assert.equal(ev.by, "alice");
 
-  // …and GET /v1/docs names it in broken[] instead of silent 404.
-  const list = await api("GET", "/v1/docs", undefined, aliceAuth);
+  // …and GET /v1/pieces names it in broken[] instead of silent 404.
+  const list = await api("GET", "/v1/pieces", undefined, aliceAuth);
   const broken = list.json.broken.filter(
     (b: { path: string }) => b.path === path,
   );
@@ -655,7 +769,7 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
   assert.match(broken[0].error, /Unexpected headings/);
 });
 
-test("offline recovery: rewind + oldest_available + one /v1/docs pass restores full state", async () => {
+test("offline recovery: rewind + oldest_available + one /v1/pieces pass restores full state", async () => {
   // The agent's cursor is lost/invalid (equivalent to weeks offline).
   const lost = await feed("due:not-a-cursor", aliceAuth);
   assert.equal(lost.json.rewind, true);
@@ -667,19 +781,19 @@ test("offline recovery: rewind + oldest_available + one /v1/docs pass restores f
   const page = await feed(oldest, aliceAuth, "&limit=100");
   assert.ok(page.json.events.length > 0, "history replays after rewind");
 
-  // …and ONE /v1/docs pass restores full current state: every doc whose
+  // …and ONE /v1/pieces pass restores full current state: every doc whose
   // latest event is live is listed, and broken ones are named in broken[].
-  const docs = await api("GET", "/v1/docs", undefined, aliceAuth);
-  assert.ok(Array.isArray(docs.json.docs) && docs.json.docs.length >= 2);
+  const docs = await api("GET", "/v1/pieces", undefined, aliceAuth);
+  assert.ok(Array.isArray(docs.json.pieces) && docs.json.pieces.length >= 2);
   const listedPaths = new Set(
-    docs.json.docs.map((d: { path: string }) => d.path),
+    docs.json.pieces.map((d: { path: string }) => d.path),
   );
   const brokenPaths = new Set(
     (docs.json.broken ?? []).map((b: { path: string }) => b.path),
   );
   const lastByDoc = new Map();
   for (const ev of page.json.events) {
-    if (!ev.derived) lastByDoc.set(ev.doc, ev);
+    if (!ev.derived) lastByDoc.set(ev.piece, ev);
   }
   for (const [docId, ev] of lastByDoc) {
     if (ev.type === "deleted") continue;
@@ -704,8 +818,8 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
-  const path = doc.json.doc.path as string;
+  const id = doc.json.piece.id as string;
+  const path = doc.json.piece.path as string;
 
   // bob claims (collision window opens)…
   const t1 = await tip();
@@ -733,7 +847,7 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
   // ONE page walk from before the race shows claim AND tombstone, and the
   // tombstone carries the doc's close_reason at deletion time.
   const f = await feed(t, aliceAuth);
-  const evs = f.json.events.filter((e: { doc: string }) => e.doc === id);
+  const evs = f.json.events.filter((e: { piece: string }) => e.piece === id);
   assert.deepEqual(
     eventTypes(evs),
     ["create", "claim", "complete", "deleted"],
@@ -756,8 +870,8 @@ test("restore after deletion surfaces as restored, not create", async () => {
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
-  const path = doc.json.doc.path as string;
+  const id = doc.json.piece.id as string;
+  const path = doc.json.piece.path as string;
   const rawBefore = store.readFile(path) ?? "";
 
   const t1 = await tip();
@@ -779,7 +893,7 @@ test("restore after deletion surfaces as restored, not create", async () => {
   );
 
   const f = await feed(t, aliceAuth);
-  const evs = f.json.events.filter((e: { doc: string }) => e.doc === id);
+  const evs = f.json.events.filter((e: { piece: string }) => e.piece === id);
   assert.deepEqual(
     eventTypes(evs),
     ["create", "deleted", "restored"],
@@ -801,7 +915,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
+  const id = doc.json.piece.id as string;
 
   // Own it first, then abandon, then reopen with unsatisfactory (owner fires).
   const t0 = await tip();
@@ -826,8 +940,8 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     aliceAuth,
   );
   assert.equal(reopen.status, 200);
-  assert.equal(reopen.json.doc.status, "Open");
-  assert.equal(reopen.json.doc.owner, "alice");
+  assert.equal(reopen.json.piece.status, "Open");
+  assert.equal(reopen.json.piece.owner, "alice");
 
   // Duplicated never reopens — it points at the surviving doc. Build a
   // Closed/Duplicated doc: duplicate fires from OPEN (stop-early semantics),
@@ -850,7 +964,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
   const dup = await api(
     "POST",
     `/v1/work/${id}/events/duplicate`,
-    { base_sha: t4, duplicate_of: survivor.json.doc.id },
+    { base_sha: t4, duplicate_of: survivor.json.piece.id },
     aliceAuth,
   );
   assert.equal(
@@ -858,7 +972,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     200,
     `duplicate: ${JSON.stringify(dup.json.error ?? {})}`,
   );
-  assert.equal(dup.json.doc.close_reason, "Duplicated");
+  assert.equal(dup.json.piece.close_reason, "Duplicated");
   const t5 = await tip();
   const dupReopen = await api(
     "POST",
@@ -889,12 +1003,12 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
     aliceAuth,
   );
   assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
-  const id = created.json.doc.id as string;
+  const id = created.json.piece.id as string;
 
   // Any user (bob, API-key — not a passport holder) verifies it (universality).
   const att = await api(
     "GET",
-    `/v1/docs/${id}/attestations`,
+    `/v1/pieces/${id}/attestations`,
     undefined,
     bobAuth,
   );
@@ -908,7 +1022,7 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
 
   // The feed flags it.
   const f = await feed(t, aliceAuth);
-  const ev = f.json.events.find((e: { doc: string }) => e.doc === id);
+  const ev = f.json.events.find((e: { piece: string }) => e.piece === id);
   assert.equal(ev.attested, true);
 });
 
@@ -954,12 +1068,12 @@ test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", a
   const t2b = await tip();
   const foreign = await api(
     "POST",
-    `/v1/work/${target.json.doc.id}/claim`,
+    `/v1/work/${target.json.piece.id}/claim`,
     {
       due_date: "2030-01-01",
       base_sha: t2b,
       filesign: signFilesign("bob", "claim", {
-        id: target.json.doc.id,
+        id: target.json.piece.id,
         due_date: "2030-01-01",
         base_sha: t2b,
       }),
@@ -1009,12 +1123,12 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
     peerAuth,
   );
   assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
-  const id = created.json.doc.id as string;
+  const id = created.json.piece.id as string;
 
   // Any user verifies it.
   const att = await api(
     "GET",
-    `/v1/docs/${id}/attestations`,
+    `/v1/pieces/${id}/attestations`,
     undefined,
     aliceAuth,
   );
@@ -1108,7 +1222,7 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
+  const id = doc.json.piece.id as string;
 
   const countCommits = async (): Promise<number> => {
     const f = await feed(t, aliceAuth, "&scope=all&limit=100");
@@ -1132,9 +1246,9 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
   );
   assert.equal(out.status, 200, JSON.stringify(out.json.error ?? {}));
   assert.deepEqual(out.json.applied, ["claim", "patch", "event:complete"]);
-  assert.equal(out.json.doc.status, "Closed");
-  assert.equal(out.json.doc.owner, "bob");
-  assert.equal(out.json.doc.notes, "did the work");
+  assert.equal(out.json.piece.status, "Closed");
+  assert.equal(out.json.piece.owner, "bob");
+  assert.equal(out.json.piece.notes, "did the work");
 
   // ONE commit: exactly one new event since the pre-bundle tip.
   const after = await countCommits();
@@ -1154,9 +1268,9 @@ test("transact: claim+patch+complete under ONE CAS gate = ONE commit", async () 
     bobAuth,
   );
   assert.equal(stale.status, 409);
-  const check = await api("GET", `/v1/docs/${id}`, undefined, bobAuth);
-  assert.equal(check.json.doc.status, "Closed", "no partial application");
-  assert.equal(check.json.doc.notes, "did the work", "no smuggled content");
+  const check = await api("GET", `/v1/pieces/${id}`, undefined, bobAuth);
+  assert.equal(check.json.piece.status, "Closed", "no partial application");
+  assert.equal(check.json.piece.notes, "did the work", "no smuggled content");
 });
 
 test("transact: non-owner without claim rejected; claim-then-patch allowed in-bundle", async () => {
@@ -1173,7 +1287,7 @@ test("transact: non-owner without claim rejected; claim-then-patch allowed in-bu
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
+  const id = doc.json.piece.id as string;
 
   // bob tries to patch WITHOUT claiming → rejected (owner gate).
   const noClaim = await api(
@@ -1201,8 +1315,8 @@ test("transact: non-owner without claim rejected; claim-then-patch allowed in-bu
     bobAuth,
   );
   assert.equal(bundled.status, 200);
-  assert.equal(bundled.json.doc.owner, "bob");
-  assert.equal(bundled.json.doc.notes, "claimed and patched in one bundle");
+  assert.equal(bundled.json.piece.owner, "bob");
+  assert.equal(bundled.json.piece.notes, "claimed and patched in one bundle");
 });
 
 test("PATCH with only owner+due_date is a claim — and says so in warnings", async () => {
@@ -1219,7 +1333,7 @@ test("PATCH with only owner+due_date is a claim — and says so in warnings", as
     },
     aliceAuth,
   );
-  const id = doc.json.doc.id as string;
+  const id = doc.json.piece.id as string;
 
   // bob (non-owner) sends owner+due_date only → takeover claim → 200, but
   // the response TEACHES what happened (no more silent-200 confusion).
@@ -1230,7 +1344,7 @@ test("PATCH with only owner+due_date is a claim — and says so in warnings", as
     bobAuth,
   );
   assert.equal(out.status, 200);
-  assert.equal(out.json.doc.owner, "bob");
+  assert.equal(out.json.piece.owner, "bob");
   assert.ok(
     out.json.warnings.some((w: string) => w.includes("applied as CLAIM")),
     `expected delegation warning, got: ${JSON.stringify(out.json.warnings)}`,
@@ -1251,7 +1365,7 @@ test("reconcile: out-of-band deletions become tombstones at read time; other dri
     },
     aliceAuth,
   );
-  const docPath = doc.json.doc.path as string;
+  const docPath = doc.json.piece.path as string;
 
   // Out-of-band teardown (no commit) + an unauthorized edit.
   fs.rmSync(path.join(tmp, "worktree", docPath));
@@ -1265,7 +1379,7 @@ test("reconcile: out-of-band deletions become tombstones at read time; other dri
   const f = await feed(t, aliceAuth);
   const del = f.json.events.find(
     (e: { doc: string; type: string }) =>
-      e.doc === doc.json.doc.id && e.type === "deleted",
+      e.piece === doc.json.piece.id && e.type === "deleted",
   );
   assert.ok(del, "tombstone surfaced by the read itself");
 

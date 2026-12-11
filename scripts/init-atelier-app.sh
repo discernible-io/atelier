@@ -16,6 +16,7 @@ Creates ~/atelier-app (or the provided --app-dir) directory structure expected b
   - ./scripts/deploy-local-podman.sh
 
 It creates placeholder files:
+  - config/{development,main}.json + custom-environment-variables.json (tier defaults)
   - secrets/secrets.env (from docs/secrets.env.example)
   - certs/fullchain.pem (placeholder PEM)
   - certs/privkey.pem (placeholder PEM)
@@ -97,7 +98,21 @@ write_file_if_missing_or_overwrite() {
 echo "==> APP_DIR: $APP_DIR"
 echo "==> Mode: dry-run=$DRY_RUN overwrite=$OVERWRITE"
 
-mkdir_p "${APP_DIR}/"{certs,data,logs,nginx,secrets}
+mkdir_p "${APP_DIR}/"{certs,config,data,logs,nginx,secrets}
+
+# --- config/ (deployment tier defaults; bind-mounted to /app/config in the API container) ---
+for f in custom-environment-variables.json development.json main.json; do
+  src="${REPO_ROOT}/config/examples/${f}"
+  if [[ "$f" == "custom-environment-variables.json" ]]; then
+    src="${REPO_ROOT}/config/custom-environment-variables.json"
+  fi
+  if [[ ! -f "$src" ]]; then
+    echo "missing config template: $src" >&2
+    exit 1
+  fi
+  write_file_if_missing_or_overwrite "${APP_DIR}/config/${f}" 0644 "$src" ""
+done
+chmod 755 "${APP_DIR}/config" 2>/dev/null || true
 
 # --- secrets/secrets.env ---
 SECRETS_TEMPLATE="${REPO_ROOT}/docs/secrets.env.example"

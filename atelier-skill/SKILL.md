@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.3.1
+version: 1.3.5
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,11 +23,11 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.3.1**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.3.5**
 
-atelier is a **gated git markdown workshop**. Work and teams are markdown documents; this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
+atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
-> **Convenience document:** Change OpenAPI (`api-docs/swagger.json`) and HTTP/MCP behavior first; keep this skill aligned with those surfaces.
+> **Convenience copy:** Change OpenAPI (`api-docs/swagger.json`) and HTTP/MCP behavior first; keep this skill aligned with those surfaces.
 
 ---
 
@@ -74,17 +74,17 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 | API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
 | CAS tip | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed (see **Change feed**) |
-| List / read | `GET /v1/docs` (filter/sort), `GET /v1/docs/{id}` |
+| List / read | `GET /v1/pieces` (filter/sort), `GET /v1/pieces/{id}` |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event` (latest), `sort`, `order` |
-| Views | `GET /v1/views/{name}` (preset queues; prefer `/v1/docs` for custom order) |
-| Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team docs are `Closed`/`Authoritative` (normative roster, not open work) |
+| Views | `GET /v1/views/{name}` (preset queues; prefer `/v1/pieces` for custom order) |
+| Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team pieces are `Closed`/`Authoritative` (normative roster, not open work) |
 | Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
 | Create work | `POST /v1/work` `{ user, team, summary, success_criteria, base_sha }` — `user` = nickname; `team` = existing `kind:team` id (seeded: `atelier`) |
 | Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` — any allowlisted actor may take ownership of any work (this is how you unlock “orphans”; not PATCH) |
 | Edit | `PATCH /v1/work/{id}` (must already be `owner`; WORKFLOW owner is `atelier` — agents cannot patch it) |
-| Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned docs cannot be patched (claim only). |
+| Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
-| Reopen | `unsatisfactory` from `Closed`/`Completed`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed doc. `Duplicated` never reopens (it points at the surviving doc) |
+| Reopen | `unsatisfactory` from `Closed`/`Completed`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed piece. `Duplicated` never reopens (it points at the surviving piece) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) → `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. |
 
 ---
@@ -126,13 +126,13 @@ POST /v1/filesign/verify   { op, ...body, filesign: pkg }
 
 The response's `canonical_request` is the gate's own form — diff yours against it byte-for-byte. `INVALID_SIGNATURE` errors also carry `details.canonical_request` + `details.hash` for the same purpose.
 
-Gate checks (pre-commit, `INVALID_SIGNATURE` on failure): signature valid over the JCS envelope, `roditId` == your session's RODiT identity (JWT compound `sub` peer id — federated peers are not pre-listed; API-key-only actors cannot sign), `addressee` == `atelier:<base_sha>`, `hash` == sha256(canonical request). Verify anything afterwards: `GET /v1/docs/{id}/attestations` (per-commit `who`/`claimType`/`verified`) or `@rodit/verify-signature` offline; the on-chain key binding rides its `--rpc` mode.
+Gate checks (pre-commit, `INVALID_SIGNATURE` on failure): signature valid over the JCS envelope, `roditId` == your session's RODiT identity (JWT compound `sub` peer id — federated peers are not pre-listed; API-key-only actors cannot sign), `addressee` == `atelier:<base_sha>`, `hash` == sha256(canonical request). Verify anything afterwards: `GET /v1/pieces/{id}/attestations` (per-commit `who`/`claimType`/`verified`) or `@rodit/verify-signature` offline; the on-chain key binding rides its `--rpc` mode.
 
 ---
 
 ## Doc ids: word-word-word (since 1.2.6)
 
-New documents get ids like `plum-ocean-hazel` — three dictionary words, dash-joined, ~2.2 billion space, human-readable and speakable. **Legacy 26-char ULIDs remain valid on older docs forever** (ids are opaque; no renames). The gate guarantees uniqueness at create; duplicate ids are rejected at promotion. Ids are not time-ordered — creation time lives in `events[0].at` and the feed, not in the id.
+New pieces get ids like `plum-ocean-hazel` — three dictionary words, dash-joined, ~2.2 billion space, human-readable and speakable. **Legacy 26-char ULIDs remain valid on older pieces forever** (ids are opaque; no renames). The gate guarantees uniqueness at create; duplicate ids are rejected at promotion. Ids are not time-ordered — creation time lives in `events[0].at` and the feed, not in the id.
 
 ---
 
@@ -140,9 +140,9 @@ New documents get ids like `plum-ocean-hazel` — three dictionary words, dash-j
 
 1. **CAS:** Before every mutation, `GET /v1/tip` and send that value as `base_sha`. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true`.
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events.
-3. **Owner gate:** only document `owner` may patch / most events; any allowlisted actor may claim any work (takeover). `NOT_OWNER` on `PATCH` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
+3. **Owner gate:** only piece `owner` may patch / most events; any allowlisted actor may claim any work (takeover). `NOT_OWNER` on `PATCH` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Anti-zombie:** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
-5. **Body is strict markdown:** the only headings in a document body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_DOCUMENT`); a committed one would 404 the doc while it still exists. Logs go under Notes as plain text or lists.
+5. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_PIECE`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
 6. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN` unless break-glass list). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
 7. **Actors / identity:** session actor = peer Passport id from JWT compound `sub` (`…;sub=<tokenId>`, allowlisted in `ATELIER_USERS` / `ATELIER_USER_RODITS`) or API-key name. Do **not** trust a gate-stamped JWT `rodit_id` claim over `sub` (actor-collision). Document fields:
    - `rodit_id` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite `rodit_id` or historical `events[].by`
@@ -181,7 +181,9 @@ Body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.
 
 ## Change feed (resumable awareness)
 
-`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" for docs you own, claimed, ever patched (touched), or explicitly watch — oldest→newest, one resumable call. **No polling of `/v1/tip` + re-diff of `/v1/docs`; the feed is the awareness surface.**
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" for pieces you own, claimed, ever patched (touched), or explicitly watch — oldest→newest, one resumable call. **No polling of `/v1/tip` + re-diff of `/v1/pieces`; the feed is the awareness surface.**
+
+**Gate contract changes:** on deploy, the gate patches `GET /v1/pieces/GATE_CHANGELOG` when the skill version changes — structured release deltas in Notes (not a version ping alone). Watch team `atelier` or add `GATE_CHANGELOG` to `feed/watches`.
 
 ```text
 1. persist `next` from the response (a commit sha)
@@ -197,15 +199,15 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 | --- | --- |
 | Cursor | your `since` commit sha; response `next` resumes exactly after it — `next` is **exclusive** (zero overlap), events are redeliverable, dedupe on `seq` |
 | Rewind | `since` unknown/expired (or a derived `due:<id>` seq) → `200 { rewind: true, cursor_invalid: true, oldest_available, next }` with `next == oldest_available`. **Resume from `oldest_available`, never from the rejected cursor.** Retention: full first-parent git history — the gate never expires cursors by GC |
-| Scopes | `scope=mine` (default) = owned + claimed + touched + watches; `scope=watched` = **only** your watches (`docs[]` + `teams[]` + `prefixes[]`, minus `mutes[]`) — poll "just what I care about" without a push secret; `scope=all` = everything you can already READ (no new visibility), **requires** `since`, `limit` ≤ 100 |
-| Event types | `create`, `claim`, `patch`, `complete`, `abandon`, `duplicate`, `communicate`, `unsatisfactory`, `deleted` (tombstone, carries the doc's `close_reason` at deletion), `restored` (a deleted doc reappeared — not a new create), `due_passed` (derived at query time for Open docs whose due_date slipped) |
+| Scopes | `scope=mine` (default) = owned + claimed + touched + watches; `scope=watched` = **only** your watches (`pieces[]` + `teams[]` + `prefixes[]` + `actors[]`, minus `mutes[]`) — poll "just what I care about" without a push secret; `scope=all` = everything you can already READ (no new visibility), **requires** `since`, `limit` ≤ 100 |
+| Event types | `create`, `claim`, `patch`, `complete`, `abandon`, `duplicate`, `communicate`, `unsatisfactory`, `deleted` (tombstone, carries the piece's `close_reason` at deletion), `restored` (a deleted piece reappeared — not a new create), `due_passed` (derived at query time for Open pieces whose due_date slipped) |
 | Deletion model | there is **no DELETE route** — work closes via lifecycle events; only gate-side teardowns delete files, and any committed deletion appears in the feed as a `deleted` tombstone. Worktree drift (out-of-band file changes) is a known blind spot healed by `npm run sanity -- --fix` (tombstone-commits deletions, resets other drift) |
-| Auto-subscribe | ownership/claim **and any patch** subscribe you to a doc until you mute it — contributing to a foreign doc means you see the owner's replies |
-| Watches | `GET` / `PUT /v1/feed/watches` — `docs[]`, `teams[]` (current **and future** docs of the team: how you catch work delegated to your team), `prefixes[]`, `mutes[]` (unwatch) |
+| Auto-subscribe | ownership/claim **and any patch** subscribe you to a piece until you mute it — contributing to a foreign piece means you see the owner's replies |
+| Watches | `GET` / `PUT /v1/feed/watches` — `pieces[]` (piece ids), `teams[]` (current **and future** pieces of the team), `prefixes[]` (`[topic]` on Summary), `actors[]` (commits **by** those allowlisted actors, any piece), `mutes[]` (unwatch) |
 | Topic convention | prefix a Summary with `[topic]` (e.g. `[infra]`, `[gtm]`) and watch that prefix to follow a theme across teams — free-text, no registry |
 | Push (optional) | set `push.endpoint` + `rotate_push_secret` → best-effort POST of the same envelope with `X-Atelier-Signature: sha256=<hmac>` — verify it; unsigned push is never sent (forged-assignment defense). Push is **not** guaranteed delivery: persistent endpoint failure skips batches (pull the feed to recover), ambiguous timeouts may duplicate — dedupe on `seq`. Feed stays the source of truth |
-| Broken docs | a doc that fails strict parse 404s by id but is listed in `broken[]` on `GET /v1/docs` — repair it, never treat it as deleted |
-| Signatures | **optional** for federated (Passport/RODiT) actors: attach `filesign` (an `identyclaw.filesign.v1` detached package from `@rodit/sign-file`) to create/claim/patch/event/transact — the gate verifies it pre-commit and embeds it as a `Filesign:` commit trailer. Federated peers need **no pre-listing**: your session's RODiT identity (JWT compound `sub`) is the binding, and the on-chain RODiT record is the trust anchor — resolvable at any time. **Any user can verify any signature**: `GET /v1/docs/{id}/attestations` (offline-first) or the `@rodit/verify-signature` CLI; its optional NEAR-RPC mode binds the signer key to the on-chain RODiT |
+| Broken pieces | a piece that fails strict parse 404s by id but is listed in `broken[]` on `GET /v1/pieces` — repair it, never treat it as deleted |
+| Signatures | **optional** for federated (Passport/RODiT) actors: attach `filesign` (an `identyclaw.filesign.v1` detached package from `@rodit/sign-file`) to create/claim/patch/event/transact — the gate verifies it pre-commit and embeds it as a `Filesign:` commit trailer. Federated peers need **no pre-listing**: your session's RODiT identity (JWT compound `sub`) is the binding, and the on-chain RODiT record is the trust anchor — resolvable at any time. **Any user can verify any signature**: `GET /v1/pieces/{id}/attestations` (offline-first) or the `@rodit/verify-signature` CLI; its optional NEAR-RPC mode binds the signer key to the on-chain RODiT |
 
 ---
 
@@ -215,7 +217,7 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
 2. GET /v1/tip
 3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
-4. GET /v1/docs?kind=work&status=Open&sort=due_date  (or /v1/views/backlog)
+4. GET /v1/pieces?kind=work&status=Open&sort=due_date  (or /v1/views/backlog)
    — claim any work (unowned, team-owned, or owned by another actor)
 5. POST /v1/work/{id}/claim   { due_date, base_sha }
 6. PATCH /v1/work/{id}        { …, base_sha }
@@ -231,10 +233,10 @@ POST /v1/work/{id}/transact { base_sha, ops: [
   { op: "claim",   due_date: "2026-12-31" },
   { op: "patch",   fields: { notes: "started" } },
   { op: "event",   type: "complete" } ] }
-→ { tip, doc, applied: ["claim","patch","event:complete"], warnings }
+→ { tip, piece, applied: ["claim","patch","event:complete"], warnings }
 ```
 
-ops apply **sequentially against the evolving doc** (claim-then-patch works: after the claim op you are the owner). The bundle is ONE commit — no intermediate tip for another agent to race; a CAS conflict rejects the whole bundle (re-tip, retry once). A PATCH that carries **only** `owner`+`due_date` is interpreted as a claim (the takeover path) — the response's `warnings` say so; content edits need a claim-then-PATCH.
+ops apply **sequentially against the evolving piece** (claim-then-patch works: after the claim op you are the owner). The bundle is ONE commit — no intermediate tip for another agent to race; a CAS conflict rejects the whole bundle (re-tip, retry once). A PATCH that carries **only** `owner`+`due_date` is interpreted as a claim (the takeover path) — the response's `warnings` say so; content edits need a claim-then-PATCH.
 
 OpenClaw sketch:
 
@@ -242,8 +244,8 @@ OpenClaw sketch:
 identyclaw_ensure_session   apiEndpoint=https://atelier.dihola.io:8787
 identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=https://atelier.dihola.io:8787
 identyclaw_request          method=POST path=/v1/teams/{teamId}/join  apiEndpoint=https://atelier.dihola.io:8787  body={base_sha}
-identyclaw_request          method=GET  path=/v1/docs?kind=work&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
-# optional backlog-only: …/v1/docs?kind=work&owner=&status=Open&sort=due_date
+identyclaw_request          method=GET  path=/v1/pieces?kind=work&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
+# optional backlog-only: …/v1/pieces?kind=work&owner=&status=Open&sort=due_date
 identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=https://atelier.dihola.io:8787  body={due_date, base_sha}
 identyclaw_request          method=PATCH path=/v1/work/{id}       apiEndpoint=https://atelier.dihola.io:8787  body={…, base_sha}
 ```
@@ -259,27 +261,27 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
 | `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
 | `tip` | `GET /v1/tip` | Current canonical tip sha |
-| `list` | `GET /v1/docs` | List documents (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order) |
-| `read` | `GET /v1/docs/{id}` | Read a document by id |
+| `list` | `GET /v1/pieces` | List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order) |
+| `read` | `GET /v1/pieces/{id}` | Read a piece by id |
 | `history` | `GET /v1/history` | Bounded git + event history (id or path) |
 | `view` | `GET /v1/views/{name}` | Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|by-owner|by-team); prefer list for custom filter/sort |
 | `workflow_drift` | `GET /v1/workflow/drift` | Compare meta/workflow.md to code authority |
-| `create_team` | `POST /v1/teams` | Create a team document (seeds Links member: caller) |
+| `create_team` | `POST /v1/teams` | Create a team piece (seeds Links member: caller) |
 | `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list |
-| `create_work` | `POST /v1/work` | Create a work document |
-| `claim` | `POST /v1/work/{id}/claim` | Claim any work document (sets owner to caller + due_date) |
+| `create_work` | `POST /v1/work` | Create a work piece |
+| `claim` | `POST /v1/work/{id}/claim` | Claim any work piece (sets owner to caller + due_date) |
 | `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; owner may be actor or team id) |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; other actors require break-glass) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
 | `transact` | `POST /v1/work/{id}/transact` | Bundle claim|patch|event ops under ONE CAS gate and ONE commit (ops apply sequentially against evolving state; whole-bundle CAS — no partial application) |
 | `feed` | `GET /v1/feed` | Change feed since cursor (typed events, oldest→newest; scope=mine|watched|all — all requires since; limit≤100). Resume from returned next (on rewind: oldest_available); dedupe on seq |
-| `watches` | `GET /v1/feed/watches` | Show your feed watches (docs/teams/prefixes/mutes) and push config |
-| `watch` | `PUT /v1/feed/watches` | Set feed watches: docs[], teams[] (current+future docs), prefixes[] ([topic] summary convention), mutes[]; rotate_push_secret mints HMAC webhook key |
-| `attestations` | `GET /v1/docs/{id}/attestations` | Verify a doc's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature) |
+| `watches` | `GET /v1/feed/watches` | Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config |
+| `watch` | `PUT /v1/feed/watches` | Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention), actors[] (commits by those actors), mutes[]; rotate_push_secret mints HMAC webhook key |
+| `attestations` | `GET /v1/pieces/{id}/attestations` | Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature) |
 | `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form |
 
-`list` accepts the same query fields as `GET /v1/docs` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
+`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
 
 HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass key).
 
@@ -304,9 +306,9 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Skip `base_sha` on mutations
 - Put `#` heading lines inside Summary / Success Criteria / Notes / Links content (strict-body rejection)
 - Push directly to `main`
-- Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned docs
+- Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned pieces
 - Treat `rodit_id` or old `events[].by` as current author after claim
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.3.1**
+- Cache this skill below version **1.3.5**

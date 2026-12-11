@@ -202,6 +202,14 @@ jobs:
               exit 1
             fi
 
+            TIER='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}'
+            if [ ! -f ${{ env.APP_DIR }}/config/${TIER}.json ]; then
+              echo "config/${TIER}.json missing; run init-atelier-app.sh on the host" >&2
+              exit 1
+            fi
+            chmod 755 ${{ env.APP_DIR }}/config || true
+            chmod 644 ${{ env.APP_DIR }}/config/*.json || true
+
             podman pod exists ${{ env.POD_NAME }} && podman pod rm -f ${{ env.POD_NAME }} || true
 
             podman pull ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
@@ -229,8 +237,11 @@ jobs:
               -e NODE_ENV='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}' \
               -e ATELIER_DATA_DIR=/data \
               -e ATELIER_PORT=${{ env.API_PORT }} \
+              -e ATELIER_CONFIG_DIR=/app/config \
+              -e NODE_CONFIG_DIR=/app/config \
               -v ${{ env.APP_DIR }}/data:/data:Z \
               -v ${{ env.APP_DIR }}/logs:/app/logs:Z \
+              -v ${{ env.APP_DIR }}/config:/app/config:Z,ro \
               ${{ env.REGISTRY }}/${{ env.APP_IMAGE_NAME }}:${{ github.sha }}
 
             podman run -d \

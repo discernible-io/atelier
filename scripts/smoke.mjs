@@ -36,11 +36,11 @@ const team = await api("POST", "/v1/teams", {
   success_criteria: "Ship reliable atelier instances",
   base_sha: tip0.sha,
 });
-console.log("team", team.doc.id);
+console.log("team", team.piece.id);
 
 const work = await api("POST", "/v1/work", {
   user: "alice",
-  team: team.doc.id,
+  team: team.piece.id,
   summary: "First work item",
   success_criteria: "Smoke test passes and item can be completed",
   notes: "",
@@ -49,27 +49,27 @@ const work = await api("POST", "/v1/work", {
 });
 console.log(
   "work (backlog)",
-  work.doc.id,
+  work.piece.id,
   "owner=",
-  JSON.stringify(work.doc.owner),
+  JSON.stringify(work.piece.owner),
 );
 
-const claimed = await api("POST", `/v1/work/${work.doc.id}/claim`, {
+const claimed = await api("POST", `/v1/work/${work.piece.id}/claim`, {
   due_date: "2099-01-15",
   base_sha: work.tip,
 });
-console.log("claimed", claimed.doc.owner, claimed.doc.due_date);
+console.log("claimed", claimed.piece.owner, claimed.piece.due_date);
 
 const active = await api("GET", "/v1/views/active");
 console.log(
   "active count",
-  active.docs.length,
-  active.docs.map((d) => d.id),
+  active.pieces.length,
+  active.pieces.map((d) => d.id),
 );
 
-const done = await api("POST", `/v1/work/${work.doc.id}/events/complete`, {
+const done = await api("POST", `/v1/work/${work.piece.id}/events/complete`, {
   base_sha: claimed.tip,
 });
-console.log("completed", done.doc.status, done.doc.close_reason);
+console.log("completed", done.piece.status, done.piece.close_reason);
 
 console.log("smoke ok");

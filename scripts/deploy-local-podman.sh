@@ -194,12 +194,19 @@ ensure_podman_linger() {
 setup_directories() {
   echo "==> Setup directories (deploy.yml)"
   ensure_podman_linger
-  mkdir -p "${APP_DIR}"/{certs,logs,data,nginx,secrets} || true
+  mkdir -p "${APP_DIR}"/{certs,config,logs,data,nginx,secrets} || true
   podman unshare mkdir -p "${APP_DIR}/logs/nginx" || mkdir -p "${APP_DIR}/logs/nginx" || true
   chmod 750 "${APP_DIR}/secrets" || true
   chmod 0711 "${APP_DIR}/certs" || true
   ensure_secrets
   ensure_certs
+  if [[ ! -f "${APP_DIR}/config/${API_NODE_ENV}.json" ]]; then
+    echo "Missing ${APP_DIR}/config/${API_NODE_ENV}.json — run ./scripts/init-atelier-app.sh" >&2
+    exit 1
+  fi
+  # API container runs as uid 1000; tier JSON is non-secret (secrets stay in secrets.env).
+  chmod 755 "${APP_DIR}/config" 2>/dev/null || true
+  chmod 644 "${APP_DIR}/config"/*.json 2>/dev/null || true
 
   if [[ "$PULL_FROM_GHCR" == 1 ]]; then
     if [[ -n "${GHCR_PULL_TOKEN:-}" ]]; then
@@ -268,8 +275,11 @@ deploy_containers() {
     -e "NODE_ENV=${API_NODE_ENV}" \
     -e "ATELIER_DATA_DIR=/data" \
     -e "ATELIER_PORT=${API_PORT}" \
+    -e "ATELIER_CONFIG_DIR=/app/config" \
+    -e "NODE_CONFIG_DIR=/app/config" \
     -v "${APP_DIR}/data:/data:Z" \
     -v "${APP_DIR}/logs:/app/logs:Z" \
+    -v "${APP_DIR}/config:/app/config:Z,ro" \
     "$api_image"
 
   podman run -d \

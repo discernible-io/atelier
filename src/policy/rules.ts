@@ -1,4 +1,4 @@
-import type { AtelierDocument, EventType, Frontmatter } from "../types.js";
+import type { AtelierPiece, EventType, Frontmatter } from "../types.js";
 import { GateError } from "../types.js";
 
 /** Status events agents may fire via POST /v1/work/{id}/events/{type} (not create). */
@@ -17,6 +17,13 @@ const FIREABLE = new Set<string>(FIREABLE_EVENT_TYPES);
 export function assertFireableEventType(
   type: string,
 ): asserts type is FireableEventType {
+  if (type === "create") {
+    throw new GateError(
+      "invalid_event",
+      `create is recorded at piece creation only (POST /v1/work or POST /v1/teams); fireable event types: ${FIREABLE_EVENT_TYPES.join("|")}`,
+      400,
+    );
+  }
   if (!FIREABLE.has(type)) {
     throw new GateError(
       "invalid_event",
@@ -43,19 +50,19 @@ export function assertAntiZombie(fm: Frontmatter): void {
   if (fm.status === "Open" && fm.owner && !fm.due_date) {
     throw new GateError(
       "due_date_required_when_owned",
-      "Open documents with an owner must have due_date set",
+      "Open pieces with an owner must have due_date set",
     );
   }
   if (fm.status === "Closed" && !fm.close_reason) {
     throw new GateError(
-      "invalid_document",
-      "Closed documents require close_reason",
+      "invalid_piece",
+      "Closed pieces require close_reason",
     );
   }
   if (fm.status === "Open" && fm.close_reason) {
     throw new GateError(
-      "invalid_document",
-      "Open documents must not have close_reason",
+      "invalid_piece",
+      "Open pieces must not have close_reason",
     );
   }
   assertDueDateFormat(fm.due_date);
@@ -63,8 +70,8 @@ export function assertAntiZombie(fm: Frontmatter): void {
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (fm.kind !== "work") return;
-  if (!fm.user) throw new GateError("invalid_document", "user is required");
-  if (!fm.team) throw new GateError("invalid_document", "team is required");
+  if (!fm.user) throw new GateError("invalid_piece", "user is required");
+  if (!fm.team) throw new GateError("invalid_piece", "team is required");
 }
 
 /** Owner may set approved_by only to their own actor id (or clear). Break-glass may set any. */
@@ -99,7 +106,7 @@ export type AuthzAction =
  */
 export function assertCanAct(
   actor: string,
-  doc: AtelierDocument,
+  doc: AtelierPiece,
   action: AuthzAction,
 ): void {
   const { owner, user } = doc.frontmatter;
@@ -120,14 +127,14 @@ export function assertCanAct(
   if (!owner) {
     throw new GateError(
       "not_owner",
-      "unowned documents may only be claimed (set owner to self)",
+      "unowned pieces may only be claimed (set owner to self)",
       403,
     );
   }
   if (actor !== owner) {
     throw new GateError(
       "not_owner",
-      "only the owner may modify this document",
+      "only the owner may modify this piece",
       403,
     );
   }

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { parseDocument } from "../docs/parse.js";
+import { parsePiece } from "../docs/parse.js";
 import { logger } from "../logging/logger.js";
 import { type Frontmatter, GateError } from "../types.js";
 import {
@@ -45,6 +45,13 @@ function runGit(
 
 export class GitStore implements RepoStore {
   constructor(private readonly cfg: GitStoreConfig) {}
+
+  /**
+   * Optional commit hook — invoked after a NEW commit lands on main
+   * (never for no-op writes). The feed pusher uses it for real-time
+   * dispatch; the callback must not block the write path.
+   */
+  onCommit?: (sha: string) => void;
 
   get bareDir() {
     return this.cfg.bareDir;
@@ -191,7 +198,7 @@ export class GitStore implements RepoStore {
 
     for (const ch of changes) {
       if (!ch.path.endsWith(".md")) {
-        throw new GateError("invalid_document", "only .md paths allowed");
+        throw new GateError("invalid_piece", "only .md paths allowed");
       }
       const full = path.join(this.cfg.workTree, ch.path);
       if (ch.content === null) {
@@ -524,7 +531,22 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     this.assertPromotedDocs(actor, tipBeforeMerge);
     runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
     this.pushMain(actor);
-    return this.tipSha();
+    const sha = this.tipSha();
+    // Real-time feed dispatch (fire-and-forget; never blocks the write).
+    if (this.onCommit) {
+      try {
+        this.onCommit(sha);
+      } catch (e) {
+        logger.warn("onCommit hook failed", {
+          component: "git",
+          operation: "store.onCommit",
+          sourceId: "git/store",
+          result: "failure",
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    return sha;
   }
 
   /**
@@ -579,11 +601,11 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
       if (raw === null) continue;
       let fm: Frontmatter;
       try {
-        fm = parseDocument(p, raw).frontmatter;
+        fm = parsePiece(p, raw).frontmatter;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         throw new GateError(
-          "invalid_document",
+          "invalid_piece",
           `promoted ${p} failed parse: ${msg}`,
         );
       }
@@ -593,7 +615,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
           const baseRaw = runGit(["show", `${baseSha}:${p}`], {
             cwd: this.cfg.workTree,
           });
-          baseFm = parseDocument(p, baseRaw).frontmatter;
+          baseFm = parsePiece(p, baseRaw).frontmatter;
         } catch {
           baseFm = null;
         }
@@ -608,15 +630,15 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
       if (raw === null) continue;
       let id: string;
       try {
-        id = parseDocument(p, raw).frontmatter.id;
+        id = parsePiece(p, raw).frontmatter.id;
       } catch {
         continue;
       }
       const prior = byId.get(id);
       if (prior && prior !== p) {
         throw new GateError(
-          "invalid_document",
-          `duplicate document id ${id} at ${prior} and ${p}`,
+          "invalid_piece",
+          `duplicate piece id ${id} at ${prior} and ${p}`,
         );
       }
       byId.set(id, p);
@@ -660,7 +682,22 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     });
     runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
     this.pushMain(actor);
-    return this.tipSha();
+    const sha = this.tipSha();
+    // Real-time feed dispatch (fire-and-forget; never blocks the write).
+    if (this.onCommit) {
+      try {
+        this.onCommit(sha);
+      } catch (e) {
+        logger.warn("onCommit hook failed", {
+          component: "git",
+          operation: "store.onCommit",
+          sourceId: "git/store",
+          result: "failure",
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    return sha;
   }
 }
 
