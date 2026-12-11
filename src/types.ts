@@ -21,6 +21,8 @@ export type AtelierEvent = {
   by: string;
   type: EventType;
   duplicate_of?: string;
+  /** What the mutation touched (recorded on claim/patch/handover entries). */
+  changed_fields?: string[];
 };
 
 export type Frontmatter = {

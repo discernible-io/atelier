@@ -24,7 +24,7 @@ import {
 } from "./docs/links.js";
 import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
 import { type ListPiecesQuery, filterAndSortPieces } from "./docs/query.js";
-import { pieceCommitHistory } from "./feed/project.js";
+import { diffChangedFields, pieceCommitHistory } from "./feed/project.js";
 import type { RepoStore } from "./git/types.js";
 import {
   GATE_CHANGELOG_ID,
@@ -668,7 +668,7 @@ export class AtelierService {
           },
           "claim",
           actor,
-          start.frontmatter.owner,
+          { fm: { ...fm }, body: { ...body } },
         );
         applied.push("claim");
       } else if (step.op === "patch") {
@@ -706,7 +706,7 @@ export class AtelierService {
           },
           "patch",
           actor,
-          start.frontmatter.owner,
+          { fm: { ...fm }, body: { ...body } },
         );
         if (f.team !== undefined && f.team !== start.frontmatter.team) {
           this.assertTeamExists(fm.team);
@@ -1018,19 +1018,25 @@ export class AtelierService {
     fm: Frontmatter,
     type: "claim" | "patch",
     actor: string,
-    prevOwner?: string,
+    prev?: { fm: Frontmatter; body: PieceBody } | null,
   ): Frontmatter {
     const ev: AtelierEvent = {
       at: new Date().toISOString(),
       by: actor,
       type:
         (type === "claim" || type === "patch") &&
-        prevOwner !== undefined &&
-        prevOwner !== "" &&
+        prev &&
+        prev.fm.owner !== "" &&
+        prev.fm.owner !== actor &&
         fm.owner !== "" &&
-        fm.owner !== prevOwner
+        fm.owner !== prev.fm.owner
           ? "handover"
           : type,
+      ...(prev
+        ? {
+            changed_fields: diffChangedFields(prev.fm, fm, prev.body, null),
+          }
+        : {}),
     };
     let events = [...fm.events, ev];
     if (events.length > 100) {
@@ -1575,7 +1581,7 @@ export class AtelierService {
       },
       "claim",
       actor,
-      doc.frontmatter.owner,
+      { fm: doc.frontmatter, body: doc.body },
     );
     assertAntiZombie(fm);
     const trailer = this.filesignTrailer(
@@ -1751,7 +1757,7 @@ export class AtelierService {
       },
       "patch",
       actor,
-      doc.frontmatter.owner,
+      { fm: doc.frontmatter, body: doc.body },
     );
 
     if (!breakglass && !doc.frontmatter.owner) {

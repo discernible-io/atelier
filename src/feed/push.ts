@@ -168,10 +168,18 @@ export class FeedPusher {
   }
 
   private saveState(state: PushState): void {
+    // The outcomes LEDGER is append-only bookkeeping: a cursor-only save
+    // (idle tick) must never erase it — the 1.6.1/1.7.0 telemetry guarantee
+    // is persistence, not just the write (the wipe bug: idle ticks dropped
+    // the outcomes key, blinding watchers despite confirmed deliveries).
+    const merged: PushState = { ...state };
+    if (!merged.outcomes) {
+      merged.outcomes = this.loadState().outcomes ?? {};
+    }
     fs.mkdirSync(this.deps.stateDir, { recursive: true });
     fs.writeFileSync(
       this.stateFile(),
-      `${JSON.stringify(state, null, 2)}\n`,
+      `${JSON.stringify(merged, null, 2)}\n`,
       "utf8",
     );
   }
@@ -202,7 +210,27 @@ export class FeedPusher {
     if (tip === lastSha) {
       // Persist the starting point, or the next tick would again see no
       // state and start "from now", silently skipping commits in between.
-      this.saveState({ lastSha: tip });
+      // Observability (1.7.2): the arming tick records matched=0 so the
+      // watcher sees "armed and matching, nothing yet" instead of void.
+      for (const actor of actors) {
+        state.outcomes ??= {};
+        state.outcomes[actor] = [
+          {
+            at: new Date().toISOString(),
+            ok: true,
+            delivered: 0,
+            mode: this.deliveryMode(
+              actor,
+              watches.get(actor),
+              watches.getSecret(actor),
+            ),
+            causeCode: "ok" as const,
+            peerStatus: "matched=0 window=0 (armed)",
+          },
+          ...(state.outcomes[actor] ?? []),
+        ].slice(0, 10);
+      }
+      this.saveState({ lastSha: tip, outcomes: state.outcomes });
       return [];
     }
 

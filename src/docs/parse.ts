@@ -54,6 +54,9 @@ function parseEvents(raw: unknown): AtelierEvent[] {
       by: asString(row.by),
       type: asString(row.type) as AtelierEvent["type"],
       ...(row.duplicate_of ? { duplicate_of: asString(row.duplicate_of) } : {}),
+      ...(Array.isArray(row.changed_fields)
+        ? { changed_fields: row.changed_fields.map(String) }
+        : {}),
     };
   });
 }

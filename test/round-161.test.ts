@@ -394,3 +394,87 @@ test("S2 (root-caused): the BATCH create path warns too (route parity)", async (
     `batch create must warn: ${second.warnings}`,
   );
 });
+
+test("1.7.2: the push outcomes ledger SURVIVES idle ticks (wipe regression)", async () => {
+  freshRoot();
+  const { service } = setup();
+  // Build a minimal harness directly (watch store + pusher on this store).
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "push-ledger-"));
+  const { WatchStore } = await import("../src/store/watches.js");
+  const { FeedPusher } = await import("../src/feed/push.js");
+  const watches = new WatchStore(path.join(tmp, "watches"));
+  const pusher = new FeedPusher({
+    store: service.repo,
+    watches,
+    listPieces: () => service.listAll(),
+    stateDir: path.join(tmp, "feed-push"),
+    intervalMs: 3_600_000,
+  });
+  // Arm a loopback https receiver that ACCEPTS.
+  const { createServer } = await import("node:http");
+  const receiver = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"ok":true}');
+  });
+  await new Promise<void>((r) => receiver.listen(0, "127.0.0.1", () => r()));
+  const port = (receiver.address() as { port: number }).port;
+  await watches.set("alice", {
+    pieces: [],
+    teams: ["atelier"],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: { endpoint: `http://127.0.0.1:${port}/hook` }, // loopback exception
+  });
+  await watches.rotateSecret("alice");
+
+  // Commit something watched → tick delivers → outcome recorded.
+  service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "ledger survival probe",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  await pusher.tick();
+  const afterDeliver = pusher.pushInfo("alice");
+  assert.ok(afterDeliver.recent.length >= 1, "delivery outcome recorded");
+
+  // Idle ticks (tip unchanged) must NOT wipe the ledger — the wipe bug:
+  // saveState({lastSha}) dropped outcomes, blinding watchers on the NEXT read.
+  await pusher.tick();
+  await pusher.tick();
+  const afterIdle = pusher.pushInfo("alice");
+  assert.ok(afterIdle.recent.length >= 1, "ledger survives idle ticks");
+
+  pusher.stop();
+  receiver.closeAllConnections?.();
+  receiver.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("1.7.2: handover events[] entries carry changed_fields", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "s",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+  service.patch("bob", {
+    id,
+    base_sha: service.tip(),
+    owner: "bob",
+    due_date: "2099-02-02",
+  });
+  const evs = service.get(id).frontmatter.events;
+  const claim = evs.find((e) => e.type === "claim");
+  assert.deepEqual(claim?.changed_fields, ["owner", "due_date"]);
+  const handover = evs.find((e) => e.type === "handover");
+  assert.ok(handover, "takeover recorded as handover");
+  assert.deepEqual(handover.changed_fields, ["owner", "due_date"]);
+});

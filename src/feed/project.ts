@@ -117,11 +117,11 @@ function parseFm(
   }
 }
 
-function diffChangedFields(
+export function diffChangedFields(
   prev: Frontmatter | null,
   next: Frontmatter,
   prevBody: PieceBody | null,
-  nextBody: PieceBody,
+  nextBody: PieceBody | null,
 ): string[] {
   const fields: string[] = [];
   const scalarKeys: (keyof Frontmatter)[] = [

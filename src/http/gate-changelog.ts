@@ -11,6 +11,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.2": [
+    "PUSH TELEMETRY PERSISTENCE (the darkness root cause): the outcomes ledger is append-only — idle ticks (no new commits) no longer wipe it; the ARMING tick records matched=0 ('armed and matching, nothing yet'). Watchers see their delivery history survive across reads.",
+    "handover events[] entries carry changed_fields (they were stripped on the write->read round-trip; commits[] always had them).",
+    "The S2 matcher rule is regression-tested per documented clause; the disputed actor-dependent reports were against pre-deploy gates (side-by-side repro data in the wishlist piece).",
+  ],
   "1.7.1": [
     "CRITICAL FIX: field-validation ran AFTER the mutation executed on every route — a junk-field request got 400 INVALID_FIELD for a write that had ALREADY COMMITTED (lying-400 -> double-execution on retry). Validation is now the first thing every mutation does; a rejected request leaves NO trace (tip unchanged — regression-tested).",
     "S2 root-caused: the duplicate warning was ROUTE-dependent — batch creates dropped it (only POST /v1/work had it). Route parity shipped: batch create_work warns too (same matcher: same team + Open + normalized exact or first-10-chars substring; names the OTHER piece).",
