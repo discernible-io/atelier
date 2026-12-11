@@ -35,6 +35,32 @@ export function assertFireableEventType(
 
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Boot-seeded system team — membership-exempt (every allowlisted actor is implicitly a member). */
+export const SYSTEM_TEAM_ID = "atelier";
+
+/**
+ * Claiming is team-scoped: the claimant must be on the team's Links roster
+ * (or claim within the membership-exempt system team). Joining is the only
+ * ceremony, and it is self-service. Operator decision 12-11 (wishlist item
+ * 20): keep join-before-claim — it closes the drive-by takeover hole.
+ */
+export function assertCanClaimWork(
+  actor: string,
+  fm: Frontmatter,
+  teamMembers: string[] | undefined,
+): void {
+  if (fm.team === SYSTEM_TEAM_ID) return;
+  // No team piece on disk (bootstrap repositories) — membership cannot be
+  // verified, so we do not invent a veto here. assertTeamExists gates creation.
+  if (teamMembers === undefined) return;
+  if (teamMembers.includes(actor)) return;
+  throw new GateError(
+    "not_team_member",
+    `only team members may claim: join team ${fm.team} first (POST /v1/teams/${fm.team}/join)`,
+    403,
+  );
+}
+
 export function assertDueDateFormat(due: string | null): void {
   if (due === null) return;
   if (!DUE_RE.test(due)) {

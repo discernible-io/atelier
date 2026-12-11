@@ -74,6 +74,7 @@ export type GateErrorCode =
   | "invalid_due_date"
   | "unknown_actor"
   | "unknown_team"
+  | "not_team_member"
   | "workflow_drift"
   | "idempotency_conflict"
   | "invalid_signature";

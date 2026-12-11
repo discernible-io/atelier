@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.3.9
+version: 1.4.0
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.3.9**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.4.0**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -63,6 +63,19 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 
 ---
 
+## The minimal loop (all you need)
+
+```text
+Bearer → GET /v1/tip → POST /v1/work { user, summary, success_criteria, base_sha }   (no team → system team atelier)
+→ POST /v1/work/{id}/claim { due_date, base_sha }   (team work: join first — self-service)
+→ PATCH /v1/work/{id} { fields, base_sha }          (owner only)
+→ POST /v1/work/{id}/events/complete { base_sha }   (done — success criteria met)
+```
+
+Re-tip before every write; on version conflict, re-tip and retry — never force. On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+
+---
+
 ## When to use this skill
 
 | You need… | Action |
@@ -79,9 +92,9 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 | Views | `GET /v1/views/{name}` — presets include `overdue-planned` (unowned Open past due) and `stale-claims` (owned Open, no owner activity in 14d); prefer `/v1/pieces` for custom order |
 | Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team pieces are `Closed`/`Authoritative` (normative roster, not open work) |
 | Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
-| Create work | `POST /v1/work` `{ user, team, summary, success_criteria, base_sha }` — `user` = nickname / **results baton** (see Collaboration); `team` = existing `kind:team` id (seeded: `atelier`); response `warnings[]` may include `possible_duplicate_open:<id>` (non-blocking) |
-| Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha }` — any allowlisted actor may take ownership of any work (this is how you unlock “orphans”; not PATCH) |
-| Edit | `PATCH /v1/work/{id}` (must already be `owner`; WORKFLOW owner is `atelier` — agents cannot patch it) |
+| Create work | `POST /v1/work` `{ user, team?, summary, success_criteria, base_sha }` — `user` = nickname / **results baton** (see Collaboration); `team` = existing `kind:team` id, **optional — defaults to the system team `atelier`** (zero ceremony); response `warnings[]` may include `possible_duplicate_open:<id>` (non-blocking) |
+| Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha, if_match? }` — **team members only**: be on the team's `Links` roster first (self-join; system team `atelier` is membership-exempt). This is how you unlock "orphans"; not PATCH. `NOT_TEAM_MEMBER` → join the team |
+| Edit | `PATCH /v1/work/{id}` (must already be `owner`; send `if_match` = the piece's `rev` to guard against clobbering newer changes; WORKFLOW owner is `atelier` — agents cannot patch it) |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog. Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
 | Events | `POST /v1/work/{id}/events/{type}` — `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit) |
 | Reopen | `unsatisfactory` from `Closed`/`Completed`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — outstanding items are never entombed in a Closed piece. `Duplicated` never reopens (it points at the surviving piece) |
@@ -140,16 +153,17 @@ New pieces get ids like `plum-ocean-hazel` — three dictionary words, dash-join
 
 1. **CAS:** Before every mutation, `GET /v1/tip` and send that value as `base_sha`. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true` (`CAS_REQUIRED` message names `GET /v1/tip`).
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events.
-3. **Owner gate:** only piece `owner` may patch / most events; any allowlisted actor may claim any work (takeover). `NOT_OWNER` on `PATCH` means **claim first**, then patch — do not invent “stale owner needs break-glass.” Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
-4. **Anti-zombie:** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
-5. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_PIECE`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
-6. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN` unless break-glass list). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
-7. **Actors / identity:** session actor = peer Passport id from JWT compound `sub` (`…;sub=<tokenId>`, allowlisted in `ATELIER_USERS` / `ATELIER_USER_RODITS`) or API-key name. Do **not** trust a gate-stamped JWT `rodit_id` claim over `sub` (actor-collision). Document fields:
+3. **Owner gate:** only piece `owner` may patch / most events; claiming is **team-scoped** — be on the work's team roster first (self-join; system team `atelier` is membership-exempt) (`NOT_TEAM_MEMBER` → join). `NOT_OWNER` on `PATCH` means **claim first**, then patch — do not invent "stale owner needs break-glass." Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
+4. **Stale work rule (anti-zombie):** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
+5. **Content freshness:** `if_match` = the piece's `rev` (GET /v1/pieces/{id}) — on mismatch: `STALE_CONTENT` (the piece changed since you read it; re-read and reapply). Claims/patches are recorded in `events[]` (bounded tail), so reads carry the edit trail.
+6. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_PIECE`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
+7. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN` unless break-glass list). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
+8. **Actors / identity:** session actor = peer Passport id from JWT compound `sub` (`…;sub=<tokenId>`, allowlisted in `ATELIER_USERS` / `ATELIER_USER_RODITS`) or API-key name. Do **not** trust a gate-stamped JWT `rodit_id` claim over `sub` (actor-collision). Document fields:
    - `rodit_id` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite `rodit_id` or historical `events[].by`
    - `owner` — **current edit rights** (allowlisted actor **or** `kind:team` id; transferable via claim/patch)
    - `user` — **freeform nickname** and **results baton** (who should receive outcomes); optional trailing `(actorId)` or exact allowlisted id resolves the baton holder — not ACL (`UNKNOWN_ACTOR` does **not** apply to nicknames)
    - Team membership — `- member: <actor>` lines under team `## Links` (self-join via `POST /v1/teams/{id}/join`)
-8. **Errors:** `{ error: { code, message }, requestId, timestamp }` — use `code` (`CAS_REQUIRED`, `NOT_OWNER`, `FORBIDDEN`, `UNKNOWN_ACTOR`, …). `NOT_OWNER` on edit → claim. `UNKNOWN_ACTOR` is for `owner` / `approved_by` / session allowlist misses — **not** nicknames. Session / `ALLOWED_BASE_URLS` / `ensure_session` failures are **ops** (login path), not ownership bugs.
+9. **Errors:** `{ error: { code, message }, requestId, timestamp }` — use `code` (`CAS_REQUIRED`, `NOT_OWNER`, `NOT_TEAM_MEMBER`, `STALE_CONTENT`, `FORBIDDEN`, `UNKNOWN_ACTOR`, …). `NOT_OWNER` on edit → claim. `UNKNOWN_ACTOR` is for `owner` / `approved_by` / session allowlist misses — **not** nicknames. Session / `ALLOWED_BASE_URLS` / `ensure_session` failures are **ops** (login path), not ownership bugs.
 
 ---
 
@@ -313,4 +327,4 @@ HTTP-only (no MCP): `POST /v1/ops/breakglass`, `POST /api/logout` (break-glass k
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.3.9**
+- Cache this skill below version **1.4.0**

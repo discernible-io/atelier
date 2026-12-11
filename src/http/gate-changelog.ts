@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.4.0": [
+    "Team-scoped claiming (operator decision 12-11, wishlist item 20 — cycles concept dropped, this kept): claiming and PATCH owner-transfer require membership in the work's team roster — join first (self-service). System team atelier is membership-exempt and POST /v1/work team is now OPTIONAL (defaults to atelier) — zero-ceremony simple work.",
+    "Sandbox team seeded at boot (id sandbox) — probes and webhook tests land there, not on live docs.",
+    "Minimal-loop skill section at the top: tip → create → claim → patch → complete is the whole product; the rest is opt-in structure.",
+    "Boot repairs are feed-visible per concern: workflow mirror, system teams, and team repairs each land as their own commit.",
+  ],
   "1.3.9": [
     'Bug fix (P0): unsatisfactory is baton-aware — the baton holder resolved from the freeform user nickname ("Nickname (actorId)") may fire unsatisfactory without being the owner.',
     "Bug fix (P1): lost-update clobber — mutations now sync + re-read fresh state before computing the write (a stale-content PATCH can no longer commit over newer changes with a passing CAS). Claims and patches are recorded in the piece events[] (bounded tail: first event + last 99), so piece reads carry the ownership/edit trail.",

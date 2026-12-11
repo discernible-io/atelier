@@ -291,10 +291,18 @@ test("list docs filter and sort", async () => {
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(w2.status, 201);
+  // Claiming is team-scoped: bob joins (self-service) before claiming.
+  const bobJoin = await api(
+    "POST",
+    `/v1/teams/${team.json.piece.id}/join`,
+    { base_sha: w2.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(bobJoin.status, 200);
   const claim2 = await api(
     "POST",
     `/v1/work/${w2.json.piece.id}/claim`,
-    { due_date: "2099-01-01", base_sha: w2.json.tip },
+    { due_date: "2099-01-01", base_sha: bobJoin.json.tip },
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(claim2.status, 200);
@@ -401,7 +409,7 @@ test("proposals list is scoped; cross-actor promote forbidden", async () => {
   assert.equal(promote.json.error.code, "FORBIDDEN");
 });
 
-test("open claim takeover and owner-gated edit", async () => {
+test("team-scoped claim takeover and owner-gated edit", async () => {
   const tip = await api("GET", "/v1/tip");
   const team = await api("POST", "/v1/teams", {
     name: "squad",
@@ -436,11 +444,29 @@ test("open claim takeover and owner-gated edit", async () => {
   assert.equal(toTeam.status, 200);
   assert.equal(toTeam.json.piece.owner, team.json.piece.id);
 
-  // Any allowlisted actor may claim without joining the team.
-  const bobClaim = await api(
+  // Claiming is team-scoped: bob must join first (self-service).
+  const bobDenied = await api(
     "POST",
     `/v1/work/${work.json.piece.id}/claim`,
     { due_date: "2099-07-01", base_sha: toTeam.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(bobDenied.status, 403);
+  assert.equal(bobDenied.json.error.code, "NOT_TEAM_MEMBER");
+
+  const join = await api(
+    "POST",
+    `/v1/teams/${team.json.piece.id}/join`,
+    { base_sha: toTeam.json.tip },
+    { authorization: "Bearer bob-dev-key" },
+  );
+  assert.equal(join.status, 200);
+  assert.match(join.json.piece.links || "", /- member: bob/);
+
+  const bobClaim = await api(
+    "POST",
+    `/v1/work/${work.json.piece.id}/claim`,
+    { due_date: "2099-07-01", base_sha: join.json.tip },
     { authorization: "Bearer bob-dev-key" },
   );
   assert.equal(bobClaim.status, 200);
@@ -465,15 +491,6 @@ test("open claim takeover and owner-gated edit", async () => {
   );
   assert.equal(bobPatch.status, 200);
   assert.equal(bobPatch.json.piece.summary, "bob owns it");
-
-  const join = await api(
-    "POST",
-    `/v1/teams/${team.json.piece.id}/join`,
-    { base_sha: bobPatch.json.tip },
-    { authorization: "Bearer bob-dev-key" },
-  );
-  assert.equal(join.status, 200);
-  assert.match(join.json.piece.links || "", /- member: bob/);
 });
 
 test("health and openapi", async () => {

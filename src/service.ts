@@ -19,6 +19,7 @@ import {
   appendReciprocalLink,
   hasMember,
   memberLine,
+  parseMembers,
   removeReciprocalLink,
 } from "./docs/links.js";
 import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
@@ -41,9 +42,11 @@ import {
 } from "./policy/events.js";
 import {
   type FireableEventType,
+  SYSTEM_TEAM_ID,
   assertAntiZombie,
   assertApprovedByActor,
   assertCanAct,
+  assertCanClaimWork,
   assertWorkRequiredFields,
   closedEditWarning,
   isActive,
@@ -85,7 +88,8 @@ export type ServiceOptions = {
 
 export type CreateWorkInput = {
   user: string;
-  team: string;
+  /** Optional — defaults to the membership-exempt system team (id "atelier"). */
+  team?: string;
   owner?: string;
   due_date?: string | null;
   inspired_by?: string | null;
@@ -351,6 +355,12 @@ export class AtelierService {
       const current = { path: start.path, frontmatter: fm, body, raw: "" };
       if (step.op === "claim") {
         assertCanAct(actor, current, "claim_self");
+        const team = this.findTeam(fm.team);
+        assertCanClaimWork(
+          actor,
+          fm,
+          team ? parseMembers(team.body.links) : undefined,
+        );
         if (!step.due_date) {
           throw new GateError("invalid_due_date", "claim op requires due_date");
         }
@@ -396,6 +406,20 @@ export class AtelierService {
         );
         if (f.team !== undefined && f.team !== start.frontmatter.team) {
           this.assertTeamExists(fm.team);
+        }
+        // Owner takeover via patch: incoming owner must be a team member
+        // (same rule as claim; team-id owners and the system team exempt).
+        if (
+          fm.owner &&
+          fm.owner !== start.frontmatter.owner &&
+          !this.findTeam(fm.owner)
+        ) {
+          const team = this.findTeam(fm.team);
+          assertCanClaimWork(
+            fm.owner,
+            fm,
+            team ? parseMembers(team.body.links) : undefined,
+          );
         }
         body = {
           summary: f.summary ?? body.summary,
@@ -839,7 +863,12 @@ export class AtelierService {
     if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
 
     const user = typeof input.user === "string" ? input.user.trim() : "";
-    const team = typeof input.team === "string" ? input.team.trim() : "";
+    // Zero-ceremony default: simple work needs no team setup — land on the
+    // membership-exempt system team unless a concrete team is given.
+    const team =
+      typeof input.team === "string" && input.team.trim()
+        ? input.team.trim()
+        : AtelierService.SYSTEM_TEAM_ID;
     const summary =
       typeof input.summary === "string" ? input.summary.trim() : "";
     const successCriteria =
@@ -848,9 +877,6 @@ export class AtelierService {
         : "";
     if (!user) {
       throw new GateError("invalid_piece", "user is required", 400);
-    }
-    if (!team) {
-      throw new GateError("invalid_piece", "team is required", 400);
     }
     if (!summary) {
       throw new GateError("invalid_piece", "summary is required", 400);
@@ -1081,6 +1107,12 @@ export class AtelierService {
       );
     }
     assertCanAct(actor, doc, "claim_self");
+    const team = this.findTeam(doc.frontmatter.team);
+    assertCanClaimWork(
+      actor,
+      doc.frontmatter,
+      team ? parseMembers(team.body.links) : undefined,
+    );
     this.checkContentFreshness(doc, if_match);
     const fm = this.recordEvent(
       {
@@ -1208,6 +1240,21 @@ export class AtelierService {
 
     if (input.team !== undefined && input.team !== doc.frontmatter.team) {
       this.assertTeamExists(fm.team);
+    }
+    // Owner takeover via patch: the incoming owner must be a team member
+    // (same rule as claim; team-id owners and the system team exempt).
+    if (
+      !breakglass &&
+      fm.owner &&
+      fm.owner !== doc.frontmatter.owner &&
+      !this.findTeam(fm.owner)
+    ) {
+      const team = this.findTeam(fm.team);
+      assertCanClaimWork(
+        fm.owner,
+        fm,
+        team ? parseMembers(team.body.links) : undefined,
+      );
     }
 
     if (fm.kind === "work") {
@@ -1441,8 +1488,11 @@ export class AtelierService {
     return this.store.listProposalRefs(actorFilter);
   }
 
-  /** System team id referenced by the seeded WORKFLOW piece. */
-  static readonly SYSTEM_TEAM_ID = "atelier";
+  /** System team id referenced by the seeded WORKFLOW piece (membership-exempt). */
+  static readonly SYSTEM_TEAM_ID = SYSTEM_TEAM_ID;
+
+  /** Boot-seeded scratch team — probes land here, not on live docs. */
+  static readonly SANDBOX_TEAM_ID = "sandbox";
 
   /** Teams and WORKFLOW are normative pieces (Closed/Authoritative). */
   private static isAuthoritativeClosed(fm: Frontmatter): boolean {
@@ -1458,39 +1508,42 @@ export class AtelierService {
   }
 
   ensureWorkflowMirror(actor: string, base_sha: string): string {
-    const existing = this.store.readFile("meta/workflow.md");
-    const changes: { path: string; content: string }[] = [];
-    const reasons: string[] = [];
+    // Boot repairs are feed-visible writes — one commit per concern, so the
+    // feed shows each repair as its own event (migrations are writes too).
+    let sha = base_sha;
 
-    if (!existing) {
-      const fm: Frontmatter = {
-        id: "WORKFLOW",
-        kind: "workflow",
-        status: "Closed",
-        close_reason: "Authoritative",
-        rodit_id: "atelier",
-        owner: "atelier",
-        user: "atelier",
-        team: AtelierService.SYSTEM_TEAM_ID,
-        due_date: null,
-        approved_by: null,
-        inspired_by: null,
-        duplicate_of: null,
-        events: [],
-      };
-      const body: PieceBody = {
-        summary:
-          "Normative mirror of the atelier state machine (authority: gate code).",
-        successCriteria: formatWorkflowMirrorSuccessCriteria(),
-        notes: formatWorkflowMirrorNotes(),
-        links: "",
-      };
-      changes.push({
-        path: "meta/workflow.md",
-        content: renderPiece(fm, body),
-      });
-      reasons.push("seed workflow mirror");
-    } else {
+    // 1. Workflow mirror: seed, drift-repair, or re-seal Authoritative.
+    const existing = this.store.readFile("meta/workflow.md");
+    const wfChange = (() => {
+      if (!existing) {
+        const fm: Frontmatter = {
+          id: "WORKFLOW",
+          kind: "workflow",
+          status: "Closed",
+          close_reason: "Authoritative",
+          rodit_id: "atelier",
+          owner: "atelier",
+          user: "atelier",
+          team: AtelierService.SYSTEM_TEAM_ID,
+          due_date: null,
+          approved_by: null,
+          inspired_by: null,
+          duplicate_of: null,
+          events: [],
+        };
+        const body: PieceBody = {
+          summary:
+            "Normative mirror of the atelier state machine (authority: gate code).",
+          successCriteria: formatWorkflowMirrorSuccessCriteria(),
+          notes: formatWorkflowMirrorNotes(),
+          links: "",
+        };
+        return {
+          path: "meta/workflow.md",
+          content: renderPiece(fm, body),
+          reason: "seed workflow mirror",
+        };
+      }
       const doc = parsePiece("meta/workflow.md", existing);
       const findings = checkWorkflowDrift(
         `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
@@ -1499,56 +1552,103 @@ export class AtelierService {
       const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
         doc.frontmatter,
       );
-      if (driftErrors.length || needsAuthoritative) {
-        const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
+      if (!driftErrors.length && !needsAuthoritative) return null;
+      const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
+        ...doc.frontmatter,
+        rodit_id: this.stableRoditId({
           ...doc.frontmatter,
-          rodit_id: this.stableRoditId({
-            ...doc.frontmatter,
-            owner: doc.frontmatter.owner || "atelier",
-          }),
           owner: doc.frontmatter.owner || "atelier",
-          user: doc.frontmatter.user || "atelier",
-          team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
-          approved_by: doc.frontmatter.approved_by ?? null,
+        }),
+        owner: doc.frontmatter.owner || "atelier",
+        user: doc.frontmatter.user || "atelier",
+        team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
+        approved_by: doc.frontmatter.approved_by ?? null,
+      });
+      const body: PieceBody = {
+        summary:
+          doc.body.summary ||
+          "Normative mirror of the atelier state machine (authority: gate code).",
+        successCriteria: driftErrors.length
+          ? formatWorkflowMirrorSuccessCriteria()
+          : doc.body.successCriteria,
+        notes: driftErrors.length
+          ? formatWorkflowMirrorNotes()
+          : doc.body.notes,
+        links: doc.body.links ?? "",
+      };
+      return {
+        path: "meta/workflow.md",
+        content: renderPiece(fm, body),
+        reason: driftErrors.length
+          ? "repair workflow mirror drift"
+          : "close WORKFLOW as Authoritative",
+      };
+    })();
+    if (wfChange) {
+      sha = this.store.writeFiles(
+        [{ path: wfChange.path, content: wfChange.content }],
+        wfChange.reason,
+        actor,
+        sha,
+      );
+    }
+
+    // 2. System teams (own commit): atelier (membership-exempt default) and
+    //    sandbox (probes land here, not on live docs).
+    const systemTeams: {
+      id: string;
+      summary: string;
+      criteria: string;
+      notes: string;
+    }[] = [
+      {
+        id: AtelierService.SYSTEM_TEAM_ID,
+        summary: "System team for the atelier workshop gate.",
+        criteria:
+          "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
+        notes: "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
+      },
+      {
+        id: AtelierService.SANDBOX_TEAM_ID,
+        summary: "Sandbox team — probe here, not on live docs.",
+        criteria:
+          "Webhook tests, claim probes, and scratch writes land here; live wishlists and docs are never clobbered by test writes.",
+        notes:
+          "Seeded by ensureWorkflowMirror; pieces here are expected to be abandoned freely.",
+      },
+    ];
+    const teamChanges: { path: string; content: string }[] = [];
+    for (const t of systemTeams) {
+      const teamPath = pathFor("team", t.id);
+      if (!this.store.readFile(teamPath)) {
+        teamChanges.push({
+          path: teamPath,
+          content: this.renderSystemTeam(t.id, t.summary, t.criteria, t.notes),
         });
-        const body: PieceBody = {
-          summary:
-            doc.body.summary ||
-            "Normative mirror of the atelier state machine (authority: gate code).",
-          successCriteria: driftErrors.length
-            ? formatWorkflowMirrorSuccessCriteria()
-            : doc.body.successCriteria,
-          notes: driftErrors.length
-            ? formatWorkflowMirrorNotes()
-            : doc.body.notes,
-          links: doc.body.links ?? "",
-        };
-        changes.push({
-          path: "meta/workflow.md",
-          content: renderPiece(fm, body),
-        });
-        reasons.push(
-          driftErrors.length
-            ? "repair workflow mirror drift"
-            : "close WORKFLOW as Authoritative",
-        );
       }
     }
-
-    const teamPath = pathFor("team", AtelierService.SYSTEM_TEAM_ID);
-    if (!this.store.readFile(teamPath)) {
-      changes.push({
-        path: teamPath,
-        content: this.renderSystemTeam(),
-      });
-      reasons.push("seed system team atelier");
+    if (teamChanges.length) {
+      sha = this.store.writeFiles(
+        teamChanges,
+        `seed system teams ${systemTeams.map((t) => t.id).join("+")}`,
+        actor,
+        sha,
+      );
     }
 
-    // Normative repair: teams Closed/Authoritative; orphaned owners → gate.
+    // 3. Normative team repair (own commit): teams Closed/Authoritative;
+    //    orphaned owners → gate.
+    const repairChanges: { path: string; content: string }[] = [];
+    const repairReasons: string[] = [];
     for (const doc of this.listAll()) {
       if (doc.frontmatter.kind !== "team") continue;
-      // Skip if we already queued a write for this path (fresh system team).
-      if (changes.some((c) => c.path === doc.path)) continue;
+      if (repairChanges.some((c) => c.path === doc.path)) continue;
+      if (
+        systemTeams.some((t) => t.id === doc.frontmatter.id) &&
+        !this.store.readFile(pathFor("team", doc.frontmatter.id))
+      ) {
+        continue; // fresh system team queued above
+      }
       const orphan = this.repairOrphanedTeamOwner(doc.frontmatter);
       const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
         orphan.fm,
@@ -1558,25 +1658,29 @@ export class AtelierService {
         ...orphan.fm,
         rodit_id: this.stableRoditId(orphan.fm),
       });
-      changes.push({
+      repairChanges.push({
         path: doc.path,
         content: renderPiece(fm, doc.body),
       });
       if (orphan.repaired) {
-        reasons.push(
+        repairReasons.push(
           `reassign orphaned team ${doc.frontmatter.id} owner to ${AtelierService.SYSTEM_TEAM_ID}`,
         );
       }
       if (needsAuthoritative) {
-        reasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
+        repairReasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
       }
     }
+    if (repairChanges.length) {
+      sha = this.store.writeFiles(
+        repairChanges,
+        repairReasons.join("; "),
+        actor,
+        sha,
+      );
+    }
 
-    if (!changes.length) return this.tip();
-    const message = reasons.length
-      ? reasons.join("; ")
-      : "seed workflow mirror";
-    return this.store.writeFiles(changes, message, actor, base_sha);
+    return sha;
   }
 
   /**
@@ -1652,8 +1756,12 @@ export class AtelierService {
     );
   }
 
-  private renderSystemTeam(): string {
-    const id = AtelierService.SYSTEM_TEAM_ID;
+  private renderSystemTeam(
+    id = AtelierService.SYSTEM_TEAM_ID,
+    summary = "System team for the atelier workshop gate.",
+    criteria = "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
+    notes = "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
+  ): string {
     const fm: Frontmatter = {
       id,
       kind: "team",
@@ -1676,10 +1784,9 @@ export class AtelierService {
       ],
     };
     const body: PieceBody = {
-      summary: "System team for the atelier workshop gate.",
-      successCriteria:
-        "Exists so WORKFLOW and bootstrap work can reference team:atelier.",
-      notes: "Seeded by ensureWorkflowMirror; id is fixed (not a ULID).",
+      summary,
+      successCriteria: criteria,
+      notes,
       links: memberLine("atelier"),
     };
     return renderPiece(fm, body);
