@@ -1845,9 +1845,9 @@ export class AtelierService {
     const updated = parsePiece(path, this.readRequired(path));
     // I1 matrix: takeover via PATCH — the FORMER owner keeps the thread
     // (same guarantee as claim; takeover notification is contractual).
+    // Fires on operator-override handovers too (that IS the handover path).
     const prevOwner = doc.frontmatter.owner;
     if (
-      !breakglass &&
       prevOwner &&
       prevOwner !== actor &&
       !this.findTeam(prevOwner) &&

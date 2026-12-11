@@ -567,3 +567,49 @@ test("1.7.3: feed limit validation (bug 13) — garbage limits 400", async () =>
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("1.7.4: former-owner auto-subscribe fires on operator handovers (PATCH path)", async () => {
+  freshRoot();
+  const { service } = setup();
+  const { WatchStore } = await import("../src/store/watches.js");
+  const { FeedPusher } = await import("../src/feed/push.js");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fos-"));
+  const watches = new WatchStore(path.join(tmp, "watches"));
+  // Wire the watch store INTO the service (the setup's service has none).
+  (service as unknown as { opts: { watches: WatchStore } }).opts.watches =
+    watches;
+
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "handover probe",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+
+  // Operator override hands the piece to bob (breakglass handover path).
+  service.patch(
+    "breakglass",
+    {
+      id,
+      base_sha: service.tip(),
+      owner: "bob",
+      due_date: "2099-02-02",
+    },
+    true,
+  );
+
+  // The subscription is fire-and-forget (the write path never blocks on
+  // watches) — give the async mutate a beat, then check.
+  await new Promise((r) => setTimeout(r, 150));
+
+  // The FORMER owner (alice) must now hold a piece watch.
+  const rec = watches.get("alice");
+  assert.ok(
+    rec.pieces.includes(id),
+    `former owner auto-subscribed on handover: ${rec.pieces}`,
+  );
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

@@ -11,6 +11,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.4": [
+    "Former-owner auto-subscribe: fires on ALL handover paths now — the operator-override handover (the main break-glass use) was excluded by a stale guard; the PATCH-path wiring + the fire-and-forget settle window are regression-tested (a watcher check must give the async subscribe a beat).",
+    "S2 side-by-side verdict: the matcher fires correctly on the disputed data (both the 10-char needle twin and the exact dup warn, pointing at the anchor) — the negative specimens predate the route-parity deploy; the side-by-side data is in the wishlist git history.",
+  ],
   "1.7.3": [
     "Bug 12 fixed: events[] and /v1/history now AGREE on handover — an owner change recorded by the owner (self-transfer) was 'patch' in events[] but 'handover' in history; both paths use the same rule now (owner-field changed to a different non-empty owner = handover; who did it lives in by).",
     "Bug 13 fixed: feed query params are under the #25 hard-validation contract — limit must be an integer 1..100 (garbage -> 400 INVALID_FIELD naming the param; was: 0 -> 50, -5 -> 1, abc -> default, all 200).",
