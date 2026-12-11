@@ -1307,7 +1307,7 @@ test("batch (id): claim+patch+complete under ONE version check = ONE commit", as
   const t1 = await tip();
   const out = await api(
     "POST",
-    `/v1/batch`,
+    "/v1/batch",
     {
       id,
       base_sha: t1,
@@ -1332,7 +1332,7 @@ test("batch (id): claim+patch+complete under ONE version check = ONE commit", as
   // CAS conflict rejects the WHOLE bundle (no partial application).
   const stale = await api(
     "POST",
-    `/v1/batch`,
+    "/v1/batch",
     {
       id,
       base_sha: t1, // stale: the tip moved with the previous bundle
@@ -1368,7 +1368,7 @@ test("batch (id): non-owner without claim rejected; claim-then-patch allowed in-
   // bob tries to patch WITHOUT claiming → rejected (owner gate).
   const noClaim = await api(
     "POST",
-    `/v1/batch`,
+    "/v1/batch",
     {
       id,
       base_sha: await tip(),
@@ -1381,7 +1381,7 @@ test("batch (id): non-owner without claim rejected; claim-then-patch allowed in-
   // bob claims THEN patches in the same bundle → allowed (evolving state).
   const bundled = await api(
     "POST",
-    `/v1/batch`,
+    "/v1/batch",
     {
       id,
       base_sha: await tip(),
