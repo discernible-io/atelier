@@ -517,7 +517,17 @@ export class AtelierService {
       return {
         doc: updated,
         sha,
-        warnings: this.pieceWarnings(updated),
+        warnings: [
+          ...this.pieceWarnings(updated),
+          // S2: the batch create path must carry the same duplicate
+          // detection as POST /v1/work (route-dependent behavior was the
+          // four-actor mystery: batch users never saw the warning).
+          ...duplicateCreateWarnings(
+            built.existing,
+            built.fm.team,
+            built.body.summary,
+          ),
+        ],
         applied: appliedAll,
       };
     }
@@ -892,6 +902,10 @@ export class AtelierService {
       }
     }
     const current = this.get(id);
+    // Same-rev diff is a valid (empty) answer — friendlier for diff-driven UIs.
+    if (from === to) {
+      return { path: current.path, diff: "" };
+    }
     const diff = this.store.diffPaths(from, to, current.path);
     if (!diff) {
       throw new GateError(
@@ -1824,6 +1838,18 @@ export class AtelierService {
       trailer,
     );
     const updated = parsePiece(path, this.readRequired(path));
+    // I1 matrix: takeover via PATCH — the FORMER owner keeps the thread
+    // (same guarantee as claim; takeover notification is contractual).
+    const prevOwner = doc.frontmatter.owner;
+    if (
+      !breakglass &&
+      prevOwner &&
+      prevOwner !== actor &&
+      !this.findTeam(prevOwner) &&
+      fm.owner !== prevOwner
+    ) {
+      this.autoSubscribeBatonHolder(input.id, prevOwner);
+    }
     const result = {
       doc: updated,
       sha,

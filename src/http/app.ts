@@ -510,6 +510,7 @@ export function createApp(
   app.put("/v1/feed/watches", (req, res, next) => {
     try {
       const actor = actorOf(req);
+      rejectJunkFields(req, WATCHES_FIELDS);
       const parsed = parseWatchesUpdate(
         service,
         (req.body ?? {}) as Record<string, unknown>,
@@ -545,7 +546,6 @@ export function createApp(
           400,
         );
       }
-      rejectJunkFields(req, WATCHES_FIELDS);
       watches
         .set(actor, parsed.watches)
         .then(async (saved) => {
@@ -578,6 +578,7 @@ export function createApp(
 
   app.post("/v1/teams", (req, res, next) => {
     try {
+      rejectJunkFields(req);
       const out = service.createTeam(actorOf(req), {
         name: req.body.name,
         owner: req.body.owner,
@@ -592,7 +593,6 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      rejectJunkFields(req);
       res.status(201).json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -613,6 +613,7 @@ export function createApp(
 
   app.post("/v1/work", (req, res, next) => {
     try {
+      rejectJunkFields(req);
       const out = service.createWork(actorOf(req), {
         user: req.body.user,
         team: req.body.team,
@@ -631,7 +632,6 @@ export function createApp(
           : undefined,
         signingRoditId: roditIdOf(req),
       });
-      rejectJunkFields(req);
       res.status(201).json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -644,6 +644,7 @@ export function createApp(
 
   app.post("/v1/work/:id/claim", (req, res, next) => {
     try {
+      rejectJunkFields(req);
       const out = service.claim(
         actorOf(req),
         req.params.id,
@@ -658,7 +659,6 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
-      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -671,6 +671,7 @@ export function createApp(
 
   app.patch("/v1/work/:id", (req, res, next) => {
     try {
+      rejectJunkFields(req);
       const out = service.patch(
         actorOf(req),
         {
@@ -700,7 +701,6 @@ export function createApp(
         },
         bg(req),
       );
-      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -713,6 +713,7 @@ export function createApp(
 
   app.post("/v1/work/:id/events/:type", (req, res, next) => {
     try {
+      rejectJunkFields(req);
       const out = service.event(
         actorOf(req),
         req.params.id,
@@ -730,7 +731,6 @@ export function createApp(
           : undefined,
         req.body.if_match,
       );
-      rejectJunkFields(req);
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -761,6 +761,7 @@ export function createApp(
       : undefined;
   app.post("/v1/batch", (req, res, next) => {
     try {
+      rejectJunkFields(req, new Set([...MUTATION_FIELDS, "ops", "id"]));
       const ops = (Array.isArray(req.body?.ops) ? req.body.ops : []).map(
         (o: Record<string, unknown>) => ({
           ...o,
@@ -783,7 +784,6 @@ export function createApp(
           : undefined,
         req.body?.if_match,
       );
-      rejectJunkFields(req, new Set([...MUTATION_FIELDS, "ops", "id"]));
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),

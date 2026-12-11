@@ -353,3 +353,44 @@ test("N8: tail read with limit returns the newest RELEVANT events", async () => 
     "genesis item NOT in tail",
   );
 });
+
+test("S2 (root-caused): the BATCH create path warns too (route parity)", async () => {
+  freshRoot();
+  const { service } = setup();
+  service.ensureWorkflowMirror("atelier", "");
+  const first = service.batch(
+    "alice",
+    {
+      ops: [
+        {
+          op: "create_work",
+          user: "alice",
+          summary: "[GTM] batch dup probe",
+          success_criteria: "sc",
+        },
+      ],
+    },
+    service.tip(),
+  );
+  assert.deepEqual(first.warnings, [], "first create: no warning");
+  const second = service.batch(
+    "alice",
+    {
+      ops: [
+        {
+          op: "create_work",
+          user: "alice",
+          summary: "[GTM] batch dup probe",
+          success_criteria: "sc",
+        },
+      ],
+    },
+    service.tip(),
+  );
+  assert.ok(
+    second.warnings.some((w) =>
+      w.startsWith(`possible_duplicate_open:${first.doc.frontmatter.id}`),
+    ),
+    `batch create must warn: ${second.warnings}`,
+  );
+});

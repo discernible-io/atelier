@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.1": [
+    "CRITICAL FIX: field-validation ran AFTER the mutation executed on every route — a junk-field request got 400 INVALID_FIELD for a write that had ALREADY COMMITTED (lying-400 -> double-execution on retry). Validation is now the first thing every mutation does; a rejected request leaves NO trace (tip unchanged — regression-tested).",
+    "S2 root-caused: the duplicate warning was ROUTE-dependent — batch creates dropped it (only POST /v1/work had it). Route parity shipped: batch create_work warns too (same matcher: same team + Open + normalized exact or first-10-chars substring; names the OTHER piece).",
+    "F2: clear_push_secret is honored at EITHER level (body top-level or inside push{}); placement documented.",
+    "handover: former-owner auto-subscribe now fires on ALL takeover paths (was missing on the plain PATCH route); /v1/history handover rows carry changed_fields; /diff?from==to returns 200 with an empty diff (diff-driven-UI friendly).",
+  ],
   "1.7.0": [
     "HANDOVER (I1): an event that changes a piece's owner is recorded as `handover` — in events[] and in the feed (no more archaeology for takeovers). The former owner of a claimed piece is auto-subscribed to it (takeover notification is guaranteed). Departure matching: a patch that moves a piece OUT of a team you watch notifies you too.",
     "PUSH https-ONLY (operator ruling): PUT /v1/feed/watches rejects http:// endpoints (loopback receivers excepted) — the envelope is signed but the payload is not encrypted. RODiT delivery is the no-public-endpoint path.",

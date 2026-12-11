@@ -111,6 +111,11 @@ export function parseWatchesUpdate(
     }
     const pushBody = body.push as Record<string, unknown>;
     const endpoint = pushBody.endpoint;
+    // F2 (placement freedom): honor clear_push_secret at EITHER level.
+    const clearAtPushLevel = pushBody.clear_push_secret === true;
+    if (body.clear_push_secret !== true && clearAtPushLevel) {
+      body.clear_push_secret = true;
+    }
     if (endpoint !== undefined && endpoint !== null && endpoint !== "") {
       if (typeof endpoint !== "string" || !/^https?:\/\//i.test(endpoint)) {
         throw new GateError(
