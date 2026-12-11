@@ -642,6 +642,7 @@ export function createApp(
         tip: out.sha,
         piece: publicPiece(out.doc),
         warnings: out.warnings,
+        ...(out.dup_scan ? { dup_scan: out.dup_scan } : {}),
       });
     } catch (e) {
       next(e);
@@ -795,6 +796,7 @@ export function createApp(
         piece: publicPiece(out.doc),
         warnings: out.warnings,
         applied: out.applied,
+        ...(out.dup_scan ? { dup_scan: out.dup_scan } : {}),
       });
     } catch (e) {
       next(e);

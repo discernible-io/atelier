@@ -1300,6 +1300,7 @@ export class AtelierService {
     doc: AtelierPiece;
     sha: string;
     warnings: string[];
+    dup_scan?: { considered: number; norm: string };
   } {
     const cached = this.idempotencyGet(actor, input.idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
