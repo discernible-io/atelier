@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.6.1",
+      "version": "1.6.2",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -687,6 +687,84 @@
             "description": "Mint a new per-agent HMAC push secret (returned once in push_secret)"
           }
         }
+      },
+      "HistoryCommit": {
+        "type": "object",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string",
+            "description": "Allowlisted actor parsed from the Actor: commit trailer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "create",
+              "claim",
+              "patch",
+              "event:complete",
+              "event:abandon",
+              "event:duplicate",
+              "event:communicate",
+              "event:unsatisfactory",
+              "restored",
+              "deleted"
+            ],
+            "description": "Same derivation as the feed"
+          },
+          "changed_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Frontmatter/body fields this commit changed on the piece"
+          },
+          "close_reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "The piece's close_reason as of this commit"
+          }
+        }
+      },
+      "HistoryResponse": {
+        "type": "object",
+        "properties": {
+          "tip": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The piece's frontmatter events[]"
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryCommit"
+            }
+          },
+          "before": {
+            "type": "string",
+            "description": "Echoed cursor when paging"
+          },
+          "next_before": {
+            "type": "string",
+            "description": "Page-back cursor (oldest sha of this page) \u2014 absent when genesis reached; pass as ?before="
+          }
+        }
       }
     },
     "responses": {
@@ -1120,17 +1198,33 @@
               "type": "integer",
               "default": 20
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Page-back cursor: commits strictly OLDER than this sha (exclusive)"
           }
         ],
         "responses": {
           "200": {
-            "description": "history"
+            "description": "history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "x-mcp-tool": "history"
+        "x-mcp-tool": "history",
+        "description": "Git + event history for the piece. Commits carry actor + type + changed_fields (timeline-ready). Page back with ?before=<next_before>; per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/history": {
@@ -1163,17 +1257,33 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Page-back cursor: commits strictly OLDER than this sha (exclusive)"
           }
         ],
         "responses": {
           "200": {
-            "description": "history"
+            "description": "history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "x-mcp-tool": "history"
+        "x-mcp-tool": "history",
+        "description": "Git + event history for the piece. Commits carry actor + type + changed_fields (timeline-ready). Page back with ?before=<next_before>; per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/pieces/{id}/attestations": {

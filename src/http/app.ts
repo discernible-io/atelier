@@ -337,8 +337,17 @@ export function createApp(
   app.get("/v1/pieces/:id/history", (req, res, next) => {
     try {
       const limit = Number(req.query.limit || 20);
-      const hist = service.history(req.params.id, limit);
-      res.json({ tip: service.tip(), ...hist });
+      const before = (req.query.before as string | undefined) || undefined;
+      const hist = service.history(req.params.id, limit, before);
+      res.json({
+        tip: service.tip(),
+        ...hist,
+        ...(before ? { before } : {}),
+        // Pagination cursor: page back with before=<this> (absent = genesis).
+        ...(hist.commits.length >= Math.min(limit, 100)
+          ? { next_before: hist.commits[hist.commits.length - 1].sha }
+          : {}),
+      });
     } catch (e) {
       next(e);
     }
@@ -351,8 +360,16 @@ export function createApp(
         throw new GateError("invalid_piece", "path or id query required");
       }
       const limit = Number(req.query.limit || 20);
-      const hist = service.history(pathOrId, limit);
-      res.json({ tip: service.tip(), ...hist });
+      const beforeQ = (req.query.before as string | undefined) || undefined;
+      const hist = service.history(pathOrId, limit, beforeQ);
+      res.json({
+        tip: service.tip(),
+        ...hist,
+        ...(beforeQ ? { before: beforeQ } : {}),
+        ...(hist.commits.length >= Math.min(limit, 100)
+          ? { next_before: hist.commits[hist.commits.length - 1].sha }
+          : {}),
+      });
     } catch (e) {
       next(e);
     }

@@ -47,6 +47,15 @@ export interface RepoStore {
   /** Bounded path history from git log (newest first). */
   pathHistory(relPath: string, limit?: number): HistoryEntry[];
   /**
+   * Paged path history: commits touching relPath OLDER than `before`
+   * (exclusive — pass the oldest sha of the previous page). Newest first.
+   */
+  pathHistoryBefore(
+    relPath: string,
+    before: string,
+    limit?: number,
+  ): HistoryEntry[];
+  /**
    * Global first-parent commit log on main, newest first, with per-commit
    * changed paths. This is the gate's append-only ordered event record:
    * every mutation is exactly one commit with an `Actor:` trailer.

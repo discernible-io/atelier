@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.6.2": [
+    "History is timeline-ready (for operator-viewer frontends): /v1/history + /v1/pieces/{id}/history commits now carry type + changed_fields + close_reason (same derivation as the feed — no commit-message parsing), the response is TYPED in swagger (HistoryResponse), and pages go back with ?before=<next_before>. Per-revision content: GET /v1/pieces/{id}?at=<sha>; diff: /v1/pieces/{id}/diff?from&to.",
+  ],
   "1.6.1": [
     "VOCABULARY (breaking-ish, wire-compatible): close_reason 'Completed' is now 'Success'. Success is the STATE a piece lands in when the complete event fires. It is NOT the piece's Success Criteria — that stays a document body section (## Success Criteria), authored per piece, defining what done means. Legacy pieces with close_reason: Completed parse fine and normalize to Success on read; new writes always write Success. The event name stays `complete`.",
     "notes_append contract completed: PATCH { notes_append } now works (the field was missing from the mutation allowlist — 400 INVALID_FIELD before); the batch notes_append op + PATCH form are BOTH live; team-member carve-out works on foreign OPEN pieces (join the team, then append — no custody churn).",

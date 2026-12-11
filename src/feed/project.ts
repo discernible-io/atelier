@@ -20,7 +20,7 @@
  * whose due_date has slipped (A11) — no cron, no storage.
  */
 import { parsePiece } from "../docs/parse.js";
-import type { CommitLogEntry, RepoStore } from "../git/types.js";
+import type { CommitLogEntry, HistoryEntry, RepoStore } from "../git/types.js";
 import type { FeedWatches } from "../store/watches.js";
 import type { AtelierPiece, Frontmatter, PieceBody } from "../types.js";
 
@@ -512,4 +512,57 @@ export function projectFeed(
   const next = lastReal ? lastReal.seq : query.sinceSha ? query.sinceSha : tip;
 
   return { events, next, rewind: null };
+}
+
+/**
+ * Enrich a piece's commit history (newest-first HistoryEntry[]) with the
+ * same event derivation the feed uses — type + changed_fields per commit —
+ * so timeline UIs don't parse commit messages. Status is derived from blob
+ * presence (parent blob missing + blob present = A; blob missing = D).
+ */
+export function pieceCommitHistory(
+  store: RepoStore,
+  path: string,
+  entries: HistoryEntry[],
+): (HistoryEntry & {
+  type: FeedEventType;
+  changed_fields: string[];
+  close_reason?: string | null;
+})[] {
+  return entries.map((e) => {
+    const raw = store.showFile(e.sha, path);
+    const parentRaw = store.showFile(`${e.sha}^`, path);
+    const state = parseFm(raw);
+    const parent = parseFm(parentRaw);
+
+    let type: FeedEventType;
+    if (!state && parent) {
+      type = "deleted";
+    } else if (!parent && state) {
+      type = "create";
+    } else if (!state) {
+      type = "patch";
+    } else {
+      const added = newestAddedEventType(parent?.fm ?? null, state.fm);
+      if (added) {
+        type = added;
+      } else if (parent && parent.fm.owner !== state.fm.owner) {
+        type = "claim";
+      } else {
+        type = "patch";
+      }
+    }
+
+    const changed_fields =
+      state && parent
+        ? diffChangedFields(parent.fm, state.fm, parent.body, state.body)
+        : [];
+
+    return {
+      ...e,
+      type,
+      changed_fields,
+      ...(state ? { close_reason: state.fm.close_reason } : {}),
+    };
+  });
 }

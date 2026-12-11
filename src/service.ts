@@ -24,6 +24,7 @@ import {
 } from "./docs/links.js";
 import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
 import { type ListPiecesQuery, filterAndSortPieces } from "./docs/query.js";
+import { pieceCommitHistory } from "./feed/project.js";
 import type { RepoStore } from "./git/types.js";
 import {
   GATE_CHANGELOG_ID,
@@ -1030,6 +1031,7 @@ export class AtelierService {
   history(
     idOrPath: string,
     limit = 20,
+    before?: string,
   ): {
     path: string;
     events: AtelierPiece["frontmatter"]["events"];
@@ -1042,11 +1044,15 @@ export class AtelierService {
       doc = undefined;
     }
     const path = doc?.path ?? idOrPath;
-    const commits = this.store.pathHistory(path, limit);
+    const commits = before
+      ? this.store.pathHistoryBefore(path, before, limit)
+      : this.store.pathHistory(path, limit);
+    // Timeline-ready: commits carry type + changed_fields (same derivation
+    // as the feed) so UIs don't parse commit messages.
     return {
       path,
       events: doc?.frontmatter.events ?? [],
-      commits,
+      commits: pieceCommitHistory(this.store, path, commits),
     };
   }
 

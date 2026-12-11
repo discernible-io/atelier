@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, test } from "node:test";
+import { authConfigFromParts } from "../src/auth/users.js";
+import { GitStore } from "../src/git/store.js";
+import { AtelierService } from "../src/service.js";
+
+let tmpRoot: string;
+
+function setup() {
+  const tmp = fs.mkdtempSync(path.join(tmpRoot, "h162-"));
+  const store = new GitStore({
+    bareDir: path.join(tmp, "c.git"),
+    workTree: path.join(tmp, "wt"),
+  });
+  store.initIfNeeded();
+  const users = ["alice", "bob"];
+  store.writeUsersAllowlist(users);
+  const auth = authConfigFromParts({
+    users,
+    apiKeysRaw: users.map((u) => `${u}=${u}-dev-key`).join(","),
+  });
+  const service = new AtelierService(store, {
+    requireBaseSha: true,
+    auth,
+    idempotencyDir: path.join(tmp, "idem"),
+  });
+  service.ensureWorkflowMirror("atelier", "");
+  return { store, service };
+}
+
+afterEach(() => {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  tmpRoot = "";
+});
+
+function freshRoot() {
+  if (!tmpRoot) tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "h162-root-"));
+}
+
+test("history commits are timeline-ready: type + changed_fields + actor per commit", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "history demo",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+  service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    summary: "history demo (edited)",
+  });
+  service.event("alice", id, "complete", service.tip());
+
+  const hist = service.history(id, 20);
+  const types = hist.commits.map((c) => (c as { type?: string }).type);
+  assert.deepEqual(types, ["complete", "patch", "claim", "create"]);
+
+  const claim = hist.commits.find(
+    (c) => (c as { type?: string }).type === "claim",
+  );
+  assert.equal(claim?.actor, "alice");
+  assert.deepEqual(
+    claim && (claim as { changed_fields?: string[] }).changed_fields,
+    ["owner", "due_date"],
+  );
+
+  const complete = hist.commits.find(
+    (c) => (c as { type?: string }).type === "complete",
+  );
+  assert.equal((complete as { close_reason?: string }).close_reason, "Success");
+});
+
+test("history pages back with ?before (exclusive cursor)", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    user: "alice",
+    team: "atelier",
+    summary: "paged demo",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  // 5×(claim+patch) → create + 10 = 11 commits on the path.
+  for (let i = 0; i < 5; i++) {
+    service.claim("alice", id, "2099-01-0" + (i + 1), service.tip());
+    service.patch("alice", {
+      id,
+      base_sha: service.tip(),
+      notes: `rev ${i}`,
+    });
+  }
+
+  // Walk back with disjoint pages until genesis (empty page).
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  let pages = 0;
+  for (;;) {
+    const page = cursor
+      ? service.history(id, 3, cursor)
+      : service.history(id, 3);
+    if (page.commits.length === 0) break;
+    for (const c of page.commits) {
+      assert.ok(!seen.has(c.sha), "pages are disjoint (exclusive before)");
+      seen.add(c.sha);
+    }
+    cursor = page.commits[page.commits.length - 1].sha;
+    pages++;
+    assert.ok(pages < 20, "paging terminates");
+  }
+  assert.equal(seen.size, 11, `all 11 commits paged (got ${seen.size})`);
+});

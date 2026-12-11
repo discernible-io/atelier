@@ -266,6 +266,45 @@ export class GitStore implements RepoStore {
       });
   }
 
+  pathHistoryBefore(
+    relPath: string,
+    before: string,
+    limit = 20,
+  ): HistoryEntry[] {
+    if (!/^[0-9a-f]{7,40}$/.test(before)) return [];
+    const n = Math.max(1, Math.min(limit, 100));
+    const format = "%H%x09%cI%x09%s%x09%b%x1e";
+    let out: string;
+    try {
+      // Commits touching the path that are OLDER than `before` (exclusive):
+      // walk from before's first parent.
+      out = runGit(
+        ["log", `-n${n}`, `--format=${format}`, `${before}^`, "--", relPath],
+        { cwd: this.cfg.workTree },
+      );
+    } catch {
+      return []; // before is the first commit — nothing older
+    }
+    if (!out) return [];
+    return out
+      .split("\x1e")
+      .filter((rec) => rec.trim().length > 0)
+      .map((record) => {
+        const parts = record.replace(/^\n/, "").split("\t");
+        const sha = parts[0] ?? "";
+        const at = parts[1] ?? "";
+        const message = parts[2] ?? "";
+        const body = parts.slice(3).join("\t");
+        const actorMatch = /Actor:\s*(\S+)/.exec(body);
+        return {
+          sha,
+          at,
+          message,
+          ...(actorMatch ? { actor: actorMatch[1] } : {}),
+        };
+      });
+  }
+
   /**
    * Parse `git log --first-parent --name-status` blocks. Format places
    * sha/date/body between block starts and a FEED_END marker; merge commits
