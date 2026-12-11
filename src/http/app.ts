@@ -802,6 +802,21 @@ export function createApp(
 
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     const requestId = (req as Authed).requestId || ensureRequestId();
+    // Malformed JSON body: a client mistake (400 INVALID_FIELD), never a 500.
+    if (
+      err instanceof SyntaxError &&
+      "body" in err &&
+      (err as { type?: string }).type === "entity.parse.failed"
+    ) {
+      sendError(res, {
+        statusCode: 400,
+        requestId,
+        code: "INVALID_FIELD",
+        message:
+          "request body is not valid JSON for content-type: application/json — send a well-formed JSON body",
+      });
+      return;
+    }
     if (err instanceof GateError) {
       if (err.status >= 500) {
         logger.error(
