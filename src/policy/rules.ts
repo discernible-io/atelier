@@ -99,12 +99,14 @@ export type AuthzAction =
  * - claim_self: any allowlisted actor may take ownership of work
  * - owner == actor: edit / owner events
  * - empty owner (non-claim): reject — claim first
- * - unsatisfactory: owner or user
+ * - unsatisfactory: owner, user, or an id in `allow` (the service passes the
+ *   baton holder resolved from the freeform `user` — "Nickname (actorId)")
  */
 export function assertCanAct(
   actor: string,
   doc: AtelierPiece,
   action: AuthzAction,
+  allow: string[] = [],
 ): void {
   const { owner, user } = doc.frontmatter;
 
@@ -113,10 +115,10 @@ export function assertCanAct(
   }
 
   if (action === "event_unsatisfactory") {
-    if (actor === owner || actor === user) return;
+    if (actor === owner || actor === user || allow.includes(actor)) return;
     throw new GateError(
       "not_owner",
-      "only owner or user may fire unsatisfactory",
+      "only owner, user (or the baton holder resolved from user) may fire unsatisfactory",
       403,
     );
   }

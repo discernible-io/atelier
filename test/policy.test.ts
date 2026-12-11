@@ -133,6 +133,7 @@ test("workflow drift detects missing statuses", () => {
       ...WORKFLOW_SPEC.transitions.map((t) => `Transition: ${t}`),
       "Active = Open + owner + due_date",
       "Backlog = Open + empty owner",
+      "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user",
     ].join("\n"),
   );
   assert.equal(good.filter((f) => f.severity === "error").length, 0);

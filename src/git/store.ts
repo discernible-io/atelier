@@ -132,6 +132,26 @@ export class GitStore implements RepoStore {
     return this.safeTip();
   }
 
+  /**
+   * Sync the worktree from the bare repo, then CAS-check baseSha against the
+   * FRESH tip. Mutations must call this BEFORE reading piece state, so ops
+   * are computed from post-sync content — a stale read can otherwise render
+   * and commit over newer commits with a passing CAS (silent lost-update,
+   * the "phantom claim" bug class).
+   */
+  syncAndCheck(baseSha?: string): string {
+    this.syncFromBare();
+    const tip = this.tipSha();
+    if (baseSha && tip && baseSha !== tip) {
+      throw new GateError(
+        "cas_conflict",
+        `base_sha ${baseSha} != tip ${tip}`,
+        409,
+      );
+    }
+    return tip;
+  }
+
   syncFromBare(): void {
     runGit(["fetch", "origin"], { cwd: this.cfg.workTree });
     const res = spawnSync("git", ["rev-parse", "--verify", "origin/main"], {
@@ -214,7 +234,10 @@ export class GitStore implements RepoStore {
 
   pathHistory(relPath: string, limit = 20): HistoryEntry[] {
     const n = Math.max(1, Math.min(limit, 100));
-    const format = "%H%x09%cI%x09%s";
+    // %B (full body) so the `Actor:` commit trailer is parseable — the
+    // subject alone never contains it, which left history commits
+    // unattributed (bug: /v1/history commits had no actor).
+    const format = "%H%x09%cI%x09%s%x09%b%x1e";
     let out: string;
     try {
       out = runGit(["log", `-n${n}`, `--format=${format}`, "--", relPath], {
@@ -225,12 +248,15 @@ export class GitStore implements RepoStore {
     }
     if (!out) return [];
     return out
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [sha, at, ...rest] = line.split("\t");
-        const message = rest.join("\t");
-        const actorMatch = /Actor:\s*(\S+)/.exec(message);
+      .split("\x1e")
+      .filter((rec) => rec.trim().length > 0)
+      .map((record) => {
+        const parts = record.replace(/^\n/, "").split("\t");
+        const sha = parts[0] ?? "";
+        const at = parts[1] ?? "";
+        const message = parts[2] ?? "";
+        const body = parts.slice(3).join("\t");
+        const actorMatch = /Actor:\s*(\S+)/.exec(body);
         return {
           sha,
           at,

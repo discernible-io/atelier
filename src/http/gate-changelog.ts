@@ -11,6 +11,13 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.3.9": [
+    'Bug fix (P0): unsatisfactory is baton-aware — the baton holder resolved from the freeform user nickname ("Nickname (actorId)") may fire unsatisfactory without being the owner.',
+    "Bug fix (P1): lost-update clobber — mutations now sync + re-read fresh state before computing the write (a stale-content PATCH can no longer commit over newer changes with a passing CAS). Claims and patches are recorded in the piece events[] (bounded tail: first event + last 99), so piece reads carry the ownership/edit trail.",
+    "New: if_match content precondition on claim/patch/event/transact — send the piece's rev (returned on GET /v1/pieces/{id}); 409 STALE_CONTENT when the piece changed since you read it.",
+    "Bug fix: /v1/history commits now carry actor (parsed from the Actor: commit trailer).",
+    "Bug fix: changelog version line is rewritten on downgrade (binary older than the recorded deployed version no longer churns/never-resyncs).",
+  ],
   "1.3.8": [
     "Views: GET /v1/views/overdue-planned (planned backlog past due) and stale-claims (owned Open with stale_claim warning — 14d owner inactivity from events + git history).",
     "POST /v1/work warnings: possible_duplicate_open:<id> when same-team Open summary looks like a duplicate (non-blocking).",
@@ -83,6 +90,16 @@ export function seedGateChangelogNotes(
   return blocks.join("\n");
 }
 
+/** Numeric x.y.z compare (versions are plain triples; unknown → string order fallback). */
+function versionCmp(a: string, b: string): number {
+  const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  }
+  return 0;
+}
+
 /** Append every release section between `recorded` and `target` (inclusive of target). */
 export function catchUpGateChangelogNotes(
   notes: string,
@@ -95,6 +112,16 @@ export function catchUpGateChangelogNotes(
     if (from && v <= from) continue;
     if (new RegExp(`^### ${v}\\s*$`, "m").test(out)) continue;
     out = appendReleaseToNotes(out, v);
+  }
+  // Downgrade (recorded > target): the loop appends nothing, leaving the
+  // version line ahead of the binary forever — and needsUpdate true on
+  // every boot (silent no-op churn). Rewrite the line to the deployed
+  // version; release sections stay as history.
+  if (recorded && versionCmp(recorded, target) > 0) {
+    out = out.replace(
+      VERSION_LINE_RE,
+      `Current deployed skill version: ${target}`,
+    );
   }
   return out;
 }

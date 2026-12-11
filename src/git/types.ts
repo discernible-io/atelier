@@ -28,6 +28,12 @@ export interface RepoStore {
   initIfNeeded(): void;
   tipSha(): string;
   syncFromBare(): void;
+  /**
+   * Sync from bare, then CAS-check baseSha against the fresh tip. Mutations
+   * call this BEFORE reading piece state so ops compute from post-sync
+   * content (anti lost-update). Returns the fresh tip.
+   */
+  syncAndCheck(baseSha?: string): string;
   listMarkdownFiles(): string[];
   readFile(relPath: string): string | null;
   writeFiles(

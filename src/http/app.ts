@@ -223,7 +223,7 @@ export function createApp(
       const doc = service.get(req.params.id);
       res.json({
         tip: service.tip(),
-        piece: publicPiece(doc),
+        piece: { ...publicPiece(doc), rev: service.rev(req.params.id) },
         warnings: service.pieceWarnings(doc),
       });
     } catch (e) {
@@ -515,6 +515,7 @@ export function createApp(
               signingRoditId: roditIdOf(req),
             }
           : undefined,
+        req.body.if_match,
       );
       res.json({
         tip: out.sha,
@@ -581,6 +582,7 @@ export function createApp(
               signingRoditId: roditIdOf(req),
             }
           : undefined,
+        req.body.if_match,
       );
       res.json({
         tip: out.sha,
@@ -611,6 +613,7 @@ export function createApp(
               signingRoditId: roditIdOf(req),
             }
           : undefined,
+        req.body.if_match,
       );
       res.json({
         tip: out.sha,

@@ -7,6 +7,8 @@ export type CloseReason =
 export type PieceKind = "work" | "team" | "workflow";
 export type EventType =
   | "create"
+  | "claim"
+  | "patch"
   | "complete"
   | "abandon"
   | "duplicate"
@@ -67,6 +69,7 @@ export type GateErrorCode =
   | "due_date_required_when_owned"
   | "cas_conflict"
   | "cas_required"
+  | "stale_content"
   | "duplicate_of_required"
   | "invalid_due_date"
   | "unknown_actor"

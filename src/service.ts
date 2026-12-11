@@ -108,6 +108,8 @@ export type PatchWorkInput = {
   base_sha: string;
   /** Rejected if present and would change immutable rodit_id. */
   rodit_id?: string;
+  /** Content precondition: piece's current rev (latest commit sha on the piece). */
+  if_match?: string;
   owner?: string;
   user?: string;
   team?: string;
@@ -322,6 +324,7 @@ export class AtelierService {
     }[],
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+    if_match?: string,
   ): {
     doc: AtelierPiece;
     sha: string;
@@ -329,9 +332,11 @@ export class AtelierService {
     applied: string[];
   } {
     const shaIn = this.requireBaseSha(base_sha);
+    this.store.syncAndCheck(shaIn);
     this.assertActors(actor);
     if (!ops.length) throw new GateError("invalid_piece", "ops required");
     const start = this.get(id);
+    this.checkContentFreshness(start, if_match);
     if (start.frontmatter.kind !== "work") {
       throw new GateError("invalid_piece", "transact applies to work pieces");
     }
@@ -349,12 +354,16 @@ export class AtelierService {
         if (!step.due_date) {
           throw new GateError("invalid_due_date", "claim op requires due_date");
         }
-        fm = {
-          ...fm,
-          rodit_id: this.stableRoditId(fm),
-          owner: actor,
-          due_date: step.due_date,
-        };
+        fm = this.recordEvent(
+          {
+            ...fm,
+            rodit_id: this.stableRoditId(fm),
+            owner: actor,
+            due_date: step.due_date,
+          },
+          "claim",
+          actor,
+        );
         applied.push("claim");
       } else if (step.op === "patch") {
         const f = step.fields ?? {};
@@ -370,17 +379,21 @@ export class AtelierService {
           assertApprovedByActor(actor, nextApproved, false);
           if (nextApproved) this.assertActors(nextApproved);
         }
-        fm = {
-          ...fm,
-          rodit_id: this.stableRoditId(fm),
-          owner: f.owner !== undefined ? f.owner : fm.owner,
-          user: f.user !== undefined ? f.user : fm.user,
-          team: f.team !== undefined ? f.team : fm.team,
-          due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
-          approved_by: nextApproved,
-          inspired_by:
-            f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
-        };
+        fm = this.recordEvent(
+          {
+            ...fm,
+            rodit_id: this.stableRoditId(fm),
+            owner: f.owner !== undefined ? f.owner : fm.owner,
+            user: f.user !== undefined ? f.user : fm.user,
+            team: f.team !== undefined ? f.team : fm.team,
+            due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
+            approved_by: nextApproved,
+            inspired_by:
+              f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
+          },
+          "patch",
+          actor,
+        );
         if (f.team !== undefined && f.team !== start.frontmatter.team) {
           this.assertTeamExists(fm.team);
         }
@@ -395,7 +408,13 @@ export class AtelierService {
         const eventType = String(step.type || "");
         assertFireableEventType(eventType as FireableEventType);
         if (eventType === "unsatisfactory") {
-          assertCanAct(actor, current, "event_unsatisfactory");
+          const baton = resolveBatonActor(fm.user, this.opts.auth);
+          assertCanAct(
+            actor,
+            current,
+            "event_unsatisfactory",
+            baton ? [baton] : [],
+          );
         } else {
           assertCanAct(actor, current, "event_owner");
         }
@@ -529,6 +548,62 @@ export class AtelierService {
       ...overdueWarning(doc.frontmatter),
       ...staleClaimWarning(doc.frontmatter, history),
     ];
+  }
+
+  /**
+   * Latest commit sha touching a piece — its content revision. Clients echo
+   * it as `if_match` on mutations for strict compare-and-set on content.
+   */
+  rev(idOrPath: string): string | null {
+    let doc: AtelierPiece | undefined;
+    try {
+      doc = this.get(idOrPath);
+    } catch {
+      return null;
+    }
+    return this.store.pathHistory(doc.path, 1)[0]?.sha ?? null;
+  }
+
+  /**
+   * Content precondition: reject the mutation when the piece changed since
+   * the client read it, even when the CAS tip matches (the lost-update
+   * clobber class — stale content committing over newer fields).
+   */
+  private checkContentFreshness(
+    doc: AtelierPiece,
+    if_match: string | undefined,
+  ): void {
+    if (!if_match) return;
+    const rev = this.store.pathHistory(doc.path, 1)[0]?.sha ?? "";
+    if (rev !== if_match) {
+      throw new GateError(
+        "stale_content",
+        `if_match ${if_match} != current piece revision ${rev} — re-read the piece (GET /v1/pieces/${doc.frontmatter.id}) and reapply`,
+        409,
+      );
+    }
+  }
+
+  /**
+   * Record a claim/patch in events[] (bounded tail — create is kept) so
+   * piece READS carry the ownership/edit trail. Before this, claims lived
+   * only in the commit log, so reads looked like they dropped events.
+   */
+  private recordEvent(
+    fm: Frontmatter,
+    type: "claim" | "patch",
+    actor: string,
+  ): Frontmatter {
+    const ev: AtelierEvent = {
+      at: new Date().toISOString(),
+      by: actor,
+      type,
+    };
+    let events = [...fm.events, ev];
+    if (events.length > 100) {
+      events = [events[0], ...events.slice(events.length - 99)];
+    }
+    return { ...fm, events };
   }
 
   /** On complete/communicate, add resolved baton holder to feed watches (unless muted). */
@@ -785,6 +860,7 @@ export class AtelierService {
     }
 
     const base_sha = this.requireBaseSha(input.base_sha);
+    this.store.syncAndCheck(base_sha);
     // `user` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
     this.assertTeamExists(team);
@@ -905,6 +981,7 @@ export class AtelierService {
     }
 
     const base_sha = this.requireBaseSha(input.base_sha);
+    this.store.syncAndCheck(base_sha);
     // `user` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
 
@@ -963,6 +1040,7 @@ export class AtelierService {
     base_sha: string,
   ): { doc: AtelierPiece; sha: string } {
     const sha = this.requireBaseSha(base_sha);
+    this.store.syncAndCheck(base_sha);
     this.assertActors(actor);
     const doc = this.get(id);
     if (doc.frontmatter.kind !== "team") {
@@ -990,8 +1068,10 @@ export class AtelierService {
     due_date: string,
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+    if_match?: string,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const sha = this.requireBaseSha(base_sha);
+    this.store.syncAndCheck(sha);
     this.assertActors(actor);
     const doc = this.get(id);
     if (doc.frontmatter.kind !== "work") {
@@ -1001,12 +1081,17 @@ export class AtelierService {
       );
     }
     assertCanAct(actor, doc, "claim_self");
-    const fm = {
-      ...doc.frontmatter,
-      rodit_id: this.stableRoditId(doc.frontmatter),
-      owner: actor,
-      due_date,
-    };
+    this.checkContentFreshness(doc, if_match);
+    const fm = this.recordEvent(
+      {
+        ...doc.frontmatter,
+        rodit_id: this.stableRoditId(doc.frontmatter),
+        owner: actor,
+        due_date,
+      },
+      "claim",
+      actor,
+    );
     assertAntiZombie(fm);
     const trailer = this.filesignTrailer(
       actor,
@@ -1027,11 +1112,13 @@ export class AtelierService {
     if (cached) return cached.body as ReturnType<AtelierService["patch"]>;
 
     const base_sha = this.requireBaseSha(input.base_sha);
+    this.store.syncAndCheck(base_sha);
     if (!breakglass) this.assertActors(actor);
     // Nickname `user` is not allowlisted; owner may be actor or team id.
     this.assertOwnerPrincipal(input.owner);
 
     const doc = this.get(input.id);
+    this.checkContentFreshness(doc, input.if_match);
     const rodit_id = this.stableRoditId(doc.frontmatter);
     if (
       input.rodit_id !== undefined &&
@@ -1063,10 +1150,17 @@ export class AtelierService {
       // auto-include owner+due_date expect a content edit and read a bare 200
       // as "my write landed" when it didn't.
       if (onlyOwnerAndDue && input.due_date) {
-        const claimed = this.claim(actor, input.id, input.due_date, base_sha, {
-          filesign: input.filesign,
-          request: input.signingRequest,
-        });
+        const claimed = this.claim(
+          actor,
+          input.id,
+          input.due_date,
+          base_sha,
+          {
+            filesign: input.filesign,
+            request: input.signingRequest,
+          },
+          input.if_match,
+        );
         claimed.warnings.push(
           "PATCH applied as CLAIM (owner + due_date only; no content fields were present) — to edit content, claim first then PATCH the content fields",
         );
@@ -1085,22 +1179,26 @@ export class AtelierService {
       assertApprovedByActor(actor, nextApprovedBy, breakglass);
       if (nextApprovedBy) this.assertActors(nextApprovedBy);
     }
-    const fm: Frontmatter = {
-      ...doc.frontmatter,
-      rodit_id,
-      owner: input.owner !== undefined ? input.owner : doc.frontmatter.owner,
-      user: input.user !== undefined ? input.user : doc.frontmatter.user,
-      team: input.team !== undefined ? input.team : doc.frontmatter.team,
-      due_date:
-        input.due_date !== undefined
-          ? input.due_date
-          : doc.frontmatter.due_date,
-      approved_by: nextApprovedBy,
-      inspired_by:
-        input.inspired_by !== undefined
-          ? input.inspired_by
-          : doc.frontmatter.inspired_by,
-    };
+    const fm: Frontmatter = this.recordEvent(
+      {
+        ...doc.frontmatter,
+        rodit_id,
+        owner: input.owner !== undefined ? input.owner : doc.frontmatter.owner,
+        user: input.user !== undefined ? input.user : doc.frontmatter.user,
+        team: input.team !== undefined ? input.team : doc.frontmatter.team,
+        due_date:
+          input.due_date !== undefined
+            ? input.due_date
+            : doc.frontmatter.due_date,
+        approved_by: nextApprovedBy,
+        inspired_by:
+          input.inspired_by !== undefined
+            ? input.inspired_by
+            : doc.frontmatter.inspired_by,
+      },
+      "patch",
+      actor,
+    );
 
     if (!breakglass && !doc.frontmatter.owner) {
       if (input.owner && input.owner !== actor) {
@@ -1186,6 +1284,7 @@ export class AtelierService {
     breakglass = false,
     idempotency_key?: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
+    if_match?: string,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const cached = this.idempotencyGet(actor, idempotency_key);
     if (cached) return cached.body as ReturnType<AtelierService["event"]>;
@@ -1194,12 +1293,20 @@ export class AtelierService {
     const eventType: FireableEventType = type;
 
     const shaIn = this.requireBaseSha(base_sha);
+    this.store.syncAndCheck(shaIn);
     if (!breakglass) this.assertActors(actor);
 
     const doc = this.get(id);
+    this.checkContentFreshness(doc, if_match);
 
     if (eventType === "unsatisfactory") {
-      if (!breakglass) assertCanAct(actor, doc, "event_unsatisfactory");
+      // Baton holder: the allowlisted actor resolved from the freeform
+      // `user` nickname ("Nickname (actorId)") — they hold responsibility
+      // for the outcome even when the owner has moved on.
+      const baton = resolveBatonActor(doc.frontmatter.user, this.opts.auth);
+      if (!breakglass) {
+        assertCanAct(actor, doc, "event_unsatisfactory", baton ? [baton] : []);
+      }
     } else if (!breakglass) {
       assertCanAct(actor, doc, "event_owner");
     }
@@ -1319,6 +1426,7 @@ export class AtelierService {
     message?: string,
   ): { tip: string } {
     const sha = this.requireBaseSha(base_sha);
+    this.store.syncAndCheck(base_sha);
     this.assertActors(actor);
     const tip = this.store.promoteProposal(
       ref,
