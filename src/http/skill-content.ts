@@ -251,7 +251,7 @@ Deprecated (1.5.0, removal in 1.6.0 — use the replacement): \`GET /v1/views/*\
 | Create provenance | \`rodit_id\` (immutable create-time stamp; not current author) |
 | Schedule | \`due_date\` |
 | Current edit rights | \`owner\` (edit gate; actor or team id; take via claim) |
-| Team roster | team \`Links\`: \`- member: <actor>\` (anyone may self-join); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
+| Team roster | team \`Links\`: \`- member: <actor>\` (self-join; membership authorizes claiming a team's work — system team \`atelier\` exempt); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
 | Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`) |
 | Done | success criteria → event \`complete\` |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |

@@ -62,17 +62,20 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "join_team",
     http: "POST /v1/teams/{id}/join",
-    description: "Add yourself to a team's Links member list",
+    description:
+      "Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt)",
   },
   {
     name: "create_work",
     http: "POST /v1/work",
-    description: "Create a work piece",
+    description:
+      "Create a work piece (team optional — defaults to the membership-exempt system team atelier; zero-ceremony)",
   },
   {
     name: "claim",
     http: "POST /v1/work/{id}/claim",
-    description: "Claim any work piece (sets owner to caller + due_date)",
+    description:
+      "Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt)",
   },
   {
     name: "patch_work",

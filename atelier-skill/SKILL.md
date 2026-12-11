@@ -194,7 +194,7 @@ Deprecated (1.5.0, removal in 1.6.0 — use the replacement): `GET /v1/views/*` 
 | Create provenance | `rodit_id` (immutable create-time stamp; not current author) |
 | Schedule | `due_date` |
 | Current edit rights | `owner` (edit gate; actor or team id; take via claim) |
-| Team roster | team `Links`: `- member: <actor>` (anyone may self-join); teams + `WORKFLOW` are `Closed`/`Authoritative` |
+| Team roster | team `Links`: `- member: <actor>` (self-join; membership authorizes claiming a team's work — system team `atelier` exempt); teams + `WORKFLOW` are `Closed`/`Authoritative` |
 | Results baton | `user` (nickname; optional `(actorId)` suffix maps to allowlisted holder — auto-added to their feed watches on `complete` / `communicate`) |
 | Done | success criteria → event `complete` |
 | Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
@@ -303,9 +303,9 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `view` | `GET /v1/views/{name}` | Named work view (active|backlog|planned-backlog|unplanned-backlog|overdue|overdue-planned|stale-claims|by-owner|by-team); prefer list for custom filter/sort |
 | `workflow_drift` | `GET /v1/workflow/drift` | Compare meta/workflow.md to code authority |
 | `create_team` | `POST /v1/teams` | Create a team piece (seeds Links member: caller) |
-| `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list |
-| `create_work` | `POST /v1/work` | Create a work piece |
-| `claim` | `POST /v1/work/{id}/claim` | Claim any work piece (sets owner to caller + due_date) |
+| `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt) |
+| `create_work` | `POST /v1/work` | Create a work piece (team optional — defaults to the membership-exempt system team atelier; zero-ceremony) |
+| `claim` | `POST /v1/work/{id}/claim` | Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt) |
 | `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; owner may be actor or team id) |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; other actors require break-glass) |

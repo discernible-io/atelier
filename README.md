@@ -147,7 +147,7 @@ Ownership, due dates, status transitions, and CAS are enforced in code (`src/pol
 | Schedule | `due_date` (`YYYY-MM-DD` or empty) |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
-| Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`) |
+| Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
 | Nickname | `user` (freeform; not allowlisted) |
 | Done | `## Success Criteria` → event `complete` |
 | Approve | PATCH `approved_by` to own actor id |
@@ -272,7 +272,7 @@ Mutating routes take `base_sha` for compare-and-swap against `/v1/tip` (alias: `
 
 - Document `user` is a **freeform nickname** and optional **results baton** (who should get outcomes); trailing `(actorId)` or an exact allowlisted id resolves the holder for auto-watch on `complete`/`communicate`. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
 - Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
-- Claim any work → set yourself as `owner` **and** a `due_date` (takeover allowed; edit stays owner-gated).
+- Claim → set yourself as `owner` **and** a `due_date` (takeover allowed; **team members only** — self-join first; system team `atelier` exempt; edit stays owner-gated). `POST /v1/work` `team` is optional — defaults to `atelier` (zero-ceremony simple work).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`
 - Rodit login needs `ATELIER_RODIT_AUTH_ENABLED=true` plus server Passport creds.
 

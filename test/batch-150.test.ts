@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 import { authConfigFromParts } from "../src/auth/users.js";
 import { GitStore } from "../src/git/store.js";
+import { createApp } from "../src/http/app.js";
 import { AtelierService } from "../src/service.js";
 
 let tmpRoot: string;
@@ -27,7 +28,7 @@ function setup() {
     auth,
     idempotencyDir: path.join(tmp, "idempotency"),
   });
-  return { store, service };
+  return { store, service, auth };
 }
 
 afterEach(() => {
@@ -97,6 +98,72 @@ test("expected_version is accepted as a plain-English alias for base_sha", () =>
     assert.equal(err.code, "cas_conflict");
     assert.match(err.message ?? "", /version conflict/);
     assert.match(err.message ?? "", /your change was NOT applied/);
+  }
+});
+
+test("HTTP /v1/batch: snake_case fields, expected_version alias, stale if_match", async () => {
+  freshRoot();
+  const { service, auth } = setup();
+  service.ensureWorkflowMirror("atelier", "");
+  const { createApp } = await import("../src/http/app.js");
+  const app = createApp(service, auth);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no addr");
+    const base = `http://127.0.0.1:${addr.port}`;
+    const call = async (method: string, p: string, body?: unknown) => {
+      const res = await fetch(`${base}${p}`, {
+        method,
+        headers: {
+          authorization: "Bearer alice-dev-key",
+          "content-type": "application/json",
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, json: await res.json().catch(() => ({})) };
+    };
+
+    const tip = (await call("GET", "/v1/tip")).json.sha;
+    // create + complete in one call, snake_case fields, alias key.
+    const r = await call("POST", "/v1/batch", {
+      ops: [
+        {
+          op: "create_work",
+          fields: {
+            user: "alice",
+            summary: "http batch smoke",
+            success_criteria: "one call lands one commit",
+          },
+        },
+        { op: "claim", due_date: "2099-04-04" },
+        { op: "event", type: "complete" },
+      ],
+      expected_version: tip,
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json.applied, [
+      "create_work",
+      "claim",
+      "event:complete",
+    ]);
+    assert.equal(r.json.piece.status, "Closed");
+    const id = r.json.piece.id;
+
+    // stale if_match → STALE_CONTENT
+    const tip2 = (await call("GET", "/v1/tip")).json.sha;
+    const stale = await call("PATCH", `/v1/work/${id}`, {
+      summary: "clobber",
+      base_sha: tip2,
+      if_match: "0000000000000000000000000000000000000000",
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json.error.code, "STALE_CONTENT");
+  } finally {
+    // Keep-alive sockets must not keep the runner alive (suite-hang class).
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 

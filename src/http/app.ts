@@ -533,6 +533,7 @@ export function createApp(
         {
           id: req.params.id,
           base_sha: baseShaOf(req),
+          if_match: req.body.if_match,
           rodit_id: req.body.rodit_id,
           owner: req.body.owner,
           user: req.body.user,
@@ -628,13 +629,28 @@ export function createApp(
   // 1.5.0 concept reduction: batch is THE mutation path — several changes,
   // one commit, one signature. `/v1/batch` with id mutates an existing
   // piece; without id, create_work must be the first op.
+  const normalizeFields = (f: Record<string, unknown> | undefined) =>
+    f
+      ? {
+          ...f,
+          successCriteria: (f.success_criteria ?? f.successCriteria) as
+            | string
+            | undefined,
+        }
+      : undefined;
   app.post("/v1/batch", (req, res, next) => {
     try {
+      const ops = (Array.isArray(req.body?.ops) ? req.body.ops : []).map(
+        (o: Record<string, unknown>) => ({
+          ...o,
+          fields: normalizeFields(o.fields as Record<string, unknown>),
+        }),
+      );
       const out = service.batch(
         actorOf(req),
         {
           id: req.body?.id || undefined,
-          ops: Array.isArray(req.body?.ops) ? req.body.ops : [],
+          ops,
         },
         baseShaOf(req),
         req.body?.filesign
