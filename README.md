@@ -297,7 +297,7 @@ npm run build
 
 See [docs/deploy.md](docs/deploy.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`.
 
-Open work: [TODO.md](TODO.md).
+Open work: [TODO.md](TODO-flame-dowry-math.md).
 
 ## License
 
