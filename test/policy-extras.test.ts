@@ -6,7 +6,11 @@ import {
   resolveBeneficiaryActor,
 } from "../src/policy/beneficiary.js";
 import { duplicateCreateWarnings } from "../src/policy/duplicates.js";
-import { isPlannedOverdue, staleClaimWarning } from "../src/policy/rules.js";
+import {
+  isPlannedOverdue,
+  peerCardIdMismatchWarning,
+  staleClaimWarning,
+} from "../src/policy/rules.js";
 import type { AtelierPiece, Frontmatter } from "../src/types.js";
 
 function fm(partial: Partial<Frontmatter>): Frontmatter {
@@ -24,6 +28,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [],
     ...partial,
   };
@@ -87,4 +92,25 @@ test("staleClaimWarning after 14d without owner activity", () => {
     events: [{ at: old, by: "alice", type: "create" }],
   });
   assert.deepEqual(staleClaimWarning(fmStale, [], 14), ["stale_claim"]);
+});
+
+test("peerCardIdMismatchWarning for actor-prefixed id without flag", () => {
+  assert.deepEqual(
+    peerCardIdMismatchWarning(
+      fm({ id: "alice-plum-ocean", owner: "alice", peer_card: false }),
+    ),
+    ["actor_prefixed_id_without_peer_card"],
+  );
+  assert.deepEqual(
+    peerCardIdMismatchWarning(
+      fm({ id: "alice-plum-ocean", owner: "alice", peer_card: true }),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    peerCardIdMismatchWarning(
+      fm({ id: "plum-ocean-hazel", owner: "alice", peer_card: false }),
+    ),
+    [],
+  );
 });

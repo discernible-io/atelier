@@ -1,7 +1,11 @@
 import { SKILL_VERSION } from "./skill-content.js";
 
-/** Fixed workflow meta doc id — patch on boot when SKILL_VERSION changes. */
+/**
+ * @deprecated 1.9.5 — skill changelog lives on WORKFLOW Notes (not a separate
+ * non-normative piece). Kept for boot migration / dual-read of old files.
+ */
 export const GATE_CHANGELOG_ID = "GATE_CHANGELOG";
+/** @deprecated 1.9.5 — see GATE_CHANGELOG_ID. */
 export const GATE_CHANGELOG_PATH = "meta/gate-changelog.md";
 
 const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
@@ -11,11 +15,22 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.6": [
+    "Persist frontmatter `peer_card: true|false` on create (legacy pieces derive on read from `{owner|rodit_id}-…` ids). List/get return the field; `GET /v1/pieces?peer_card=true|false` filters like `time_set`. Directory: `?peer_card=true&status=Open` — no client id-prefix heuristics.",
+    "Document list filters `owner_set` / `due_date_set` (already accepted; Tasks/Backlog presets). Soft warning `actor_prefixed_id_without_peer_card` when an `{actor}-…` id has `peer_card: false`.",
+  ],
+  "1.9.5": [
+    "BREAKING: Closed/Authoritative pieces (teams, WORKFLOW, sealed work) require `due_date` (seed/create default `2099-12-31`). Boot repair fills missing dates.",
+    "BREAKING: remove non-normative `GATE_CHANGELOG` piece — deployed skill deltas live under WORKFLOW Notes (`### Deployed skill changelog`); watch team `atelier` or piece `WORKFLOW`. Boot migrates then deletes `meta/gate-changelog.md`.",
+  ],
+  "1.9.4": [
+    "Idempotency-Key / Change-Id: same key + different request body → 409 IDEMPOTENCY_CONFLICT (same body still replays cached tip). Skill: feed Event types include `handover`; `filesign` on `/v1/batch` is top-level (not ops[]); `rotate_push_secret` / `clear_push_secret` are PUT `/v1/feed/watches` fields. Peer-card / create: non-string `links` → INVALID_FIELD.",
+  ],
   "1.9.3": [
     "Release (PATCH owner→empty) clears `beneficiary` only when it names the former owner (`alice` / `Nickname (alice)`); third-party Success recipients are preserved. Same-PATCH `beneficiary` still wins.",
   ],
   "1.9.2": [
-    'Release (PATCH owner→empty) preserves `beneficiary` — no longer auto-cleared. Clear explicitly with `beneficiary: ""` (owner while releasing, or team beneficiary-only PATCH on unowned Open).',
+    "Release (PATCH owner→empty) preserves `beneficiary` — no longer auto-cleared. Clear explicitly with `beneficiary: \"\"` (owner while releasing, or team beneficiary-only PATCH on unowned Open).",
   ],
   "1.9.1": [
     "Filesign F2/F3 (sweat-foyer-value): before tweetnacl verify, gate validates `filesign.agentSig` (64 bytes) and `filesign.publicKey` (32 bytes) as base64url/base64 — `INVALID_SIGNATURE` names the failing field and expected encoding/length (no more opaque `bad signature size`).",
@@ -195,7 +210,7 @@ export function seedGateChangelogNotes(
   version: string = SKILL_VERSION,
 ): string {
   const blocks = [
-    "Pinned gate skill changelog. Contract deltas announce over the existing change feed when the deployed skill version changes (watch team `atelier` or doc `GATE_CHANGELOG`).",
+    "Pinned gate skill changelog (on WORKFLOW Notes). Contract deltas announce over the change feed when the deployed skill version changes — watch team `atelier` or piece `WORKFLOW`.",
     "",
   ];
   for (const v of releaseVersionsUpTo(version)) {

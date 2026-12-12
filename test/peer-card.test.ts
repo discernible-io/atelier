@@ -146,7 +146,27 @@ test("create peer_card: id prefix, owner self, webhook line, one Open", async ()
   assert.ok(isActorPrefixedId(piece.id, "alice"), piece.id);
   assert.equal(piece.owner, "alice");
   assert.equal(piece.due_date, "2027-06-01");
+  assert.equal(
+    (created.json.piece as { peer_card?: boolean }).peer_card,
+    true,
+  );
   assert.match(piece.links, /webhook:/i);
+
+  const listed = await api(
+    "GET",
+    "/v1/pieces?peer_card=true&status=Open&sort=id",
+  );
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  const cards = listed.json.pieces as { id: string; peer_card?: boolean }[];
+  assert.ok(cards.some((p) => p.id === piece.id && p.peer_card === true));
+  assert.ok(cards.every((p) => p.peer_card === true));
+
+  const got = await api("GET", `/v1/pieces/${piece.id}`);
+  assert.equal(got.status, 200, JSON.stringify(got.json));
+  assert.equal(
+    (got.json.piece as { peer_card?: boolean }).peer_card,
+    true,
+  );
 
   const dup = await api("POST", "/v1/work", {
     beneficiary: "Alice",
@@ -223,6 +243,23 @@ test("push resolve: watches override → card → passport", async () => {
   assert.equal(
     await pusher.resolvePushEndpoint("bob", service.listAll()),
     "https://passport.example:7443/hooks/agent",
+  );
+});
+
+test("peer_card create rejects non-string links with INVALID_FIELD", async () => {
+  const bad = await api("POST", "/v1/work", {
+    beneficiary: "Alice",
+    summary: "[peer] bad links",
+    success_criteria: "sc",
+    peer_card: true,
+    due_date: "2027-06-01",
+    links: [{ webhook: "https://x.example/h" }],
+    base_sha: await tip(),
+  });
+  assert.equal(bad.status, 400, JSON.stringify(bad.json));
+  assert.equal(
+    (bad.json.error as { code?: string } | undefined)?.code,
+    "INVALID_FIELD",
   );
 });
 

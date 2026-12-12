@@ -34,6 +34,8 @@ export type ListPiecesQuery = {
   due_date_set?: boolean;
   /** true → only with time; false → only without. */
   time_set?: boolean;
+  /** true → peer-cards only; false → non-cards only. */
+  peer_card?: boolean;
   status?: Status;
   /** Exact close_reason; empty string matches null. */
   close_reason?: string;
@@ -130,6 +132,16 @@ export function parseListPiecesQuery(
   const timeSet = firstString(raw.time_set);
   if (timeSet !== undefined) {
     q.time_set = timeSet === "true" || timeSet === "1";
+  }
+
+  // Accept boolean (MCP) or string (HTTP query).
+  if ("peer_card" in raw) {
+    const pc = raw.peer_card;
+    if (typeof pc === "boolean") q.peer_card = pc;
+    else {
+      const s = firstString(pc);
+      if (s !== undefined) q.peer_card = s === "true" || s === "1";
+    }
   }
 
   const status = firstString(raw.status);
@@ -292,6 +304,7 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
     const has = fm.time !== null;
     if (q.time_set !== has) return false;
   }
+  if (q.peer_card !== undefined && fm.peer_card !== q.peer_card) return false;
   if (q.time_before !== undefined) {
     if (!fm.time || fm.time > q.time_before) return false;
   }

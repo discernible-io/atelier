@@ -128,7 +128,7 @@ Cadence is the consumer's: wake whenever you like and pull — everything since 
 
 ### Markdown is the store
 
-Documents under `teams/` and `work/` are the product surface. Bodies use fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). Frontmatter carries identity and policy fields (`id`, `kind`, `status`, `owner`, `due_date`, optional `time`, `events`, …). Git history is the audit log.
+Documents under `teams/` and `work/` are the product surface. Bodies use fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). Frontmatter carries identity and policy fields (`id`, `kind`, `status`, `owner`, `due_date`, optional `time`, `peer_card`, `events`, …). Git history is the audit log.
 
 ### One gate, hard policy
 
@@ -144,7 +144,8 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 
 | Idea | Mechanism |
 | --- | --- |
-| Schedule | `due_date` (`YYYY-MM-DD` or empty); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`) |
+| Schedule | `due_date` (`YYYY-MM-DD` or empty); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`, plus presence filters `owner_set` / `due_date_set`) |
+| Peer-card | create with `peer_card: true` (self-owned `{actor}-{word}-{word}` live-config piece); persisted on the piece; Directory = `GET /v1/pieces?peer_card=true&status=Open` |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
@@ -219,6 +220,8 @@ ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 
 Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
+`list` / `create_work` match HTTP: `list` accepts `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query; `create_work` accepts `peer_card: true` for a Directory card.
+
 ---
 
 ## HTTP API (Bearer token)
@@ -237,7 +240,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `actors[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
-| GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `time` / `time_before` / `time_after` / `time_set`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |
@@ -247,7 +250,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
-| POST | `/v1/work` | create work (`team` optional → system team `atelier`) |
+| POST | `/v1/work` | create work (`team` optional → system team `atelier`; `peer_card: true` → self-owned Directory card) |
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |

@@ -1,3 +1,4 @@
+import { isActorPrefixedId } from "../ids/words.js";
 import type { AtelierPiece, EventType, Frontmatter } from "../types.js";
 import { GateError } from "../types.js";
 
@@ -34,6 +35,13 @@ export function assertFireableEventType(
 }
 
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Evergreen due_date for Closed/Authoritative normative pieces (teams,
+ * WORKFLOW, and work sealed via communicate). Meaning: next review horizon;
+ * not an open-work deadline.
+ */
+export const AUTHORITATIVE_DUE_DATE = "2099-12-31";
 
 /** Boot-seeded system team — membership-exempt (every allowlisted actor is implicitly a member). */
 export const SYSTEM_TEAM_ID = "atelier";
@@ -84,12 +92,25 @@ export function assertTimeFormat(time: string | null): void {
   }
 }
 
-/** Open + owned ⇒ due_date required (anti-zombie). */
+/**
+ * Open + owned ⇒ due_date required (anti-zombie).
+ * Closed/Authoritative ⇒ due_date required (teams, WORKFLOW, sealed work).
+ */
 export function assertAntiZombie(fm: Frontmatter): void {
   if (fm.status === "Open" && fm.owner && !fm.due_date) {
     throw new GateError(
       "due_date_required_when_owned",
       "Open pieces with an owner must have due_date set",
+    );
+  }
+  if (
+    fm.status === "Closed" &&
+    fm.close_reason === "Authoritative" &&
+    !fm.due_date
+  ) {
+    throw new GateError(
+      "due_date_required_when_owned",
+      "Closed/Authoritative pieces must have due_date set (teams, WORKFLOW, and sealed work)",
     );
   }
   if (fm.status === "Closed" && !fm.close_reason) {
@@ -217,6 +238,18 @@ export function closedEditWarning(fm: Frontmatter): string[] {
 export function overdueWarning(fm: Frontmatter, today = utcToday()): string[] {
   if (fm.status === "Open" && fm.owner && fm.due_date && fm.due_date < today) {
     return ["overdue_active"];
+  }
+  return [];
+}
+
+/** Hand-written `{actor}-…` id with `peer_card: false` (stops Directory false positives). */
+export function peerCardIdMismatchWarning(fm: Frontmatter): string[] {
+  if (fm.kind !== "work" || fm.peer_card === true) return [];
+  if (
+    (fm.owner && isActorPrefixedId(fm.id, fm.owner)) ||
+    (fm.rodit_id && isActorPrefixedId(fm.id, fm.rodit_id))
+  ) {
+    return ["actor_prefixed_id_without_peer_card"];
   }
   return [];
 }

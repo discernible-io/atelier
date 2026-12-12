@@ -18,7 +18,7 @@ export function parseWebhookLink(linksSection: string): string | undefined {
   return undefined;
 }
 
-/** Open peer-card owned by actor with id `{actor}-word-word`. */
+/** Open peer-card owned by actor (`peer_card` flag, or legacy id prefix). */
 export function isOpenPeerCardForActor(
   piece: AtelierPiece,
   actor: string,
@@ -27,6 +27,7 @@ export function isOpenPeerCardForActor(
   if (fm.kind !== "work") return false;
   if (fm.status !== "Open") return false;
   if (fm.owner !== actor) return false;
+  if (fm.peer_card === true) return true;
   return isActorPrefixedId(fm.id, actor);
 }
 
@@ -63,7 +64,9 @@ export function actorsWithOpenPeerCard(pieces: AtelierPiece[]): string[] {
   for (const p of pieces) {
     const fm = p.frontmatter;
     if (fm.kind !== "work" || fm.status !== "Open" || !fm.owner) continue;
-    if (isActorPrefixedId(fm.id, fm.owner)) out.add(fm.owner);
+    if (fm.peer_card === true || isActorPrefixedId(fm.id, fm.owner)) {
+      out.add(fm.owner);
+    }
   }
   return [...out];
 }

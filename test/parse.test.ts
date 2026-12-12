@@ -28,6 +28,7 @@ test("parse + render roundtrip", () => {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [],
   });
   const body = {
@@ -59,6 +60,7 @@ test("parse + render roundtrips optional time HH:MM", () => {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [],
   });
   const raw = renderPiece(fm, {
@@ -69,6 +71,42 @@ test("parse + render roundtrips optional time HH:MM", () => {
   });
   const doc = parsePiece("work/01TIME.md", raw);
   assert.equal(doc.frontmatter.time, "09:30");
+});
+
+test("legacy actor-prefixed id derives peer_card on read", () => {
+  const derived = normalizeFrontmatter({
+    id: "alice-plum-ocean",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    owner: "alice",
+    beneficiary: "Alice",
+    team: "t",
+  });
+  assert.equal(derived.peer_card, true);
+
+  const explicitFalse = normalizeFrontmatter({
+    id: "alice-plum-ocean",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    owner: "alice",
+    beneficiary: "Alice",
+    team: "t",
+    peer_card: false,
+  });
+  assert.equal(explicitFalse.peer_card, false);
+
+  const normal = normalizeFrontmatter({
+    id: "plum-ocean-hazel",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    owner: "alice",
+    beneficiary: "Alice",
+    team: "t",
+  });
+  assert.equal(normal.peer_card, false);
 });
 
 test("defaults missing approved_by and accepts Authoritative", () => {

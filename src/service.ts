@@ -36,7 +36,6 @@ import {
 import { diffChangedFields, pieceCommitHistory } from "./feed/project.js";
 import type { FileChange, RepoStore } from "./git/types.js";
 import {
-  GATE_CHANGELOG_ID,
   GATE_CHANGELOG_PATH,
   catchUpGateChangelogNotes,
   deployedVersionNeedsUpdate,
@@ -62,6 +61,7 @@ import {
   assertWorkEventTransition,
 } from "./policy/events.js";
 import {
+  AUTHORITATIVE_DUE_DATE,
   type FireableEventType,
   SYSTEM_TEAM_ID,
   assertAntiZombie,
@@ -77,6 +77,7 @@ import {
   isPlannedOverdue,
   isUnplannedBacklog,
   overdueWarning,
+  peerCardIdMismatchWarning,
   sortByDueDateAsc,
   staleClaimWarning,
 } from "./policy/rules.js";
@@ -84,8 +85,13 @@ import {
   checkWorkflowDrift,
   formatWorkflowMirrorNotes,
   formatWorkflowMirrorSuccessCriteria,
+  joinWorkflowNotes,
+  splitWorkflowNotes,
 } from "./policy/workflow.js";
-import { IdempotencyStore } from "./store/idempotency.js";
+import {
+  IdempotencyStore,
+  idempotencyRequestHash,
+} from "./store/idempotency.js";
 import type { WatchStore } from "./store/watches.js";
 import {
   type AtelierEvent,
@@ -178,6 +184,25 @@ const BATCH_OP_KEYS = new Set([
   "id",
   "peer_card",
 ]);
+
+/** Fields excluded from Idempotency-Key body fingerprint (auth / transport). */
+const IDEM_FINGERPRINT_SKIP = new Set([
+  "idempotency_key",
+  "filesign",
+  "signingRequest",
+  "signingRoditId",
+]);
+
+/** Stable request shape for idempotency conflict detection. */
+function idempotencyFingerprint(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (IDEM_FINGERPRINT_SKIP.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
 
 /** Batch ops are strict: unknown keys are rejected by name (no silent-200). */
 export function assertBatchOpShape(op: BatchOp): void {
@@ -1016,6 +1041,7 @@ export class AtelierService {
         } else if (eventType === "communicate") {
           fm.status = "Closed";
           fm.close_reason = "Authoritative";
+          if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
         } else if (eventType === "unsatisfactory") {
           fm.status = "Open";
           fm.close_reason = null;
@@ -1046,8 +1072,10 @@ export class AtelierService {
             : `unknown op: ${String(step.op)}`,
         );
       }
-      if (fm.kind === "work" && fm.status === "Open") {
+      if (fm.kind === "work") {
         assertWorkRequiredFields(fm);
+        assertAntiZombie(fm);
+      } else {
         assertAntiZombie(fm);
       }
     }
@@ -1170,6 +1198,7 @@ export class AtelierService {
     return [
       ...closedEditWarning(doc.frontmatter),
       ...overdueWarning(doc.frontmatter),
+      ...peerCardIdMismatchWarning(doc.frontmatter),
       ...staleClaimWarning(doc.frontmatter, []),
     ];
   }
@@ -1470,8 +1499,28 @@ export class AtelierService {
     return created?.by || "";
   }
 
-  private idempotencyGet(actor: string, key: string | undefined) {
-    return this.idempotency.get(actor, key);
+  /**
+   * Replay a prior successful response for the same Idempotency-Key, or throw
+   * idempotency_conflict when the key was used with a different request body.
+   * Legacy records without request_hash still replay (pre-1.9.4).
+   */
+  private idempotencyReplay<T>(
+    actor: string,
+    key: string | undefined,
+    request: unknown,
+  ): T | undefined {
+    if (!key) return undefined;
+    const cached = this.idempotency.get(actor, key);
+    if (!cached) return undefined;
+    const hash = idempotencyRequestHash(request);
+    if (cached.request_hash && cached.request_hash !== hash) {
+      throw new GateError(
+        "idempotency_conflict",
+        "Idempotency-Key was already used with a different request body — use a new key for a new mutation, or resend the original body to replay the cached result",
+        409,
+      );
+    }
+    return cached.body as T;
   }
 
   private idempotencySet(
@@ -1479,8 +1528,15 @@ export class AtelierService {
     key: string | undefined,
     tip: string,
     body: unknown,
+    request?: unknown,
   ): void {
-    this.idempotency.set(actor, key, tip, body);
+    this.idempotency.set(
+      actor,
+      key,
+      tip,
+      body,
+      request !== undefined ? idempotencyRequestHash(request) : undefined,
+    );
   }
 
   createWork(
@@ -1492,8 +1548,11 @@ export class AtelierService {
     warnings: string[];
     dup_scan?: { considered: number; norm: string };
   } {
-    const cached = this.idempotencyGet(actor, input.idempotency_key);
-    if (cached) return cached.body as ReturnType<AtelierService["createWork"]>;
+    const idemRequest = idempotencyFingerprint(input);
+    const cached = this.idempotencyReplay<
+      ReturnType<AtelierService["createWork"]>
+    >(actor, input.idempotency_key, idemRequest);
+    if (cached) return cached;
 
     const base_sha = this.requireBaseSha(input.base_sha);
     this.store.syncAndCheck(base_sha);
@@ -1547,7 +1606,7 @@ export class AtelierService {
       "",
       doc.frontmatter.beneficiary,
     );
-    this.idempotencySet(actor, input.idempotency_key, sha, result);
+    this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
     return result;
   }
 
@@ -1584,6 +1643,14 @@ export class AtelierService {
       throw new GateError(
         "invalid_piece",
         `missing required field(s): ${missing.join(", ")}`,
+        400,
+      );
+    }
+
+    if (input.links !== undefined && typeof input.links !== "string") {
+      throw new GateError(
+        "invalid_field",
+        "links must be a string (markdown Links section body)",
         400,
       );
     }
@@ -1660,6 +1727,7 @@ export class AtelierService {
       approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
+      peer_card: peerCard,
       events: [{ at: now, by: actor, type: "create" }],
     };
     assertWorkRequiredFields(fm);
@@ -1722,8 +1790,11 @@ export class AtelierService {
       signingRoditId?: string;
     },
   ): { doc: AtelierPiece; sha: string } {
-    const cached = this.idempotencyGet(actor, input.idempotency_key);
-    if (cached) return cached.body as ReturnType<AtelierService["createTeam"]>;
+    const idemRequest = idempotencyFingerprint(input);
+    const cached = this.idempotencyReplay<
+      ReturnType<AtelierService["createTeam"]>
+    >(actor, input.idempotency_key, idemRequest);
+    if (cached) return cached;
 
     const name = typeof input.name === "string" ? input.name.trim() : "";
     const beneficiary =
@@ -1761,11 +1832,12 @@ export class AtelierService {
       owner,
       beneficiary,
       team: id,
-      due_date: null,
+      due_date: AUTHORITATIVE_DUE_DATE,
       time: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
+      peer_card: false,
       events: [{ at: new Date().toISOString(), by: actor, type: "create" }],
     };
     const body: PieceBody = {
@@ -1774,6 +1846,7 @@ export class AtelierService {
       notes: "",
       links: memberLine(actor),
     };
+    assertAntiZombie(fm);
     this.assertRenderable(fm, body);
     const path = pathFor("team", id);
     const raw = renderPiece(fm, body);
@@ -1795,7 +1868,7 @@ export class AtelierService {
       doc: parsePiece(path, this.readRequired(path)),
       sha,
     };
-    this.idempotencySet(actor, input.idempotency_key, sha, result);
+    this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
     return result;
   }
 
@@ -1907,8 +1980,11 @@ export class AtelierService {
     input: PatchWorkInput,
     breakglass = false,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
-    const cached = this.idempotencyGet(actor, input.idempotency_key);
-    if (cached) return cached.body as ReturnType<AtelierService["patch"]>;
+    const idemRequest = idempotencyFingerprint(input);
+    const cached = this.idempotencyReplay<
+      ReturnType<AtelierService["patch"]>
+    >(actor, input.idempotency_key, idemRequest);
+    if (cached) return cached;
 
     const base_sha = this.requireBaseSha(input.base_sha);
     this.store.syncAndCheck(base_sha);
@@ -2234,7 +2310,7 @@ export class AtelierService {
       sha,
       warnings: this.pieceWarnings(updated),
     };
-    this.idempotencySet(actor, input.idempotency_key, sha, result);
+    this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
     return result;
   }
 
@@ -2249,8 +2325,17 @@ export class AtelierService {
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
     if_match?: string,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
-    const cached = this.idempotencyGet(actor, idempotency_key);
-    if (cached) return cached.body as ReturnType<AtelierService["event"]>;
+    const idemRequest = idempotencyFingerprint({
+      id,
+      type,
+      base_sha,
+      duplicate_of,
+      if_match,
+    });
+    const cached = this.idempotencyReplay<
+      ReturnType<AtelierService["event"]>
+    >(actor, idempotency_key, idemRequest);
+    if (cached) return cached;
 
     assertFireableEventType(type);
     const eventType: FireableEventType = type;
@@ -2328,6 +2413,7 @@ export class AtelierService {
       case "communicate":
         fm.status = "Closed";
         fm.close_reason = "Authoritative";
+        if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
         break;
       case "unsatisfactory":
         fm.status = "Open";
@@ -2336,7 +2422,7 @@ export class AtelierService {
     }
 
     fm.events.push(ev);
-    if (fm.kind === "work" && fm.status === "Open") assertAntiZombie(fm);
+    assertAntiZombie(fm);
 
     this.assertRenderable(fm, doc.body);
     const trailer = this.filesignTrailer(
@@ -2366,7 +2452,7 @@ export class AtelierService {
       sha,
       warnings: this.pieceWarnings(updated),
     };
-    this.idempotencySet(actor, idempotency_key, sha, result);
+    this.idempotencySet(actor, idempotency_key, sha, result, idemRequest);
     return result;
   }
 
@@ -2439,6 +2525,7 @@ export class AtelierService {
       ...fm,
       status: "Closed",
       close_reason: "Authoritative",
+      due_date: fm.due_date || AUTHORITATIVE_DUE_DATE,
     };
   }
 
@@ -2460,11 +2547,12 @@ export class AtelierService {
           owner: "atelier",
           beneficiary: "atelier",
           team: AtelierService.SYSTEM_TEAM_ID,
-          due_date: null,
+          due_date: AUTHORITATIVE_DUE_DATE,
           time: null,
           approved_by: null,
           inspired_by: null,
           duplicate_of: null,
+          peer_card: false,
           events: [],
         };
         const body: PieceBody = {
@@ -2481,14 +2569,18 @@ export class AtelierService {
         };
       }
       const doc = parsePiece("meta/workflow.md", existing);
+      const { mirror, changelog } = splitWorkflowNotes(doc.body.notes);
       const findings = checkWorkflowDrift(
-        `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
+        `${doc.body.successCriteria}\n${mirror}\n${doc.body.summary}`,
       );
       const driftErrors = findings.filter((f) => f.severity === "error");
       const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
         doc.frontmatter,
       );
-      if (!driftErrors.length && !needsAuthoritative) return null;
+      const needsDue =
+        AtelierService.isAuthoritativeClosed(doc.frontmatter) &&
+        !doc.frontmatter.due_date;
+      if (!driftErrors.length && !needsAuthoritative && !needsDue) return null;
       const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
         ...doc.frontmatter,
         rodit_id: this.stableRoditId({
@@ -2500,6 +2592,12 @@ export class AtelierService {
         team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
         approved_by: doc.frontmatter.approved_by ?? null,
       });
+      const nextMirror = driftErrors.length
+        ? formatWorkflowMirrorNotes()
+        : mirror || formatWorkflowMirrorNotes();
+      const notes = changelog
+        ? joinWorkflowNotes(nextMirror, changelog)
+        : nextMirror;
       const body: PieceBody = {
         summary:
           doc.body.summary ||
@@ -2507,9 +2605,7 @@ export class AtelierService {
         successCriteria: driftErrors.length
           ? formatWorkflowMirrorSuccessCriteria()
           : doc.body.successCriteria,
-        notes: driftErrors.length
-          ? formatWorkflowMirrorNotes()
-          : doc.body.notes,
+        notes,
         links: doc.body.links ?? "",
       };
       return {
@@ -2517,7 +2613,9 @@ export class AtelierService {
         content: renderPiece(fm, body),
         reason: driftErrors.length
           ? "repair workflow mirror drift"
-          : "close WORKFLOW as Authoritative",
+          : needsDue
+            ? "set WORKFLOW due_date for Authoritative"
+            : "close WORKFLOW as Authoritative",
       };
     })();
     if (wfChange) {
@@ -2589,7 +2687,9 @@ export class AtelierService {
       const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
         orphan.fm,
       );
-      if (!orphan.repaired && !needsAuthoritative) continue;
+      const needsDue =
+        AtelierService.isAuthoritativeClosed(orphan.fm) && !orphan.fm.due_date;
+      if (!orphan.repaired && !needsAuthoritative && !needsDue) continue;
       const fm = AtelierService.asAuthoritativeClosed({
         ...orphan.fm,
         rodit_id: this.stableRoditId(orphan.fm),
@@ -2606,6 +2706,11 @@ export class AtelierService {
       if (needsAuthoritative) {
         repairReasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
       }
+      if (needsDue) {
+        repairReasons.push(
+          `set team ${doc.frontmatter.id} due_date for Authoritative`,
+        );
+      }
     }
     if (repairChanges.length) {
       sha = this.commitChanges(
@@ -2620,77 +2725,96 @@ export class AtelierService {
   }
 
   /**
-   * Wishlist #2: when SKILL_VERSION changes, patch the pinned changelog meta
-   * doc so watchers get a normal feed event (no bespoke gate_upgrade type).
+   * Wishlist #2: when SKILL_VERSION changes, patch WORKFLOW Notes under
+   * `### Deployed skill changelog` so watchers get a normal feed event.
+   * Migrates and deletes the legacy non-normative GATE_CHANGELOG piece.
    */
   ensureGateChangelog(actor: string, base_sha: string): string {
-    const existing = this.store.readFile(GATE_CHANGELOG_PATH);
-    let notes: string;
-    let message: string;
-    let links = "- openapi: GET /v1/openapi.json";
-
-    const baseFm: Frontmatter = {
-      id: GATE_CHANGELOG_ID,
-      kind: "workflow",
-      status: "Closed",
-      close_reason: "Authoritative",
-      rodit_id: "atelier",
-      owner: "atelier",
-      beneficiary: "atelier",
-      team: AtelierService.SYSTEM_TEAM_ID,
-      due_date: null,
-      time: null,
-      approved_by: null,
-      inspired_by: null,
-      duplicate_of: null,
-      events: [
-        {
-          at: new Date().toISOString(),
-          by: actor,
-          type: "create",
-        },
-      ],
-    };
-
-    if (!existing) {
-      notes = seedGateChangelogNotes(SKILL_VERSION);
-      message = `seed gate changelog ${SKILL_VERSION}`;
-    } else {
-      const doc = parsePiece(GATE_CHANGELOG_PATH, existing);
-      links = doc.body.links || links;
-      const recorded = parseDeployedSkillVersion(doc.body.notes);
-      if (!deployedVersionNeedsUpdate(recorded, SKILL_VERSION)) {
-        return this.tip();
-      }
-      notes = catchUpGateChangelogNotes(
-        doc.body.notes,
-        recorded,
-        SKILL_VERSION,
-      );
-      message = `gate changelog ${recorded ?? "?"} -> ${SKILL_VERSION}`;
-      baseFm.events = doc.frontmatter.events;
-      baseFm.rodit_id = this.stableRoditId(doc.frontmatter);
+    const wfPath = "meta/workflow.md";
+    let wfRaw = this.store.readFile(wfPath);
+    if (!wfRaw) {
+      base_sha = this.ensureWorkflowMirror(actor, base_sha);
+      wfRaw = this.store.readFile(wfPath);
+    }
+    if (!wfRaw) {
+      throw new GateError("invalid_piece", "WORKFLOW mirror missing", 500);
     }
 
+    const doc = parsePiece(wfPath, wfRaw);
+    const { mirror, changelog: existingChangelog } = splitWorkflowNotes(
+      doc.body.notes,
+    );
+
+    // Prefer changelog already on WORKFLOW; else migrate from legacy piece.
+    let changelogSrc = existingChangelog;
+    const legacyRaw = this.store.readFile(GATE_CHANGELOG_PATH);
+    if (!changelogSrc && legacyRaw) {
+      try {
+        const legacy = parsePiece(GATE_CHANGELOG_PATH, legacyRaw);
+        changelogSrc = legacy.body.notes;
+      } catch {
+        changelogSrc = null;
+      }
+    }
+
+    const changelogBody = changelogSrc
+      ? catchUpGateChangelogNotes(
+          changelogSrc.replace(/^### Deployed skill changelog\s*\n*/m, ""),
+          parseDeployedSkillVersion(changelogSrc),
+          SKILL_VERSION,
+        )
+      : seedGateChangelogNotes(SKILL_VERSION);
+
+    const recorded = parseDeployedSkillVersion(changelogBody);
+    const versionMoved = deployedVersionNeedsUpdate(recorded, SKILL_VERSION);
+    const needsSeed = !existingChangelog;
+    const needsMigrate = Boolean(legacyRaw);
+    const needsDue =
+      AtelierService.isAuthoritativeClosed(doc.frontmatter) &&
+      !doc.frontmatter.due_date;
+
+    if (!versionMoved && !needsSeed && !needsMigrate && !needsDue) {
+      return this.tip();
+    }
+
+    const fm = AtelierService.asAuthoritativeClosed({
+      ...doc.frontmatter,
+      rodit_id: this.stableRoditId({
+        ...doc.frontmatter,
+        owner: doc.frontmatter.owner || "atelier",
+      }),
+      owner: doc.frontmatter.owner || "atelier",
+      beneficiary: doc.frontmatter.beneficiary || "atelier",
+      team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
+    });
+    assertAntiZombie(fm);
+
     const body: PieceBody = {
-      summary: `Deployed gate skill changelog (live version ${SKILL_VERSION}).`,
+      summary:
+        doc.body.summary ||
+        "Normative mirror of the atelier state machine (authority: gate code).",
       successCriteria:
-        "Announces contract deltas over the change feed when the gate binary's skill version changes; agents watch team atelier or doc GATE_CHANGELOG.",
-      notes,
-      links,
+        doc.body.successCriteria || formatWorkflowMirrorSuccessCriteria(),
+      notes: joinWorkflowNotes(
+        mirror || formatWorkflowMirrorNotes(),
+        changelogBody,
+      ),
+      links: doc.body.links || "",
     };
 
-    return this.commitChanges(
-      [
-        {
-          path: GATE_CHANGELOG_PATH,
-          content: renderPiece(baseFm, body),
-        },
-      ],
-      message,
-      actor,
-      base_sha,
-    );
+    const changes: FileChange[] = [
+      { path: wfPath, content: renderPiece(fm, body) },
+    ];
+    if (legacyRaw) {
+      changes.push({ path: GATE_CHANGELOG_PATH, content: null });
+    }
+    const message = needsMigrate
+      ? `migrate skill changelog onto WORKFLOW; drop GATE_CHANGELOG (${recorded ?? "?"} -> ${SKILL_VERSION})`
+      : needsSeed
+        ? `seed skill changelog on WORKFLOW ${SKILL_VERSION}`
+        : `WORKFLOW skill changelog ${recorded ?? "?"} -> ${SKILL_VERSION}`;
+
+    return this.commitChanges(changes, message, actor, base_sha);
   }
 
   private renderSystemTeam(
@@ -2708,11 +2832,12 @@ export class AtelierService {
       owner: "atelier",
       beneficiary: "atelier",
       team: id,
-      due_date: null,
+      due_date: AUTHORITATIVE_DUE_DATE,
       time: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
+      peer_card: false,
       events: [
         {
           at: new Date().toISOString(),
@@ -2741,8 +2866,9 @@ export class AtelierService {
       ];
     }
     const doc = parsePiece("meta/workflow.md", existing);
+    const { mirror } = splitWorkflowNotes(doc.body.notes);
     return checkWorkflowDrift(
-      `${doc.body.successCriteria}\n${doc.body.notes}\n${doc.body.summary}`,
+      `${doc.body.successCriteria}\n${mirror}\n${doc.body.summary}`,
     );
   }
 

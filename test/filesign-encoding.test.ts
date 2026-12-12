@@ -96,6 +96,40 @@ test("F3: invalid alphabet names the field", () => {
   );
 });
 
+test("probe shapes from jazz-dawn-cling: tooshort / notbase64 / length-ok garbage", () => {
+  const pkg = goodPkg();
+  assert.throws(
+    () => assertFilesignKeyMaterial({ ...pkg, agentSig: "tooshort" }),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.match(e.message, /filesign\.agentSig/);
+      assert.match(e.message, /64 bytes|alphabet|base64/i);
+      return true;
+    },
+  );
+  assert.throws(
+    () => assertFilesignKeyMaterial({ ...pkg, publicKey: "notbase64!!" }),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.match(e.message, /filesign\.publicKey/);
+      assert.match(e.message, /alphabet|base64/i);
+      return true;
+    },
+  );
+  // Valid-length base64url garbage (86/43 chars) — encoding OK; crypto fails later.
+  const garbageSig = "A".repeat(86);
+  const garbageKey = "B".repeat(43);
+  assert.doesNotThrow(() =>
+    assertFilesignKeyMaterial({
+      ...pkg,
+      agentSig: garbageSig,
+      publicKey: garbageKey,
+    }),
+  );
+});
+
 test("verifyActorFilesign: bad encoding never surfaces bare bad signature size", () => {
   const pkg = goodPkg();
   const req = canonicalizeJson({

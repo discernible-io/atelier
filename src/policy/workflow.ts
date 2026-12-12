@@ -105,6 +105,7 @@ export function checkWorkflowDrift(notesAndCriteria: string): DriftFinding[] {
   const requiredPhrases = [
     "Active = Open + owner + due_date",
     "Backlog = Open + empty owner",
+    "Closed/Authoritative pieces (teams, WORKFLOW, sealed work) require due_date",
   ];
   for (const p of requiredPhrases) {
     if (!text.includes(p)) {
@@ -129,8 +130,43 @@ export function formatWorkflowMirrorNotes(): string {
     "unsatisfactory may be fired by the owner, the beneficiary, or the actor resolved from beneficiary",
     "an event that changes the owner is recorded as handover (from the previous owner to the new one) — visible in events[] and the feed",
     "Active = Open + owner + due_date; Backlog = Open + empty owner; Priority = earlier due_date",
+    "Closed/Authoritative pieces (teams, WORKFLOW, sealed work) require due_date",
     "approved_by = optional actor id attestation (owner may set only their own id; persists across owner transfer)",
   ].join("\n");
+}
+
+/** Marker separating normative mirror text from the deployed skill changelog. */
+export const SKILL_CHANGELOG_MARKER = "### Deployed skill changelog";
+
+/** Split WORKFLOW Notes into drift-checked mirror vs preserved skill changelog. */
+export function splitWorkflowNotes(notes: string): {
+  mirror: string;
+  changelog: string | null;
+} {
+  const re = new RegExp(`^---+\\s*$\\n+${SKILL_CHANGELOG_MARKER}\\s*$`, "m");
+  const m = re.exec(notes);
+  if (!m || m.index === undefined) {
+    const bare = new RegExp(`^${SKILL_CHANGELOG_MARKER}\\s*$`, "m").exec(notes);
+    if (!bare || bare.index === undefined) {
+      return { mirror: notes, changelog: null };
+    }
+    return {
+      mirror: notes.slice(0, bare.index).trimEnd(),
+      changelog: notes.slice(bare.index).trim(),
+    };
+  }
+  return {
+    mirror: notes.slice(0, m.index).trimEnd(),
+    changelog: notes.slice(m.index).replace(/^---+\s*\n+/, "").trim(),
+  };
+}
+
+/** Join mirror notes with a skill-changelog section (preserved across drift repair). */
+export function joinWorkflowNotes(mirror: string, changelog: string): string {
+  const body = changelog.trim().startsWith(SKILL_CHANGELOG_MARKER)
+    ? changelog.trim()
+    : `${SKILL_CHANGELOG_MARKER}\n\n${changelog.trim()}`;
+  return `${mirror.trimEnd()}\n\n---\n${body}\n`;
 }
 
 export function formatWorkflowMirrorSuccessCriteria(): string {

@@ -23,6 +23,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [{ at: "2026-01-01T00:00:00.000Z", by: "alice", type: "create" }],
     ...partial,
   };
@@ -187,6 +188,41 @@ test("due_before / due_after", () => {
     }).map((d) => d.frontmatter.id),
     ["d", "a"],
   );
+});
+
+test("peer_card filter", () => {
+  const withCards = [
+    ...sample,
+    doc({ id: "alice-plum-ocean", owner: "alice", peer_card: true }),
+    doc({ id: "plain", owner: "bob", peer_card: false }),
+  ];
+  assert.deepEqual(
+    filterAndSortPieces(withCards, { peer_card: true, sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["alice-plum-ocean"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(withCards, { peer_card: false, sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["a", "b", "c", "d", "plain"],
+  );
+  assert.deepEqual(parseListPiecesQuery({ peer_card: "true" }), {
+    peer_card: true,
+  });
+  assert.deepEqual(parseListPiecesQuery({ peer_card: "0" }), {
+    peer_card: false,
+  });
+});
+
+test("owner_set / due_date_set parse", () => {
+  assert.deepEqual(parseListPiecesQuery({ owner_set: "true" }), {
+    owner_set: true,
+  });
+  assert.deepEqual(parseListPiecesQuery({ due_date_set: "false" }), {
+    due_date_set: false,
+  });
 });
 
 test("time / time_before / time_after / time_set / sort time", () => {

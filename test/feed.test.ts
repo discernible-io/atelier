@@ -1224,6 +1224,56 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
   assert.equal(rows[0].who, PEER_TOKEN_ID);
 });
 
+test("filesign verify F2/F3 probe shapes: named INVALID_SIGNATURE, never 500", async () => {
+  const t = await tip();
+  const body = {
+    op: "patch",
+    id: "jazz-dawn-cling",
+    base_sha: t,
+  };
+  const good = signFilesign("alice", "patch", body) as {
+    envelope: Record<string, unknown>;
+    agentSig: string;
+    publicKey: string;
+  };
+
+  const shapes: { filesign: unknown; expect: RegExp }[] = [
+    {
+      filesign: { ...good, agentSig: "tooshort" },
+      expect: /filesign\.agentSig/i,
+    },
+    {
+      filesign: { ...good, publicKey: "notbase64!!" },
+      expect: /filesign\.publicKey/i,
+    },
+    {
+      filesign: {
+        ...good,
+        agentSig: "A".repeat(86),
+        publicKey: "B".repeat(43),
+      },
+      expect: /filesign verification failed|filesign\.(agentSig|publicKey)/i,
+    },
+  ];
+  for (const shape of shapes) {
+    const res = await api(
+      "POST",
+      "/v1/filesign/verify",
+      { ...body, filesign: shape.filesign },
+      aliceAuth,
+    );
+    assert.equal(res.status, 400, JSON.stringify(res.json));
+    assert.equal(
+      (res.json.error as { code?: string } | undefined)?.code,
+      "INVALID_SIGNATURE",
+    );
+    assert.match(
+      String((res.json.error as { message?: string } | undefined)?.message ?? ""),
+      shape.expect,
+    );
+  }
+});
+
 test("filesign verify unsigned dry-run: returns canonical_request + hash without filesign", async () => {
   const t = await tip();
   const body = {

@@ -233,7 +233,8 @@ test("B3: /v1/history path entries carry the commit actor", () => {
 test("B4: changelog version line is rewritten down on downgrade, then stable", () => {
   freshRoot();
   const { store, service } = setup();
-  // Plant a changelog piece claiming a MUCH newer version than the binary.
+  service.ensureWorkflowMirror("atelier", "");
+  // Plant a legacy changelog piece claiming a MUCH newer version than the binary.
   const planted = `---
 id: GATE_CHANGELOG
 kind: workflow
@@ -243,7 +244,7 @@ rodit_id: atelier
 owner: atelier
 beneficiary: atelier
 team: atelier
-due_date: null
+due_date: '2099-12-31'
 approved_by: null
 inspired_by: null
 duplicate_of: null
@@ -271,9 +272,10 @@ ${seedGateChangelogNotes("9.9.9")}
     "",
   );
   service.ensureGateChangelog("atelier", service.tip());
+  assert.equal(store.readFile(GATE_CHANGELOG_PATH), null);
   const doc = parsePiece(
-    GATE_CHANGELOG_PATH,
-    store.readFile(GATE_CHANGELOG_PATH) ?? "",
+    "meta/workflow.md",
+    store.readFile("meta/workflow.md") ?? "",
   );
   assert.equal(parseDeployedSkillVersion(doc.body.notes), SKILL_VERSION);
   // Release sections are history — kept.

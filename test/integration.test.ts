@@ -153,6 +153,21 @@ test("CAS required and error envelope", async () => {
   assert.equal(again.status, 201);
   assert.equal(again.json.piece.id, work.json.piece.id);
 
+  const conflict = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "alice",
+      team: team.json.piece.id,
+      summary: "Different body same key",
+      success_criteria: "done",
+      base_sha: team.json.tip,
+    },
+    { "Idempotency-Key": "work-1" },
+  );
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.error.code, "IDEMPOTENCY_CONFLICT");
+
   const nickWork = await api("POST", "/v1/work", {
     beneficiary: "mateo",
     team: team.json.piece.id,

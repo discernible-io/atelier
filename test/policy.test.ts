@@ -34,6 +34,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [],
     ...partial,
   };

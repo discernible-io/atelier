@@ -158,6 +158,7 @@ test("unowned empty beneficiary allowed; owned empty beneficiary rejected", () =
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [],
   };
   assert.doesNotThrow(() => assertWorkRequiredFields(base));

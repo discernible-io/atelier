@@ -182,6 +182,9 @@ async function main() {
       time_before: z.string().optional(),
       time_after: z.string().optional(),
       time_set: z.union([z.boolean(), z.string()]).optional(),
+      owner_set: z.union([z.boolean(), z.string()]).optional(),
+      due_date_set: z.union([z.boolean(), z.string()]).optional(),
+      peer_card: z.union([z.boolean(), z.string()]).optional(),
       event: z
         .enum([
           "create",

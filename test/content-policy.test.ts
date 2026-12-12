@@ -32,6 +32,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
+    peer_card: false,
     events: [{ at: "2020-01-01T00:00:00.000Z", by: "alice", type: "create" }],
     ...partial,
   };

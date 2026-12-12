@@ -12,6 +12,11 @@ import {
   seedGateChangelogNotes,
 } from "../src/http/gate-changelog.js";
 import { SKILL_VERSION } from "../src/http/skill-content.js";
+import { AUTHORITATIVE_DUE_DATE } from "../src/policy/rules.js";
+import {
+  SKILL_CHANGELOG_MARKER,
+  splitWorkflowNotes,
+} from "../src/policy/workflow.js";
 import { AtelierService } from "../src/service.js";
 
 let tmp: string;
@@ -40,16 +45,19 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-test("ensureGateChangelog seeds meta doc at deployed skill version", () => {
+test("ensureGateChangelog seeds skill changelog onto WORKFLOW Notes", () => {
   const sha = service.ensureGateChangelog("atelier", service.tip());
   assert.ok(sha);
-  const raw = store.readFile(GATE_CHANGELOG_PATH);
+  const raw = store.readFile("meta/workflow.md");
   assert.ok(raw);
-  const doc = parsePiece(GATE_CHANGELOG_PATH, raw);
-  assert.equal(doc.frontmatter.id, "GATE_CHANGELOG");
+  const doc = parsePiece("meta/workflow.md", raw);
+  assert.equal(doc.frontmatter.id, "WORKFLOW");
+  assert.equal(doc.frontmatter.due_date, AUTHORITATIVE_DUE_DATE);
+  assert.ok(doc.body.notes.includes(SKILL_CHANGELOG_MARKER));
   const ver = parseDeployedSkillVersion(doc.body.notes);
   assert.equal(ver, SKILL_VERSION);
   assert.ok(doc.body.notes.includes("### 1.3.2"));
+  assert.equal(store.readFile(GATE_CHANGELOG_PATH), null);
 });
 
 test("ensureGateChangelog is idempotent when version unchanged", () => {
@@ -58,7 +66,7 @@ test("ensureGateChangelog is idempotent when version unchanged", () => {
   assert.equal(tip2, tip1);
 });
 
-test("ensureGateChangelog appends section when recorded version lags", () => {
+test("ensureGateChangelog migrates legacy GATE_CHANGELOG then deletes it", () => {
   const lagging = seedGateChangelogNotes("1.3.1");
   store.writeFiles(
     [
@@ -100,12 +108,74 @@ ${lagging}
     "atelier",
     "",
   );
+  // Strip changelog from WORKFLOW so migration path is used.
+  const wf = parsePiece(
+    "meta/workflow.md",
+    store.readFile("meta/workflow.md") ?? "",
+  );
+  const { mirror } = splitWorkflowNotes(wf.body.notes);
+  store.writeFiles(
+    [
+      {
+        path: "meta/workflow.md",
+        content: `---
+id: WORKFLOW
+kind: workflow
+status: Closed
+close_reason: Authoritative
+rodit_id: atelier
+owner: atelier
+beneficiary: atelier
+team: atelier
+due_date: '${AUTHORITATIVE_DUE_DATE}'
+approved_by: null
+inspired_by: null
+duplicate_of: null
+events: []
+---
+## Summary
+
+${wf.body.summary}
+
+## Success Criteria
+
+${wf.body.successCriteria}
+
+## Notes
+
+${mirror}
+
+## Links
+
+${wf.body.links}
+`,
+      },
+    ],
+    "strip workflow changelog for migrate test",
+    "atelier",
+    "",
+  );
+
   service.ensureGateChangelog("atelier", service.tip());
+  assert.equal(store.readFile(GATE_CHANGELOG_PATH), null);
   const doc = parsePiece(
-    GATE_CHANGELOG_PATH,
-    store.readFile(GATE_CHANGELOG_PATH) ?? "",
+    "meta/workflow.md",
+    store.readFile("meta/workflow.md") ?? "",
   );
   assert.equal(parseDeployedSkillVersion(doc.body.notes), SKILL_VERSION);
   assert.ok(doc.body.notes.includes("### 1.3.2"));
   assert.ok(doc.body.notes.includes("### 1.3.4"));
+  assert.ok(doc.body.notes.includes(SKILL_CHANGELOG_MARKER));
+});
+
+test("Authoritative teams seed with due_date", () => {
+  const created = service.createTeam("alice", {
+    name: "due-team",
+    beneficiary: "alice",
+    summary: "s",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  assert.equal(created.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(created.doc.frontmatter.due_date, AUTHORITATIVE_DUE_DATE);
 });

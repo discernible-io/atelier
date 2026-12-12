@@ -1,4 +1,5 @@
 import matter from "gray-matter";
+import { isActorPrefixedId } from "../ids/words.js";
 import {
   type AtelierEvent,
   type AtelierPiece,
@@ -43,6 +44,28 @@ function asString(v: unknown, fallback = ""): string {
 function asNullableString(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
   return String(v);
+}
+
+function asOptionalBool(v: unknown): boolean | undefined {
+  if (v === true || v === "true" || v === "1" || v === 1) return true;
+  if (v === false || v === "false" || v === "0" || v === 0) return false;
+  return undefined;
+}
+
+/** Explicit YAML wins; else derive from legacy `{actor|rodit}-word-word` ids. */
+function resolvePeerCard(
+  data: Record<string, unknown>,
+  kind: PieceKind,
+  id: string,
+  owner: string,
+  rodit_id: string,
+): boolean {
+  const explicit = asOptionalBool(data.peer_card);
+  if (explicit !== undefined) return explicit;
+  if (kind !== "work") return false;
+  if (owner && isActorPrefixedId(id, owner)) return true;
+  if (rodit_id && isActorPrefixedId(id, rodit_id)) return true;
+  return false;
 }
 
 function parseEvents(raw: unknown): AtelierEvent[] {
@@ -131,8 +154,9 @@ export function normalizeFrontmatter(
     (events[0]?.type === "create" ? events[0].by : "") ||
     "";
 
+  const id = asString(data.id);
   const fm: Frontmatter = {
-    id: asString(data.id),
+    id,
     kind: data.kind,
     status: data.status,
     close_reason:
@@ -155,6 +179,7 @@ export function normalizeFrontmatter(
     approved_by: asNullableString(data.approved_by),
     inspired_by: asNullableString(data.inspired_by),
     duplicate_of: asNullableString(data.duplicate_of),
+    peer_card: resolvePeerCard(data, data.kind, id, owner, rodit_id),
     events,
   };
 
@@ -187,6 +212,7 @@ export function renderPiece(frontmatter: Frontmatter, body: PieceBody): string {
     approved_by: frontmatter.approved_by ?? null,
     inspired_by: frontmatter.inspired_by ?? null,
     duplicate_of: frontmatter.duplicate_of ?? null,
+    peer_card: frontmatter.peer_card === true,
     events: frontmatter.events ?? [],
   };
   const bodyMd = [
@@ -212,7 +238,7 @@ export function renderPiece(frontmatter: Frontmatter, body: PieceBody): string {
 
 export function pathFor(kind: PieceKind, id: string): string {
   if (kind === "workflow") {
-    if (id === "GATE_CHANGELOG") return "meta/gate-changelog.md";
+    // Legacy GATE_CHANGELOG path removed in 1.9.5 — skill deltas live on WORKFLOW.
     return "meta/workflow.md";
   }
   if (kind === "team") return `teams/${id}.md`;

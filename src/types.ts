@@ -54,6 +54,12 @@ export type Frontmatter = {
   approved_by: string | null;
   inspired_by: string | null;
   duplicate_of: string | null;
+  /**
+   * Create-time peer-card flag (self-owned `{actor}-{word}-{word}` live-config
+   * piece). Persisted; listable via `?peer_card=true|false`. Legacy pieces
+   * without the field are derived on read from actor-prefixed ids.
+   */
+  peer_card: boolean;
   events: AtelierEvent[];
 };
 
