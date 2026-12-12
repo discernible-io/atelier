@@ -1386,11 +1386,22 @@ export class AtelierService {
     const commits = before
       ? this.store.pathHistoryBefore(path, before, limit)
       : this.store.pathHistory(path, limit);
+    // events[] = frontmatter window at the selected tip (before → that sha;
+    // omit → live tip). commits[] still paginate independently via before.
+    let events = doc?.frontmatter.events ?? [];
+    if (before && doc) {
+      try {
+        const at = this.getAt(doc.frontmatter.id, before);
+        events = at?.doc.frontmatter.events ?? [];
+      } catch {
+        events = [];
+      }
+    }
     // Timeline-ready: commits carry type + changed_fields (same derivation
     // as the feed) so UIs don't parse commit messages.
     return {
       path,
-      events: doc?.frontmatter.events ?? [],
+      events,
       commits: pieceCommitHistory(this.store, path, commits),
     };
   }
@@ -2581,13 +2592,20 @@ export class AtelierService {
         `${doc.body.successCriteria}\n${mirror}\n${doc.body.summary}`,
       );
       const driftErrors = findings.filter((f) => f.severity === "error");
+      // Warn-level missing expected phrases (e.g. Closed/Authoritative due_date)
+      // also rewrite the normative mirror — otherwise /v1/workflow/drift stays
+      // noisy after team-semantics text updates and agents learn to ignore it.
+      const driftPhraseGaps = findings.some((f) =>
+        f.message.includes("missing expected phrase"),
+      );
+      const needsMirrorRepair = driftErrors.length > 0 || driftPhraseGaps;
       const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
         doc.frontmatter,
       );
       const needsDue =
         AtelierService.isAuthoritativeClosed(doc.frontmatter) &&
         !doc.frontmatter.due_date;
-      if (!driftErrors.length && !needsAuthoritative && !needsDue) return null;
+      if (!needsMirrorRepair && !needsAuthoritative && !needsDue) return null;
       const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
         ...doc.frontmatter,
         rodit_id: this.stableRoditId({
@@ -2599,7 +2617,7 @@ export class AtelierService {
         team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
         approved_by: doc.frontmatter.approved_by ?? null,
       });
-      const nextMirror = driftErrors.length
+      const nextMirror = needsMirrorRepair
         ? formatWorkflowMirrorNotes()
         : mirror || formatWorkflowMirrorNotes();
       const notes = changelog
@@ -2609,7 +2627,7 @@ export class AtelierService {
         summary:
           doc.body.summary ||
           "Normative mirror of the atelier state machine (authority: gate code).",
-        successCriteria: driftErrors.length
+        successCriteria: needsMirrorRepair
           ? formatWorkflowMirrorSuccessCriteria()
           : doc.body.successCriteria,
         notes,
@@ -2618,7 +2636,7 @@ export class AtelierService {
       return {
         path: "meta/workflow.md",
         content: renderPiece(fm, body),
-        reason: driftErrors.length
+        reason: needsMirrorRepair
           ? "repair workflow mirror drift"
           : needsDue
             ? "set WORKFLOW due_date for Authoritative"

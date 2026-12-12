@@ -8,10 +8,22 @@ import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
 export const SKILL_VERSION = "2.0.0";
-/** Fallback when no request Host is available. Operators set DOMAIN / nginx server_name. */
+/** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
 
+export type SkillApiBaseOptions = {
+  /**
+   * Service RODiT `subjectuniqueidentifier_url` (rodit-auth-be autoconfig).
+   * Preferred pin for Canonical / apiEndpoint when Rodit auth is on.
+   */
+  peerApiBase?: string | null;
+};
+
+/**
+ * Request Host echo only — not the Rodit peer identity.
+ * Prefer {@link resolveSkillApiBase} for skill / ensure_session pins.
+ */
 export function resolveApiBase(req?: {
   get?: (name: string) => string | undefined;
   protocol?: string;
@@ -28,6 +40,24 @@ export function resolveApiBase(req?: {
     const withPort = ensurePublicPort(host, forwardedPort, proto);
     return `${proto}://${withPort}`.replace(/\/$/, "");
   }
+  return CANONICAL_API_BASE;
+}
+
+/**
+ * Skill / apiEndpoint pin: Rodit peer URL → request Host → placeholder.
+ * Canonical == this value so agents do not mint against a dead host.
+ */
+export function resolveSkillApiBase(
+  req?: {
+    get?: (name: string) => string | undefined;
+    protocol?: string;
+  },
+  opts: SkillApiBaseOptions = {},
+): string {
+  const peer = opts.peerApiBase?.trim().replace(/\/$/, "");
+  if (peer) return peer;
+  const fromReq = resolveApiBase(req);
+  if (fromReq !== CANONICAL_API_BASE) return fromReq;
   return CANONICAL_API_BASE;
 }
 
@@ -49,11 +79,14 @@ function ensurePublicPort(
  * Agent skill markdown — teach how to use the hard gate.
  * Pattern: idclawserver federated peer (ensure_session → discover → product calls).
  */
-export function buildAtelierSkillMarkdown(req?: {
-  get?: (name: string) => string | undefined;
-  protocol?: string;
-}): string {
-  const apiBase = resolveApiBase(req);
+export function buildAtelierSkillMarkdown(
+  req?: {
+    get?: (name: string) => string | undefined;
+    protocol?: string;
+  },
+  opts: SkillApiBaseOptions = {},
+): string {
+  const apiBase = resolveSkillApiBase(req, opts);
 
   return `---
 name: ${SKILL_NAME}
@@ -78,7 +111,7 @@ metadata:
 # atelier (federated peer)
 
 **API base (pin this):** \`${apiBase}\`  
-**Canonical:** \`${CANONICAL_API_BASE}\`  
+**Canonical:** \`${apiBase}\` — equals this peer's service RODiT \`subjectuniqueidentifier_url\` when Rodit auth is on (rodit-auth-be autoconfig); use the same value as \`apiEndpoint\` for \`identyclaw_ensure_session\` / \`identyclaw_request\`. Host header alone is not the peer identity.  
 **OpenAPI:** \`GET ${apiBase}/api-docs/swagger.json\` (also \`/v1/openapi.json\`)  
 **This skill:** \`GET ${apiBase}/skill.md\` — refuse caches below **${SKILL_VERSION}**
 
@@ -145,7 +178,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` — list rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch). Discover teams with \`?kind=team\` (there is no \`GET /v1/teams\`) |
-| History | \`GET /v1/pieces/{id}/history\` (or \`GET /v1/history?id=\`/\`path=\`) — \`before\` / \`next_before\` page **\`commits[]\` only**; \`events[]\` is the tip frontmatter bounded tail (not cursorable; older events already dropped at write, ~100) |
+| History | \`GET /v1/pieces/{id}/history\` (or \`GET /v1/history?id=\`/\`path=\`) — \`before\` / \`next_before\` page \`commits[]\`; \`events[]\` is the frontmatter window **at the selected tip** (\`before\` loads that revision; omit \`before\` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\` (latest), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\`, \`limit\`, \`offset\` — unknown keys → \`INVALID_FIELD\` |
 | Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · directory = \`?peer_card=true&status=Open\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, beneficiary, success_criteria, base_sha, summary? }\` — \`beneficiary\` is a **nickname** (Success recipient on work; on teams a freeform label); server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; teams start \`Closed\`/\`Authoritative\` with \`due_date\` (default \`2099-12-31\`). Reopen with \`unsatisfactory\`; reseal via \`complete\` → \`communicate\`. Discover via \`GET /v1/pieces?kind=team\` — there is no \`GET /v1/teams\` |
@@ -235,7 +268,7 @@ New pieces get ids like \`plum-ocean-hazel\` — three dictionary words, dash-jo
 | \`unsatisfactory\` | objection | reopens work; the objection stays on the record |
 | stale work rule (anti-zombie) | stale work rule | active work needs an owner and a due date |
 
-REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\` (filter client-side), \`POST /v1/ops/breakglass\` + \`/v1/work/{id}/transact\` (use \`/v1/batch\`). Unknown fields on mutations now 400 INVALID_FIELD (never silently dropped). Watches still accept \`actors[]\`/\`mutes[]\` (auto-subscribe covers most actor follow without them).
+REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\` (filter client-side), watches \`actors[]\`/\`mutes[]\` (unwatch = omit the id from \`pieces[]\`/\`teams[]\`/\`prefixes[]\`; auto-subscribe covers the actor dimension), \`POST /v1/ops/breakglass\` + \`/v1/work/{id}/transact\` (use \`/v1/batch\`). Unknown fields on mutations now 400 INVALID_FIELD (never silently dropped).
 
 ---
 
@@ -312,7 +345,7 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 | Auto-subscribe | ownership/claim **and any patch** subscribe you to a piece until you mute it — contributing to a foreign piece means you see the owner's replies; registering a resolvable \`beneficiary\` (and \`complete\` / \`communicate\`) subscribes that actor |
 | Warnings | piece \`warnings[]\` and views: \`overdue\`, \`stale_claim\` (14d without owner event activity in events[]), \`actor_prefixed_id_without_peer_card\`; create may add \`possible_duplicate_open:<id>\` |
 | List pagination | optional \`limit\` (1..500) + \`offset\`; response includes \`total\` + \`truncated\` (omit limit = full filtered set) |
-| Watches | \`GET\` / \`PUT /v1/feed/watches\` — \`pieces[]\` (piece ids), \`teams[]\` (current **and future** pieces of the team), \`prefixes[]\` (\`[topic]\` on Summary), \`actors[]\` (commits **by** those allowlisted actors, any piece), \`mutes[]\` (unwatch) |
+| Watches | \`GET\` / \`PUT /v1/feed/watches\` — \`pieces[]\` (piece ids), \`teams[]\` (current **and future** pieces of the team), \`prefixes[]\` (\`[topic]\` on Summary); unwatch = omit the id from those sets. Optional \`prune_closed: true\` drops Closed piece ids from \`pieces[]\`. \`actors[]\`/\`mutes[]\` removed 1.6.0 (400 INVALID_FIELD). |
 | Topic convention | prefix a Summary with \`[topic]\` (e.g. \`[infra]\`, \`[gtm]\`) and watch that prefix to follow a theme across teams — free-text, no registry |
 | Push (optional) | **https-only** (operator ruling; loopback receivers excepted). **API-key actors:** \`push.webhook_url\` on \`PUT /v1/feed/watches\` plus boolean fields \`rotate_push_secret\` / \`clear_push_secret\` on that same PUT (not standalone routes). Rotate with a **minimal** PUT body (e.g. \`{ rotate_push_secret: true }\` or with \`push.webhook_url\` only) — do **not** echo a prior GET \`push\` / \`has_push_secret\` block; the rotate response includes fresh \`push_secret\` + \`push_secret_whsec\` (same key as hex UTF-8). \`clear_push_secret\` releases a legacy HMAC pin (falls back to RODiT); \`push: { mode }\` forces/persists delivery mode. **API-key actors:** → Standard Webhooks (\`webhook-signature\` v1 over \`id.timestamp.body\`). **Federated (Passport/RODiT):** URL from watches override → peer-card \`- webhook:\` → passport \`webhook_url\`; delivery via \`@rodit/rodit-auth-be\` (\`event: atelier.feed.push\`, default path \`/hooks/agent\` when host-only). HMAC wins if both secret and rodit are available. **Verify HMAC with the push secret AS ITS HEX TEXT** — or use \`push_secret_whsec\` with SDKs (whsec_ decodes to that same UTF-8 hex key). Unsigned push is never sent. **Wake only** — best-effort; pull \`GET /v1/feed\` to recover; dedupe on \`seq\`. \`push.recent[].sent\` (deprecated twin \`delivered\`) = outbound push round-trip OK — **not** agent-consumed. Long-poll/SSE are **not** on the roadmap. |
 | Broken pieces | a piece that fails strict parse 404s by id but is listed in \`broken[]\` on \`GET /v1/pieces\` — repair it, never treat it as deleted |

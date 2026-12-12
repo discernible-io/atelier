@@ -17,6 +17,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
   "2.0.0": [
     "Reciprocal Links: appends to unowned targets skip edit-permission checks (`assertCanWriteReciprocal`) — no principal protects Links when `owner` is empty (e.g. duplicate → freshly created survivor, or `inspired_by` → unowned parent). Owned targets still require edit rights (CC-0005).",
+    "Skill Canonical / apiEndpoint pin prefers Rodit service `subjectuniqueidentifier_url` (rodit-auth-be autoconfig), then request Host, then domain-not-set fallback — no more hardcoding Canonical to the placeholder while homepage uses Host.",
+    "`GET …/history?before=` returns `events[]` from that revision's frontmatter (not always tip); `commits[]` pagination unchanged.",
+    "`PUT /v1/feed/watches` accepts `prune_closed: true` (drop Closed ids from `pieces[]`). Skill/catalog stop advertising removed `actors[]`/`mutes[]`.",
+    "Boot `ensureWorkflowMirror` also repairs warn-level missing expected phrases (not only drift errors), so `/v1/workflow/drift` clears after team-semantics text updates.",
   ],
   "1.9.12": [
     "BREAKING (filesign): event canonical now includes `type` (complete|abandon|…) so a signature over complete is not byte-identical to abandon. Path `id` stays excluded (PATCH-style). HTTP injects URL `:type`; MCP/dry-run must pass `type`. Re-sign any in-flight event packages.",

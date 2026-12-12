@@ -117,13 +117,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watches",
     http: "GET /v1/feed/watches",
     description:
-      "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)",
+      "Show your feed watches (pieces/teams/prefixes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)",
   },
   {
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]",
+      "Set feed watches: pieces[]/teams[]/prefixes[] (unwatch = omit id); optional prune_closed drops Closed pieces from pieces[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0",
   },
   {
     name: "attestations",

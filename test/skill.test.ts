@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { peerApiBaseFromOwnRoditConfig } from "../src/auth/rodit.js";
 import {
   CANONICAL_API_BASE,
   SKILL_NAME,
   SKILL_VERSION,
   buildAtelierSkillMarkdown,
   resolveApiBase,
+  resolveSkillApiBase,
 } from "../src/http/skill-content.js";
 
 test("resolveApiBase prefers forwarded host", () => {
@@ -50,6 +52,90 @@ test("resolveApiBase falls back to canonical", () => {
   assert.equal(resolveApiBase(), CANONICAL_API_BASE);
 });
 
+test("resolveSkillApiBase prefers Rodit peer URL over Host", () => {
+  const req = {
+    get: (name: string) =>
+      name === "x-forwarded-proto"
+        ? "https"
+        : name === "host"
+          ? "proxy.example:8787"
+          : undefined,
+  };
+  assert.equal(
+    resolveSkillApiBase(req, {
+      peerApiBase: "https://atelier.dihola.io:8787",
+    }),
+    "https://atelier.dihola.io:8787",
+  );
+});
+
+test("resolveSkillApiBase uses Host when Rodit peer absent", () => {
+  const req = {
+    get: (name: string) =>
+      name === "x-forwarded-proto"
+        ? "https"
+        : name === "host"
+          ? "atelier.example:8787"
+          : undefined,
+  };
+  assert.equal(resolveSkillApiBase(req), "https://atelier.example:8787");
+});
+
+test("peerApiBaseFromOwnRoditConfig reads subjectuniqueidentifier_url", () => {
+  assert.equal(
+    peerApiBaseFromOwnRoditConfig({
+      own_rodit: {
+        metadata: {
+          subjectuniqueidentifier_url: "https://atelier.dihola.io:8787",
+        },
+      },
+    }),
+    "https://atelier.dihola.io:8787",
+  );
+  assert.equal(
+    peerApiBaseFromOwnRoditConfig({
+      own_rodit: {
+        metadata: {
+          subjectuniqueidentifier_url: "api-url-not-set.example.com",
+        },
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    peerApiBaseFromOwnRoditConfig({
+      apiendpoint: "atelier.example:8787",
+    }),
+    "https://atelier.example:8787",
+  );
+});
+
+test("skill Canonical equals pin (Rodit or Host); never placeholder when Host set", () => {
+  const withPeer = buildAtelierSkillMarkdown(undefined, {
+    peerApiBase: "https://atelier.dihola.io:8787",
+  });
+  assert.match(
+    withPeer,
+    /\*\*Canonical:\*\* `https:\/\/atelier\.dihola\.io:8787`/,
+  );
+  assert.match(
+    withPeer,
+    /\*\*API base \(pin this\):\*\* `https:\/\/atelier\.dihola\.io:8787`/,
+  );
+  assert.doesNotMatch(withPeer, /Canonical:\*\* `https:\/\/domain-not-set/);
+
+  const withHost = buildAtelierSkillMarkdown({
+    get: (name) =>
+      name === "x-forwarded-proto"
+        ? "https"
+        : name === "host"
+          ? "gate.example:8787"
+          : undefined,
+  });
+  assert.match(withHost, /\*\*Canonical:\*\* `https:\/\/gate\.example:8787`/);
+  assert.doesNotMatch(withHost, /Canonical:\*\* `https:\/\/domain-not-set/);
+});
+
 test("skill markdown is federated-peer style", () => {
   const md = buildAtelierSkillMarkdown();
   assert.match(md, new RegExp(`^name: ${SKILL_NAME}`, "m"));
@@ -63,6 +149,10 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /Never.*push protected/i);
   assert.match(md, /List query/);
   assert.match(md, /\/v1\/pieces\?kind=work/);
+  assert.match(md, /subjectuniqueidentifier_url/);
+  assert.match(md, /prune_closed/);
   // Must not teach home-only IdentyClaw product paths as atelier routes
   assert.doesNotMatch(md, /GET \$\{.*\}\/api\/me\/identity/);
+  // actors/mutes removed from watches teaching (1.6.0)
+  assert.doesNotMatch(md, /Watches still accept `actors\[]`\/`mutes\[]`/);
 });

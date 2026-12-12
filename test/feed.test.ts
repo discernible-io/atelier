@@ -740,6 +740,62 @@ test("scope=watched: poll-side filter over watches (docs, minus mutes)", async (
   );
 });
 
+test("prune_closed drops Closed pieces from watches pieces[]", async () => {
+  const openDoc = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "bob",
+      team: "atelier",
+      summary: "keep-open-watch",
+      success_criteria: "sc",
+      base_sha: await tip(),
+    },
+    bobAuth,
+  );
+  assert.equal(openDoc.status, 201, JSON.stringify(openDoc.json));
+  const openId = openDoc.json.piece.id as string;
+
+  const closedDoc = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "bob",
+      team: "atelier",
+      summary: "prune-closed-watch",
+      success_criteria: "sc",
+      base_sha: await tip(),
+    },
+    bobAuth,
+  );
+  assert.equal(closedDoc.status, 201, JSON.stringify(closedDoc.json));
+  const closedId = closedDoc.json.piece.id as string;
+
+  const claimed = await api(
+    "POST",
+    `/v1/work/${closedId}/claim`,
+    { due_date: "2099-01-01", base_sha: await tip() },
+    bobAuth,
+  );
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+  const completed = await api(
+    "POST",
+    `/v1/work/${closedId}/events/complete`,
+    { base_sha: await tip() },
+    bobAuth,
+  );
+  assert.equal(completed.status, 200, JSON.stringify(completed.json));
+
+  const put = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { pieces: [openId, closedId], prune_closed: true },
+    bobAuth,
+  );
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  assert.deepEqual(put.json.watches.pieces, [openId]);
+});
+
 test("1.6.0: actors[]/mutes[] removed from watches (400); auto-subscribe covers the actor dimension", async () => {
   const t = await tip();
   const aliceDoc = await api(

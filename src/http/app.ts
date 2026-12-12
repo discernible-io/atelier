@@ -112,9 +112,11 @@ export function createApp(
   });
 
   const sendSkill = (req: Request, res: Response) => {
-    res
-      .type("text/markdown; charset=utf-8")
-      .send(buildAtelierSkillMarkdown(req));
+    res.type("text/markdown; charset=utf-8").send(
+      buildAtelierSkillMarkdown(req, {
+        peerApiBase: roditRuntime?.peerApiBase ?? null,
+      }),
+    );
   };
   app.get("/skill.md", sendSkill);
   app.get("/api/skill.md", sendSkill);
@@ -251,6 +253,7 @@ export function createApp(
     "rotate_push_secret",
     "clear_push_secret",
     "confirm_wipe",
+    "prune_closed",
   ]);
   // 1.6.0: hard 400 — unknown fields are rejected BY NAME (never silently
   // dropped, never warned-and-ignored). The message teaches the remedy.
@@ -536,11 +539,19 @@ export function createApp(
     try {
       const actor = actorOf(req);
       rejectJunkFields(req, WATCHES_FIELDS);
-      const parsed = parseWatchesUpdate(
-        service,
-        (req.body ?? {}) as Record<string, unknown>,
-        { knownActors: new Set(auth.users) },
-      );
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const parsed = parseWatchesUpdate(service, body, {
+        knownActors: new Set(auth.users),
+      });
+      if (body.prune_closed === true) {
+        parsed.watches.pieces = parsed.watches.pieces.filter((id) => {
+          try {
+            return service.get(id).frontmatter.status !== "Closed";
+          } catch {
+            return false;
+          }
+        });
+      }
       // Destructive-write guard (silent-200 wipe class): a PUT that would
       // drop ALL existing watch sets must be confirmed explicitly.
       const cur = watches.get(actor) as {
@@ -564,10 +575,10 @@ export function createApp(
         ((nextWatches.teams as string[] | undefined)?.length ?? 0) > 0 ||
         ((nextWatches.prefixes as string[] | undefined)?.length ?? 0) > 0 ||
         ((nextWatches.actors as string[] | undefined)?.length ?? 0) > 0;
-      if (hasAny && !nextAny && req.body?.confirm_wipe !== true) {
+      if (hasAny && !nextAny && body.confirm_wipe !== true) {
         throw new GateError(
           "destructive_write",
-          "this PUT would clear ALL of your existing watches (pieces/teams/prefixes/actors) — resend with confirm_wipe: true if intended, or send only the fields you want to change",
+          "this PUT would clear ALL of your existing watches (pieces/teams/prefixes) — resend with confirm_wipe: true if intended, or send only the fields you want to change",
           400,
         );
       }

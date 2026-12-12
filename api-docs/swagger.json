@@ -98,12 +98,12 @@
       {
         "name": "watches",
         "http": "GET /v1/feed/watches",
-        "description": "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)"
+        "description": "Show your feed watches (pieces/teams/prefixes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)"
       },
       {
         "name": "watch",
         "http": "PUT /v1/feed/watches",
-        "description": "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]"
+        "description": "Set feed watches: pieces[]/teams[]/prefixes[] (unwatch = omit id); optional prune_closed drops Closed pieces from pieces[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0"
       },
       {
         "name": "attestations",
@@ -716,14 +716,14 @@
       },
       "FeedWatchesPutRequest": {
         "type": "object",
-        "description": "Full replacement of watch arrays; omitted fields clear.",
+        "description": "Full replacement of watch arrays; omitted fields clear. actors[]/mutes[] removed 1.6.0 (INVALID_FIELD).",
         "properties": {
           "pieces": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Explicit piece-id watches (must exist and be readable)"
+            "description": "Explicit piece-id watches (must exist and be readable); unwatch = omit id"
           },
           "teams": {
             "type": "array",
@@ -736,6 +736,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "prune_closed": {
+            "type": "boolean",
+            "description": "After applying pieces[], drop ids whose tip status is Closed"
           },
           "push": {
             "type": "object",
@@ -1604,7 +1608,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Set feed watches (full replacement of arrays)",
-        "description": "Set feed watches: pieces[], teams[], prefixes[], actors[] (commits by those allowlisted actors), mutes[] (suppress by piece id); push.webhook_url (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). confirm_wipe: true required when the PUT would clear ALL existing watch sets. Ownership/claim/patch auto-subscribe covers most actor follow without actors[].",
+        "description": "Set feed watches: pieces[], teams[], prefixes[] (unwatch = omit id); optional prune_closed drops Closed pieces from pieces[]. push.webhook_url (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). confirm_wipe: true required when the PUT would clear ALL existing watch sets. actors[]/mutes[] removed 1.6.0.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1658,7 +1662,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
-        "description": "Creates a kind:team piece seeded Closed/Authoritative with due_date default 2099-12-31 (normative roster). Seeds `## Links` with `- member: <caller>`. Reopen via unsatisfactory; reseal via complete \u2192 communicate (same status events as work). Membership has no separate roles plane — roster is markdown only.",
+        "description": "Creates a kind:team piece seeded Closed/Authoritative with due_date default 2099-12-31 (normative roster). Seeds `## Links` with `- member: <caller>`. Reopen via unsatisfactory; reseal via complete → communicate (same status events as work). Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"

@@ -118,3 +118,40 @@ test("history pages back with ?before (exclusive cursor)", () => {
   }
   assert.equal(seen.size, 11, `all 11 commits paged (got ${seen.size})`);
 });
+
+test("history events[] follow before tip (not always live tip)", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    beneficiary: "alice",
+    team: "atelier",
+    summary: "events-at-before",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  const afterCreate = service.tip();
+  service.claim("alice", id, "2099-06-01", afterCreate);
+  const afterClaim = service.tip();
+  service.patch("alice", {
+    id,
+    base_sha: afterClaim,
+    notes: "n1",
+  });
+  const tipEvents = service.history(id, 5).events;
+  assert.ok(tipEvents.length >= 3, "tip has create+claim+patch events");
+
+  const atCreate = service.history(id, 5, afterClaim);
+  // before=afterClaim → piece state at afterClaim commit = post-claim, pre-patch
+  const typesAtClaim = atCreate.events.map((e) => e.type);
+  assert.ok(typesAtClaim.includes("create"));
+  assert.ok(typesAtClaim.includes("claim"));
+  assert.ok(
+    !typesAtClaim.includes("patch"),
+    `events at claim tip must not include later patch (got ${typesAtClaim.join(",")})`,
+  );
+
+  const tipTypes = tipEvents.map((e) => e.type);
+  assert.ok(tipTypes.includes("patch"));
+  assert.notDeepEqual(typesAtClaim, tipTypes);
+});

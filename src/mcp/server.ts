@@ -20,8 +20,8 @@ import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
 import {
-  buildAtelierSkillMarkdown,
   SKILL_VERSION,
+  buildAtelierSkillMarkdown,
 } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
 import { AtelierService, publicPiece } from "../service.js";
@@ -760,8 +760,7 @@ async function main() {
       pieces: z.array(z.string()).optional(),
       teams: z.array(z.string()).optional(),
       prefixes: z.array(z.string()).optional(),
-      actors: z.array(z.string()).optional(),
-      mutes: z.array(z.string()).optional(),
+      prune_closed: z.boolean().optional(),
       push_webhook_url: z.string().optional(),
       /** @deprecated Use push_webhook_url. */
       push_endpoint: z.string().optional(),
@@ -777,13 +776,20 @@ async function main() {
             pieces: input.pieces,
             teams: input.teams,
             prefixes: input.prefixes,
-            actors: input.actors,
-            mutes: input.mutes,
             push: webhook ? { webhook_url: webhook } : undefined,
             rotate_push_secret: input.rotate_push_secret,
           },
           { knownActors: new Set(auth.users) },
         );
+        if (input.prune_closed === true) {
+          parsed.watches.pieces = parsed.watches.pieces.filter((id) => {
+            try {
+              return service.get(id).frontmatter.status !== "Closed";
+            } catch {
+              return false;
+            }
+          });
+        }
         const saved = await watches.set(actor, parsed.watches);
         const pushSecret = parsed.rotatePushSecret
           ? await watches.rotateSecret(actor)

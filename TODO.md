@@ -2,4 +2,6 @@
 
 Authority: atelier piece **`flame-dowry-math`** (this file is a pointer only).
 
-CodeCome atelier audit (2026-12-12): **6 CONFIRMED** remediations shipped (CC-0001/2/3/5/6/7); **CC-0004 REJECTED**; **CC-0008 PENDING** validation but store-lock remediations landed in 1.9.12. See piece Notes for the full disposition + remaining ops/design queue.
+Gate remediations in **2.0.0** (this tree): Rodit `subjectuniqueidentifier_url` skill Canonical pin; history `events[]` at `before` tip; watches `prune_closed`; watches docs drop removed `actors[]`/`mutes[]`; WORKFLOW mirror repairs phrase-gap warns on boot.
+
+Still ops/design (see piece Notes): S10 Actions secrets; A2A remote 401; GAP1 webhook receiver + SSH proposal keys; design-tier queue; Trivy; coverage floor; S12 submodule.

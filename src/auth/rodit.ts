@@ -12,7 +12,40 @@ import { FileSessionStore } from "./session-file-store.js";
 export type RoditRuntime = {
   sdk: RoditSdk;
   client: RoditClientLike;
+  /**
+   * Service RODiT peer URL (`own_rodit.metadata.subjectuniqueidentifier_url`).
+   * Authoritative `apiEndpoint` / skill Canonical for this gate when Rodit is on.
+   */
+  peerApiBase: string | null;
 };
+
+const PLACEHOLDER_PEER_RE =
+  /^(https?:\/\/)?(api-url-not-set\.example\.com|domain-not-set\.example\.com)(:\d+)?\/?$/i;
+
+/** Pull peer URL from rodit-auth-be `getConfigOwnRodit()` shape. */
+export function peerApiBaseFromOwnRoditConfig(config: unknown): string | null {
+  if (!config || typeof config !== "object") return null;
+  const root = config as Record<string, unknown>;
+  const own = root.own_rodit;
+  const meta =
+    own && typeof own === "object"
+      ? ((own as Record<string, unknown>).metadata as
+          | Record<string, unknown>
+          | undefined)
+      : undefined;
+  const raw =
+    (typeof meta?.subjectuniqueidentifier_url === "string"
+      ? meta.subjectuniqueidentifier_url
+      : undefined) ||
+    (typeof root.apiendpoint === "string" ? root.apiendpoint : undefined) ||
+    (typeof root.apiEndpoint === "string" ? root.apiEndpoint : undefined);
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/\/$/, "");
+  if (!trimmed || PLACEHOLDER_PEER_RE.test(trimmed)) return null;
+  // On-chain metadata sometimes omits the scheme; agents need an absolute URL.
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
 
 /**
  * Optional Rodit federated-auth bootstrap.
@@ -96,13 +129,40 @@ export async function initRoditAuth(
 
   try {
     const client = await sdk.RoditClient.create("server");
+    let peerApiBase: string | null = null;
+    try {
+      const ownCfg = await client.getConfigOwnRodit();
+      peerApiBase = peerApiBaseFromOwnRoditConfig(ownCfg);
+    } catch (e) {
+      logger.warn("Rodit peer URL read failed", {
+        component: "auth",
+        operation: "rodit.peerApiBase",
+        sourceId: "auth/rodit",
+        result: "failure",
+        resultText: e instanceof Error ? e.message : String(e),
+      });
+    }
+    if (!peerApiBase && cfg.tier === "main") {
+      logger.warn(
+        "Rodit enabled on main but subjectuniqueidentifier_url missing/placeholder",
+        {
+          component: "auth",
+          operation: "rodit.peerApiBase",
+          sourceId: "auth/rodit",
+          result: "failure",
+          resultText:
+            "skill Canonical will fall back to Host / domain-not-set; fix service RODiT metadata",
+        },
+      );
+    }
     logger.info("RoditClient created", {
       component: "auth",
       operation: "rodit.init",
       result: "success",
       role: "server",
+      peerApiBase: peerApiBase ?? undefined,
     });
-    return { sdk, client };
+    return { sdk, client, peerApiBase };
   } catch (e) {
     logger.error(
       "RoditClient.create failed; continuing API-key-only",
