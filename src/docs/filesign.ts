@@ -312,7 +312,6 @@ export function verifyActorFilesign(args: {
     hash: sha256Hex(req),
     expected_addressee: `${FILESIGN_ADDRESSEE_PREFIX}${baseSha || ""}`,
   });
-  const envelope = pkg.envelope as Record<string, unknown>;
   if (!actorRoditId) {
     throw new GateError(
       "invalid_signature",
@@ -321,6 +320,16 @@ export function verifyActorFilesign(args: {
       details(),
     );
   }
+  // Incomplete packages must 400 INVALID_SIGNATURE (never TypeError → 500).
+  if (!pkg.envelope || typeof pkg.envelope !== "object") {
+    throw new GateError(
+      "invalid_signature",
+      'filesign.envelope is required (object) — incomplete package cannot be verified',
+      400,
+      details(),
+    );
+  }
+  const envelope = pkg.envelope as Record<string, unknown>;
   const roditId = String(envelope.roditId ?? "").toLowerCase();
   if (roditId !== actorRoditId.toLowerCase()) {
     throw new GateError(

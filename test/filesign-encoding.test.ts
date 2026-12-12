@@ -161,3 +161,37 @@ test("verifyActorFilesign: bad encoding never surfaces bare bad signature size",
     },
   );
 });
+
+test("incomplete filesign package: missing/null envelope → INVALID_SIGNATURE, never TypeError", () => {
+  const req = canonicalizeJson({
+    op: "patch",
+    base_sha: "deadbeef",
+  });
+  const shapes: FilesignPackage[] = [
+    {} as FilesignPackage,
+    { agentSig: "tooshort", publicKey: "notbase64!!" } as FilesignPackage,
+    {
+      envelope: null as unknown as Record<string, unknown>,
+      agentSig: "x",
+      publicKey: "y",
+    },
+  ];
+  for (const pkg of shapes) {
+    assert.throws(
+      () =>
+        verifyActorFilesign({
+          pkg,
+          canonicalRequest: req,
+          baseSha: "deadbeef",
+          actorRoditId: RODIT,
+        }),
+      (e: unknown) => {
+        assert.ok(e instanceof GateError);
+        assert.equal(e.code, "invalid_signature");
+        assert.match(e.message, /filesign\.envelope/i);
+        assert.equal(e.status, 400);
+        return true;
+      },
+    );
+  }
+});

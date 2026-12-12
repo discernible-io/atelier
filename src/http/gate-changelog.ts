@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.8": [
+    "Filesign incomplete packages (`{}` / missing / null `envelope`) → 400 INVALID_SIGNATURE naming `filesign.envelope` (never TypeError 500). PATCH non-string `links` → INVALID_FIELD (create already guarded). Unknown GET `/v1/pieces` query keys (e.g. `inspired_by`) → INVALID_FIELD.",
+    "Skill: PATCH canonical excludes path `id`; batch/transact includes body `id`. `/v1/filesign/verify` addressee is `atelier:<base_sha>` using the same `base_sha` as the mutation (omit → bare `atelier:`).",
+  ],
   "1.9.7": [
     "Actor names in `ATELIER_USERS` / `ATELIER_API_KEYS` / `ATELIER_USER_RODITS` (secrets.env) must not contain `-` — peer-card ids are `{actor}-{word}-{word}`. Boot and key helpers reject dashed names.",
   ],

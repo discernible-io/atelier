@@ -99,10 +99,46 @@ function firstString(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Parse HTTP/MCP list query. Unknown keys ignored; invalid enums throw. */
+/** Allowed GET /v1/pieces query keys (unknown → INVALID_FIELD). */
+const LIST_QUERY_KEYS = new Set<string>([
+  "kind",
+  "owner",
+  "owner_set",
+  "due_date_set",
+  "time_set",
+  "peer_card",
+  "status",
+  "close_reason",
+  "team",
+  "beneficiary",
+  "rodit_id",
+  "approved_by",
+  "due_date",
+  "due_before",
+  "due_after",
+  "time",
+  "time_before",
+  "time_after",
+  "event",
+  "sort",
+  "order",
+  "limit",
+  "offset",
+]);
+
+/** Parse HTTP/MCP list query. Unknown keys → INVALID_FIELD; invalid enums throw. */
 export function parseListPiecesQuery(
   raw: Record<string, unknown>,
 ): ListPiecesQuery {
+  const unknown = Object.keys(raw).filter((k) => !LIST_QUERY_KEYS.has(k));
+  if (unknown.length) {
+    throw new GateError(
+      "invalid_field",
+      `unknown list query field(s): ${unknown.join(", ")} — allowed: ${[...LIST_QUERY_KEYS].join(", ")}`,
+      400,
+    );
+  }
+
   const q: ListPiecesQuery = {};
 
   const kind = firstString(raw.kind);

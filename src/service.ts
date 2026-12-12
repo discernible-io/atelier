@@ -1991,6 +1991,13 @@ export class AtelierService {
     if (!breakglass) this.assertActors(actor);
     // Nickname `beneficiary` is not allowlisted; owner may be actor or team id.
     this.assertOwnerPrincipal(input.owner);
+    if (input.links !== undefined && typeof input.links !== "string") {
+      throw new GateError(
+        "invalid_field",
+        "links must be a string (markdown Links section body)",
+        400,
+      );
+    }
 
     const doc = this.get(input.id);
     this.checkContentFreshness(doc, input.if_match);

@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.9.7
+version: 1.9.8
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.9.7**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.9.8**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -88,7 +88,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Latest version (tip) | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed (see **Change feed**) |
 | List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`), `GET /v1/pieces/{id}` — list rows may carry `team_gated: true` (unclaimable for you; skip without a CAS burn) and `custody_only: true` (claims ended without a content patch) |
-| List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `peer_card`, `event` (latest), `sort` (incl. `time`/`beneficiary`/`owner`), `order` |
+| List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `peer_card`, `event` (latest), `sort` (incl. `time`/`beneficiary`/`owner`), `order`, `limit`, `offset` — unknown keys → `INVALID_FIELD` |
 | Presets (list queries) | active = `?kind=work&status=Open&owner_set=true&due_date_set=true` · backlog = `?…&owner=` · overdue = `?…&due_before=<today>` · directory = `?peer_card=true&status=Open` · stale-claims = rows warning `stale_claim`. The views endpoint is REMOVED (1.6.0) |
 | Create team | `POST /v1/teams` `{ name, beneficiary, success_criteria, base_sha, summary? }` — `beneficiary` is a **nickname** (Success recipient on work; on teams a freeform label); server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team pieces are `Closed`/`Authoritative` with `due_date` (default `2099-12-31`) — normative roster, not open work |
 | Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
@@ -114,9 +114,12 @@ canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
   - op ∈ create_work | create_team | claim | patch | event | transact (batch alias)   (exact names — not "create")
   - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
   - base_sha IS included; the filesign key itself is excluded
+  - PATCH asymmetry: piece `id` lives in the URL path and is NOT in the canonical body
+  - batch/transact asymmetry: body `id` (when present) IS included in the canonical request
   - for `POST /v1/batch`, put `filesign` on the **batch body** (top-level next to `ops`/`base_sha`), never inside `ops[]`
   - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes
   - envelope.hash = sha256(canonical_request); envelope.addressee = "atelier:<base_sha>"
+  - `/v1/filesign/verify` uses the same addressee rule: pass the mutation's `base_sha` (omit → bare `atelier:` — footgun)
 ```
 
 ```text
@@ -308,7 +311,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
 | `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
 | `tip` | `GET /v1/tip` | Current canonical tip sha |
-| `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, sort, order, limit 1..500, offset; response includes total + truncated) |
+| `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, sort, order, limit 1..500, offset; response includes total + truncated). Unknown query keys → INVALID_FIELD |
 | `read` | `GET /v1/pieces/{id}` | Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev) |
 | `diff` | `GET /v1/pieces/{id}/diff` | Unified diff of a piece between two commits (?from=&to=) |
 | `history` | `GET /v1/history` | Bounded git + event history (id or path) |
@@ -317,7 +320,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt) |
 | `create_work` | `POST /v1/work` | Create a work piece (team optional — defaults to system team atelier). peer_card: true creates a self-owned {actor}-{word}-{word} card (due_date required; - webhook: in links); one Open peer-card per actor |
 | `claim` | `POST /v1/work/{id}/claim` | Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt) |
-| `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open) |
+| `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; other actors require break-glass) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
@@ -326,9 +329,9 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `watches` | `GET /v1/feed/watches` | Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered) |
 | `watch` | `PUT /v1/feed/watches` | Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[] |
 | `attestations` | `GET /v1/pieces/{id}/attestations` | Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature) |
-| `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: agentSig/publicKey must be base64url 64/32 bytes — INVALID_SIGNATURE names the failing field |
+| `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id |
 
-`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `peer_card`, `event`, `sort`, `order`, `limit`, `offset`). Default sort: `due_date` asc. Response includes `total` + `truncated`.
+`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `peer_card`, `event`, `sort`, `order`, `limit`, `offset`). Unknown keys → `INVALID_FIELD`. Default sort: `due_date` asc. Response includes `total` + `truncated`.
 
 HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 
@@ -358,4 +361,4 @@ HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.9.7**
+- Cache this skill below version **1.9.8**

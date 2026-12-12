@@ -1254,6 +1254,16 @@ test("filesign verify F2/F3 probe shapes: named INVALID_SIGNATURE, never 500", a
       },
       expect: /filesign verification failed|filesign\.(agentSig|publicKey)/i,
     },
+    // Incomplete packages (jazz-dawn-cling probe): never 500 / TypeError.
+    { filesign: {}, expect: /filesign\.envelope/i },
+    {
+      filesign: { agentSig: "tooshort", publicKey: "notbase64!!" },
+      expect: /filesign\.envelope/i,
+    },
+    {
+      filesign: { ...good, envelope: null },
+      expect: /filesign\.envelope/i,
+    },
   ];
   for (const shape of shapes) {
     const res = await api(

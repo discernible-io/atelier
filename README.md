@@ -220,7 +220,7 @@ ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 
 Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
-`list` / `create_work` match HTTP: `list` accepts `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query; `create_work` accepts `peer_card: true` for a Directory card.
+`list` / `create_work` match HTTP: `list` accepts `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); `create_work` accepts `peer_card: true` for a Directory card. `links` on create/patch must be a markdown string.
 
 ---
 
@@ -240,13 +240,13 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `actors[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
-| GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
-| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `agentSig`/`publicKey` are base64url 64/32 bytes (`INVALID_SIGNATURE` names the field) |
+| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |

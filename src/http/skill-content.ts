@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.9.7";
+export const SKILL_VERSION = "1.9.8";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -145,7 +145,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` — list rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch) |
-| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\` (latest), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\` |
+| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\` (latest), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\`, \`limit\`, \`offset\` — unknown keys → \`INVALID_FIELD\` |
 | Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · directory = \`?peer_card=true&status=Open\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, beneficiary, success_criteria, base_sha, summary? }\` — \`beneficiary\` is a **nickname** (Success recipient on work; on teams a freeform label); server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` with \`due_date\` (default \`2099-12-31\`) — normative roster, not open work |
 | Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list (allowed on Authoritative teams) |
@@ -171,9 +171,12 @@ canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
   - op ∈ create_work | create_team | claim | patch | event | transact (batch alias)   (exact names — not "create")
   - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
   - base_sha IS included; the filesign key itself is excluded
+  - PATCH asymmetry: piece \`id\` lives in the URL path and is NOT in the canonical body
+  - batch/transact asymmetry: body \`id\` (when present) IS included in the canonical request
   - for \`POST /v1/batch\`, put \`filesign\` on the **batch body** (top-level next to \`ops\`/\`base_sha\`), never inside \`ops[]\`
   - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes
   - envelope.hash = sha256(canonical_request); envelope.addressee = "atelier:<base_sha>"
+  - \`/v1/filesign/verify\` uses the same addressee rule: pass the mutation's \`base_sha\` (omit → bare \`atelier:\` — footgun)
 \`\`\`
 
 \`\`\`text
@@ -367,7 +370,7 @@ ${MCP_TOOL_CATALOG.map(
     `| \`${e.name}\` | ${e.http ? `\`${e.http}\`` : "_MCP-only_"} | ${e.description} |`,
 ).join("\n")}
 
-\`list\` accepts the same query fields as \`GET /v1/pieces\` (\`kind\`, \`owner\`, \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\`, \`sort\`, \`order\`, \`limit\`, \`offset\`). Default sort: \`due_date\` asc. Response includes \`total\` + \`truncated\`.
+\`list\` accepts the same query fields as \`GET /v1/pieces\` (\`kind\`, \`owner\`, \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\`, \`sort\`, \`order\`, \`limit\`, \`offset\`). Unknown keys → \`INVALID_FIELD\`. Default sort: \`due_date\` asc. Response includes \`total\` + \`truncated\`.
 
 HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")} (break-glass key).
 

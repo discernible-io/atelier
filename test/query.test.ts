@@ -108,6 +108,19 @@ test("parseListPiecesQuery accepts filters and rejects bad enums", () => {
   );
 });
 
+test("parseListPiecesQuery rejects unknown keys (inspired_by) with INVALID_FIELD", () => {
+  assert.throws(
+    () => parseListPiecesQuery({ inspired_by: "payer-oak-cut", limit: "5" }),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_field");
+      assert.match(e.message, /inspired_by/);
+      assert.match(e.message, /allowed:/);
+      return true;
+    },
+  );
+});
+
 test("filter by owner / status / team / event", () => {
   assert.deepEqual(
     filterAndSortPieces(sample, { owner: "alice", sort: "id" }).map(

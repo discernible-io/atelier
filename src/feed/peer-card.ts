@@ -9,6 +9,8 @@ import type { AtelierPiece } from "../types.js";
 const WEBHOOK_LINK_RE = /^-\s*webhook\s*:\s*(\S*)\s*$/i;
 
 export function parseWebhookLink(linksSection: string): string | undefined {
+  // Defense in depth: callers must pass markdown string; never TypeError → 500.
+  if (typeof linksSection !== "string") return undefined;
   for (const raw of linksSection.split(/\r?\n/)) {
     const m = WEBHOOK_LINK_RE.exec(raw.trim());
     if (!m) continue;

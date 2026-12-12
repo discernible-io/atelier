@@ -263,6 +263,72 @@ test("peer_card create rejects non-string links with INVALID_FIELD", async () =>
   );
 });
 
+test("PATCH / batch reject non-string links with INVALID_FIELD (never 500)", async () => {
+  // typeof guard runs before peer-card logic — any owned piece is enough.
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "Bob",
+      summary: "[probe] links typeof guard",
+      success_criteria: "sc",
+      base_sha: await tip(bobAuth),
+    },
+    bobAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const id = (created.json.piece as { id: string }).id;
+  const claim = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2027-06-01", base_sha: await tip(bobAuth) },
+    bobAuth,
+  );
+  assert.equal(claim.status, 200, JSON.stringify(claim.json));
+
+  const patched = await api(
+    "PATCH",
+    `/v1/work/${id}`,
+    {
+      links: [{ webhook: "https://evil.example/h" }],
+      base_sha: await tip(bobAuth),
+    },
+    bobAuth,
+  );
+  assert.equal(patched.status, 400, JSON.stringify(patched.json));
+  assert.equal(
+    (patched.json.error as { code?: string } | undefined)?.code,
+    "INVALID_FIELD",
+  );
+  assert.match(
+    String(
+      (patched.json.error as { message?: string } | undefined)?.message ?? "",
+    ),
+    /links must be a string/i,
+  );
+
+  // Batch create_work with array links → same INVALID_FIELD (not TypeError 500).
+  const batch = await api("POST", "/v1/batch", {
+    base_sha: await tip(),
+    ops: [
+      {
+        op: "create_work",
+        beneficiary: "Alice",
+        summary: "[peer] batch bad links",
+        success_criteria: "sc",
+        peer_card: true,
+        due_date: "2027-07-01",
+        links: [{ webhook: "https://x.example/h" }],
+      },
+    ],
+  });
+  assert.equal(batch.status, 400, JSON.stringify(batch.json));
+  assert.equal(
+    (batch.json.error as { code?: string } | undefined)?.code,
+    "INVALID_FIELD",
+  );
+});
+
 test("push.mode persists on WatchStore", async () => {
   await watches.set("alice", {
     pieces: [],

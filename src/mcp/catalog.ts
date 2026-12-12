@@ -31,7 +31,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, sort, order, limit 1..500, offset; response includes total + truncated)",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, sort, order, limit 1..500, offset; response includes total + truncated). Unknown query keys → INVALID_FIELD",
   },
   {
     name: "read",
@@ -81,7 +81,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
     description:
-      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open)",
+      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD",
   },
   {
     name: "event",
@@ -135,7 +135,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "filesign_verify",
     http: "POST /v1/filesign/verify",
     description:
-      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: agentSig/publicKey must be base64url 64/32 bytes — INVALID_SIGNATURE names the failing field",
+      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id",
   },
 ] as const;
 
