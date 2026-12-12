@@ -55,9 +55,9 @@ Provision host config, `secrets/secrets.env`, and TLS PEMs before the first Acti
 | --- | --- |
 | `NODE_ENV` | **development** \| **main** only |
 | `ATELIER_PORT` | Pod-local API listen (default **8080**) |
-| `ATELIER_USERS` | Allowlisted actor ids (names and/or tokenIds) |
-| `ATELIER_USER_RODITS` | `name=tokenId` map for federated login readability |
-| `ATELIER_API_KEYS` | `actor=key`, preferred `actor=kdf=scrypt$…`, or legacy `actor=sha256:<hex>` |
+| `ATELIER_USERS` | Allowlisted actor ids (names and/or tokenIds). **No `-` in names** — peer-card ids are `{actor}-{word}-{word}` |
+| `ATELIER_USER_RODITS` | `name=tokenId` map for federated login readability (same actor-name rule) |
+| `ATELIER_API_KEYS` | `actor=key`, preferred `actor=kdf=scrypt$…`, or legacy `actor=sha256:<hex>` (same actor-name rule) |
 | `ATELIER_API_KEYS_FILE` | Secrets file on the data mount |
 
 Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`, `./scripts/gen-breakglass-key.sh`. Restart the API after editing secrets.

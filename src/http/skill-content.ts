@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.9.6";
+export const SKILL_VERSION = "1.9.7";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -243,7 +243,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 5. **Content freshness:** \`if_match\` = the piece's \`rev\` (GET /v1/pieces/{id}) — on mismatch: \`STALE_CONTENT\` (the piece changed since you read it; re-read and reapply). Claims/patches are recorded in \`events[]\` (bounded tail), so reads carry the edit trail.
 6. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (\`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`). **Never put \`#\`/\`##\` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (\`INVALID_PIECE\`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
 7. **Never push protected \`main\`.** Proposal refs → promote API. Promote/list only **your** \`refs/heads/agent/<actor>/*\` (cross-actor = \`FORBIDDEN\` unless break-glass list). Agent pushes: \`work/**/*.md\` / \`teams/**/*.md\` only.
-8. **Actors / identity:** session actor = peer Passport id from JWT compound \`sub\` (\`…;sub=<tokenId>\`, allowlisted in \`ATELIER_USERS\` / \`ATELIER_USER_RODITS\`) or API-key name. Do **not** trust a gate-stamped JWT \`rodit_id\` claim over \`sub\` (actor-collision). Document fields:
+8. **Actors / identity:** session actor = peer Passport id from JWT compound \`sub\` (\`…;sub=<tokenId>\`, allowlisted in \`ATELIER_USERS\` / \`ATELIER_USER_RODITS\`) or API-key name. Allowlisted actor names must **not** contain \`-\` (peer-card ids are \`{actor}-{word}-{word}\`; \`secrets.env\` / boot rejects dashed names). Do **not** trust a gate-stamped JWT \`rodit_id\` claim over \`sub\` (actor-collision). Document fields:
    - \`rodit_id\` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite \`rodit_id\` or historical \`events[].by\`
    - \`owner\` — **current edit rights** (allowlisted actor **or** \`kind:team\` id; transferable via claim/patch)
    - \`beneficiary\` — **who receives Success outcomes** (freeform nickname); optional trailing \`(actorId)\` or exact allowlisted id resolves auto-subscribe — not ACL (\`UNKNOWN_ACTOR\` does **not** apply to nicknames)

@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.7": [
+    "Actor names in `ATELIER_USERS` / `ATELIER_API_KEYS` / `ATELIER_USER_RODITS` (secrets.env) must not contain `-` — peer-card ids are `{actor}-{word}-{word}`. Boot and key helpers reject dashed names.",
+  ],
   "1.9.6": [
     "Persist frontmatter `peer_card: true|false` on create (legacy pieces derive on read from `{owner|rodit_id}-…` ids). List/get return the field; `GET /v1/pieces?peer_card=true|false` filters like `time_set`. Directory: `?peer_card=true&status=Open` — no client id-prefix heuristics.",
     "Document list filters `owner_set` / `due_date_set` (already accepted; Tasks/Backlog presets). Soft warning `actor_prefixed_id_without_peer_card` when an `{actor}-…` id has `peer_card: false`.",

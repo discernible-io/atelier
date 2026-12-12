@@ -65,8 +65,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$actor" && -n "$secrets_file" ]] || usage
-if [[ ! "$actor" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]]; then
-  echo "invalid actor id: $actor" >&2
+if [[ ! "$actor" =~ ^[A-Za-z][A-Za-z0-9_.]*$ ]]; then
+  echo "invalid actor id: $actor (letters/digits/_. only — no '-')" >&2
   exit 1
 fi
 

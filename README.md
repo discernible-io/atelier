@@ -172,7 +172,7 @@ Agents may clone fetch-only and push only to `refs/heads/agent/<actor>/*`. Promo
 
 ### Auth that fits people and peers
 
-- Allowlist: `ATELIER_USERS` — equal API permissions; **piece owner** still gates edits
+- Allowlist: `ATELIER_USERS` — equal API permissions; **piece owner** still gates edits. Actor names must not contain `-` (peer-card ids are `{actor}-{word}-{word}`; boot rejects dashed names in `secrets.env`)
 - API keys: `ATELIER_API_KEYS` (prefer scrypt hashes via `npm run breakglass -- hash-key`)
 - Federated Rodit login: timestamp → sign → `POST /api/login` → atelier-scoped JWT
 - Ops break-glass: `ATELIER_BREAKGLASS_KEY` for stuck owners (maintenance only)

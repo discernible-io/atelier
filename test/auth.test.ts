@@ -8,6 +8,7 @@ import {
 import {
   actorFromRoditUser,
   assertKnownActor,
+  assertValidActorName,
   authConfigFromParts,
   authenticate,
   authenticateSync,
@@ -17,6 +18,35 @@ import {
   resolveRoditActor,
 } from "../src/auth/users.js";
 import { GateError } from "../src/types.js";
+
+test("actor names must not contain dashes", () => {
+  assert.throws(
+    () => assertValidActorName("alice-bob"),
+    /must not contain '-'/,
+  );
+  assert.doesNotThrow(() => assertValidActorName("alice"));
+  assert.doesNotThrow(() => assertValidActorName("peer0000test"));
+  assert.throws(
+    () =>
+      authConfigFromParts({
+        users: ["alice-bob"],
+        apiKeysRaw: "alice-bob=secret",
+      }),
+    /must not contain '-'/,
+  );
+  assert.throws(
+    () =>
+      authConfigFromParts({
+        users: ["alice"],
+        apiKeysRaw: "alice-x=secret",
+      }),
+    /ATELIER_API_KEYS/,
+  );
+  assert.throws(
+    () => parseUserRodits("alice-x=AbCdEfGhIjKl"),
+    /ATELIER_USER_RODITS/,
+  );
+});
 
 test("plaintext and hashed api keys", () => {
   const plain = "secret-alice";

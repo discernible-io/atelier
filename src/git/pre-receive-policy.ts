@@ -60,6 +60,13 @@ export function evaluateReceiveUpdate(
   const agentMatch = /^refs\/heads\/agent\/([^/]+)\/(.+)$/.exec(ref);
   if (agentMatch) {
     const refActor = agentMatch[1];
+    if (refActor.includes("-")) {
+      return {
+        ok: false,
+        message:
+          "atelier: actor names must not contain '-' (peer-card ids are {actor}-{word}-{word})",
+      };
+    }
     if (!env.ATELIER_ACTOR) {
       return {
         ok: false,

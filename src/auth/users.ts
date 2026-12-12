@@ -53,6 +53,31 @@ export type AuthResult = {
   tokenId?: string;
 };
 
+/**
+ * Allowlisted actor ids must not contain `-` — peer-card ids are
+ * `{actor}-{word}-{word}` and a dashed actor name is ambiguous.
+ */
+export function assertValidActorName(
+  actor: string,
+  source = "ATELIER_USERS",
+): void {
+  if (!actor) {
+    throw new Error(`${source}: empty actor name`);
+  }
+  if (actor.includes("-")) {
+    throw new Error(
+      `${source}: actor "${actor}" must not contain '-' (peer-card ids are {actor}-{word}-{word}; use letters/digits/_/. only)`,
+    );
+  }
+}
+
+export function assertValidActorNames(
+  actors: Iterable<string>,
+  source = "ATELIER_USERS",
+): void {
+  for (const actor of actors) assertValidActorName(actor, source);
+}
+
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -103,6 +128,7 @@ function parseKeyPairs(raw: string): {
     const actor = trimmed.slice(0, eq).trim();
     const key = trimmed.slice(eq + 1).trim();
     if (!actor || !key) continue;
+    assertValidActorName(actor, "ATELIER_API_KEYS");
     if (key.startsWith("sha256:")) {
       hashes.push({
         kind: "sha256",
@@ -136,6 +162,7 @@ export function parseUserRodits(raw: string): {
     const actor = trimmed.slice(0, eq).trim();
     const tokenId = trimmed.slice(eq + 1).trim();
     if (!actor || !tokenId) continue;
+    assertValidActorName(actor, "ATELIER_USER_RODITS");
     actorToRodit.set(actor, tokenId);
     roditToActor.set(tokenId, actor);
   }
@@ -167,6 +194,7 @@ export function loadAuthFromConfig(cfg: AtelierConfig): AuthConfig {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  assertValidActorNames(users, "ATELIER_USERS");
 
   let rawKeys = cfg.apiKeys;
   if (cfg.apiKeysFile && fs.existsSync(cfg.apiKeysFile)) {
@@ -206,6 +234,7 @@ export function authConfigFromParts(input: {
   passport?: Partial<PassportConfig>;
   roditAuthEnabled?: boolean;
 }): AuthConfig {
+  assertValidActorNames(input.users, "ATELIER_USERS");
   const { plaintext, hashes } = parseKeyPairs(input.apiKeysRaw || "");
   const { roditToActor, actorToRodit } = parseUserRodits(
     input.userRoditsRaw || "",

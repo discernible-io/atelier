@@ -26,8 +26,8 @@ EOF
   exit 2
 fi
 
-if [[ ! "$actor" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]]; then
-  echo "invalid actor id: $actor (use letters/digits/._-)" >&2
+if [[ ! "$actor" =~ ^[A-Za-z][A-Za-z0-9_.]*$ ]]; then
+  echo "invalid actor id: $actor (use letters/digits/_. only — no '-'; peer-card ids are {actor}-{word}-{word})" >&2
   exit 1
 fi
 
