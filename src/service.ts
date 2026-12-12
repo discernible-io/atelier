@@ -541,7 +541,7 @@ export class AtelierService {
           verified: false,
           who: actor,
           reasons: [
-            "unsigned dry-run — sign canonical_request (JCS, UTF-8) with your Ed25519 RODiT key and resend with the package in `filesign`",
+            "unsigned dry-run — set envelope.hash = sha256(canonical_request), then signEnvelope(envelope) with your Ed25519 RODiT key and resend in `filesign` (agentSig is over the JCS envelope bytes — not the request or its hash)",
           ],
         },
       };

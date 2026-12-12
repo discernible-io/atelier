@@ -451,8 +451,10 @@ async function main() {
     },
     async (input) => {
       try {
+        // PATCH asymmetry: path `id` is not in the canonical body (HTTP parity).
+        const { id, filesign, ...patchBody } = input;
         const out = service.patch(actor, {
-          id: input.id,
+          id,
           base_sha: input.base_sha,
           owner: input.owner,
           beneficiary: input.beneficiary,
@@ -466,9 +468,9 @@ async function main() {
           notes: input.notes,
           links: input.links,
           idempotency_key: input.idempotency_key,
-          filesign: input.filesign,
-          signingRequest: input.filesign
-            ? canonicalRequest("patch", { ...input, filesign: undefined })
+          filesign,
+          signingRequest: filesign
+            ? canonicalRequest("patch", patchBody)
             : undefined,
         });
         return ok({

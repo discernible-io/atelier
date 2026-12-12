@@ -136,7 +136,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "filesign_verify",
     http: "POST /v1/filesign/verify",
     description:
-      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id",
+      "Dry-run filesign check (no commit): JCSs the submitted body (minus filesign) + hash + report — not a path-aware rewrite. For PATCH omit id (path-only on the real route). Omit filesign for an unsigned dry-run (canonical_request + hash; verified false; reason points at signEnvelope). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id",
   },
 ] as const;
 

@@ -27,8 +27,10 @@ let server: Server;
 let base: string;
 const aliceKey = "alice-dev-key";
 const bobKey = "bob-dev-key";
+const carolKey = "carol-dev-key";
 let aliceAuth: Record<string, string>;
 let bobAuth: Record<string, string>;
+let carolAuth: Record<string, string>;
 
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atelier-peer-card-"));
@@ -38,11 +40,11 @@ before(async () => {
   pushDir = path.join(tmp, "feed-push");
   store = new GitStore({ bareDir, workTree });
   store.initIfNeeded();
-  store.writeUsersAllowlist(["alice", "bob"]);
+  store.writeUsersAllowlist(["alice", "bob", "carol"]);
 
   const auth = authConfigFromParts({
-    users: ["alice", "bob"],
-    apiKeysRaw: `alice=${aliceKey},bob=${bobKey}`,
+    users: ["alice", "bob", "carol"],
+    apiKeysRaw: `alice=${aliceKey},bob=${bobKey},carol=${carolKey}`,
   });
   service = new AtelierService(store, {
     requireBaseSha: true,
@@ -60,6 +62,7 @@ before(async () => {
   base = `http://127.0.0.1:${addr.port}`;
   aliceAuth = { authorization: `Bearer ${aliceKey}` };
   bobAuth = { authorization: `Bearer ${bobKey}` };
+  carolAuth = { authorization: `Bearer ${carolKey}` };
 });
 
 after(async () => {
@@ -321,6 +324,46 @@ test("PATCH / batch reject non-string links with INVALID_FIELD (never 500)", asy
     (batch.json.error as { code?: string } | undefined)?.code,
     "INVALID_FIELD",
   );
+});
+
+test("batch create_work + peer_card + string links succeeds (no 500)", async () => {
+  // carol has no Open peer-card yet (one-per-actor); exercises the happy path
+  // that was 500 pre-1.9.9 when links was an explicit string field.
+  const batch = await api(
+    "POST",
+    "/v1/batch",
+    {
+      base_sha: await tip(carolAuth),
+      ops: [
+        {
+          op: "create_work",
+          beneficiary: "Carol",
+          summary: "[peer] Carol via batch",
+          success_criteria: "card created without INTERNAL_ERROR",
+          peer_card: true,
+          due_date: "2027-08-01",
+          links: "- webhook: https://carol.example:8443/hooks/agent",
+        },
+      ],
+    },
+    carolAuth,
+  );
+  assert.equal(batch.status, 200, JSON.stringify(batch.json));
+  const piece = batch.json.piece as {
+    id: string;
+    owner: string;
+    peer_card?: boolean;
+    links: string;
+  };
+  assert.ok(piece, JSON.stringify(batch.json));
+  assert.ok(isActorPrefixedId(piece.id, "carol"), piece.id);
+  assert.equal(piece.owner, "carol");
+  assert.equal(piece.peer_card, true);
+  assert.match(piece.links, /webhook:/i);
+
+  const got = await api("GET", `/v1/pieces/${piece.id}`, undefined, carolAuth);
+  assert.equal(got.status, 200, JSON.stringify(got.json));
+  assert.equal((got.json.piece as { peer_card?: boolean }).peer_card, true);
 });
 
 test("push.mode persists on WatchStore", async () => {

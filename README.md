@@ -246,7 +246,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/history` | same by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
-| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
+| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown (list/discover via `GET /v1/pieces?kind=team`) |
 | POST | `/v1/teams/:id/join` | add yourself — `:id` is the team document id |

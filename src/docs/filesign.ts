@@ -2,9 +2,9 @@
  * identyclaw.filesign.v1 — actor digital signatures bound to commits.
  *
  * Optional per-mutation attestation for federated (Passport/RODiT) actors:
- * the agent signs the canonical mutation request with its Ed25519 RODiT key
- * (same key material as login, via @rodit/sign-file) and sends the detached
- * package; the gate verifies it BEFORE committing and embeds it as a
+ * the agent binds a filesign package to the mutation with its Ed25519 RODiT
+ * key (same key material as login, via @rodit/sign-file) and sends the
+ * detached package; the gate verifies it BEFORE committing and embeds it as a
  * `Filesign:` commit trailer. Any user — passport holder or not — can
  * verify any signature afterwards (offline-first via @rodit/verify-signature;
  * the optional NEAR RPC layer binds the signer key to the on-chain RODiT).
@@ -14,12 +14,15 @@
  * - envelope.addressee — "atelier:<base_sha>" (CAS binding; verified against
  *   the base_sha the mutation was applied on)
  * - envelope.hash      — sha256 of the JCS-canonicalized request
- *   (op + id + base_sha + fields) — the exact change the actor approved
+ *   (op + body fields; PATCH excludes path id) — content binding only
+ * - agentSig           — Ed25519 over the JCS envelope bytes (signEnvelope);
+ *   NOT over the canonical request or its hash
  * - envelope.timestamp / noncetsHex / issuer — filesign.v1 freshness+issuer
  *
  * What offline verification proves: the holder of `package.publicKey` signed
- * exactly this envelope, and the hash matches. What it does NOT prove
- * offline: that publicKey belongs to roditId on-chain — any verifier can
+ * exactly this envelope, and the hash matches those request bytes. What it
+ * does NOT prove: observation of an underlying off-gate event; offline also
+ * does not prove publicKey belongs to roditId on-chain — any verifier can
  * close that with verify-signature's NEAR RPC mode; the gate checks
  * roditId against its own ATELIER_USER_RODITS mapping at acceptance time.
  */
