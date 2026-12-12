@@ -493,7 +493,7 @@ export class AtelierService {
     if (!op) {
       throw new GateError(
         "invalid_signature",
-        "op required (create_work|create_team|claim|patch|event)",
+        "op required (create_work|create_team|claim|patch|event|transact)",
         400,
       );
     }

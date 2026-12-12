@@ -123,19 +123,19 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: pieces[]/teams[]/prefixes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0",
+      "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]",
   },
   {
     name: "attestations",
     http: "GET /v1/pieces/{id}/attestations",
     description:
-      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)",
+      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature)",
   },
   {
     name: "filesign_verify",
     http: "POST /v1/filesign/verify",
     description:
-      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false)",
+      "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: agentSig/publicKey must be base64url 64/32 bytes — INVALID_SIGNATURE names the failing field",
   },
 ] as const;
 

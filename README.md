@@ -117,7 +117,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 | Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/pieces` re-diff), never silently truncated |
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
-| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
+| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention), `actors[]` (commits by those actors), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
 | Push | optional best-effort **wake** POST: **API-key** — `push.endpoint` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.endpoint` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
@@ -236,14 +236,14 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
-| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
+| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `actors[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
 | GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `time` / `time_before` / `time_after` / `time_set`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
-| POST | `/v1/filesign/verify` | dry-run signature check (returns the canonical request + hash) |
+| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `agentSig`/`publicKey` are base64url 64/32 bytes (`INVALID_SIGNATURE` names the field) |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown |
 | POST | `/v1/teams/:id/join` | add yourself to team member list |
@@ -264,7 +264,7 @@ Mutating routes take `base_sha` — the version you last saw (alias: `expected_v
 | `base_sha` / `expected_version` | the version you last saw |
 | `tip` | latest version |
 | `transact` / `batch` | several changes, one commit |
-| `filesign` / `attestations` | signature / signed-by record |
+| `filesign` / `attestations` | signature / signed-by record (`agentSig`/`publicKey` base64url 64/32 bytes) |
 | `tombstone` | deletion record |
 | `beneficiary` | who receives the value when the piece completes as Success |
 | `unsatisfactory` | objection (reopens; stays on the record) |

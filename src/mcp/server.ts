@@ -747,6 +747,8 @@ async function main() {
       pieces: z.array(z.string()).optional(),
       teams: z.array(z.string()).optional(),
       prefixes: z.array(z.string()).optional(),
+      actors: z.array(z.string()).optional(),
+      mutes: z.array(z.string()).optional(),
       push_endpoint: z.string().optional(),
       rotate_push_secret: z.boolean().optional(),
     },
@@ -758,6 +760,8 @@ async function main() {
             pieces: input.pieces,
             teams: input.teams,
             prefixes: input.prefixes,
+            actors: input.actors,
+            mutes: input.mutes,
             push: input.push_endpoint
               ? { endpoint: input.push_endpoint }
               : undefined,
@@ -808,9 +812,20 @@ async function main() {
     "filesign_verify",
     desc("filesign_verify", "Dry-run signature check"),
     {
-      op: z.enum(["create_work", "create_team", "claim", "patch", "event"]),
+      op: z.enum([
+        "create_work",
+        "create_team",
+        "claim",
+        "patch",
+        "event",
+        "transact",
+      ]),
       body: z.record(z.string(), z.unknown()),
-      filesign: z.string(),
+      // Optional: omit for unsigned dry-run (canonical_request + hash).
+      // Object package or base64url/JSON string — same as HTTP.
+      filesign: z
+        .union([z.string(), z.record(z.string(), z.unknown())])
+        .optional(),
     },
     async (input) => {
       try {
@@ -818,7 +833,9 @@ async function main() {
           service.verifyFilesign(actor, {
             ...input.body,
             op: input.op,
-            filesign: input.filesign,
+            ...(input.filesign !== undefined
+              ? { filesign: input.filesign }
+              : {}),
           }),
         );
       } catch (e) {

@@ -103,17 +103,17 @@
       {
         "name": "watch",
         "http": "PUT /v1/feed/watches",
-        "description": "Set feed watches: pieces[]/teams[]/prefixes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0"
+        "description": "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]"
       },
       {
         "name": "attestations",
         "http": "GET /v1/pieces/{id}/attestations",
-        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature)"
+        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature)"
       },
       {
         "name": "filesign_verify",
         "http": "POST /v1/filesign/verify",
-        "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false)"
+        "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false). With filesign: agentSig/publicKey must be base64url 64/32 bytes — INVALID_SIGNATURE names the failing field"
       }
     ],
     "x-httpOnlyOps": ["POST /api/logout"],
@@ -524,7 +524,7 @@
       },
       "FilesignPackage": {
         "type": "object",
-        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
+        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". agentSig (64 bytes) and publicKey (32 bytes) are base64url (optional = padding) — wrong length/alphabet → INVALID_SIGNATURE naming the field. Optional for federated (Passport/RODiT) actors; verified by the gate before commit; anyone can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
         "required": ["envelope", "agentSig", "publicKey"],
         "properties": {
           "envelope": {
@@ -1432,7 +1432,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Verify a piece's Filesign commit signatures (any user can verify)",
+        "summary": "Verify a piece's Filesign commit signatures (anyone can verify)",
         "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
         "parameters": [
           {
@@ -1473,7 +1473,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Dry-run filesign check (no commit): echoes canonical request + hash + report",
-        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event|transact>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. filesign is OPTIONAL: omit it for an UNSIGNED DRY-RUN that returns canonical_request + hash (report.verified false) so first-time signers can learn the exact bytes to sign; with filesign, returns the full verify report.",
+        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event|transact>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. filesign is OPTIONAL: omit it for an UNSIGNED DRY-RUN that returns canonical_request + hash (report.verified false) so first-time signers can learn the exact bytes to sign; with filesign, returns the full verify report. Encoding failures on agentSig/publicKey → INVALID_SIGNATURE naming the field (base64url, 64/32 bytes) — never bare \"bad signature size\".",
         "requestBody": {
           "required": true,
           "content": {
@@ -1587,7 +1587,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Set feed watches (full replacement of arrays)",
-        "description": "Set feed watches: pieces[], teams[], prefixes[]; push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). confirm_wipe: true required when the PUT would clear ALL existing watch sets. actors[]/mutes[] removed 1.6.0 (ownership/claim auto-subscribe covers the actor dimension).",
+        "description": "Set feed watches: pieces[], teams[], prefixes[], actors[] (commits by those allowlisted actors), mutes[] (suppress by piece id); push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). confirm_wipe: true required when the PUT would clear ALL existing watch sets. Ownership/claim/patch auto-subscribe covers most actor follow without actors[].",
         "requestBody": {
           "required": true,
           "content": {
@@ -2055,7 +2055,7 @@
                         },
                         "fields": {
                           "type": "object",
-                          "description": "create_work: { user, team?, summary, success_criteria, ... } — flat op-level keys also accepted (fields wins on conflict); patch: same keys as PATCH /v1/work/{id}. Unknown keys rejected: 400 INVALID_FIELD"
+                          "description": "create_work: { beneficiary, team?, summary, success_criteria, ... } — flat op-level keys also accepted (fields wins on conflict); patch: same keys as PATCH /v1/work/{id}. Unknown keys rejected: 400 INVALID_FIELD (sending `user` → teaching rename to beneficiary)"
                         },
                         "text": {
                           "type": "string",
