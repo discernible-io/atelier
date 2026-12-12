@@ -237,7 +237,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
-| GET | `/v1/pieces` | list/filter/sort (+ `broken[]` unparseable pieces) |
+| GET | `/v1/pieces` | list/filter/sort/page (`limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |

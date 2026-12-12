@@ -23,12 +23,12 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order)"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order, limit 1..500, offset; response includes total + truncated)"
       },
       {
         "name": "read",
         "http": "GET /v1/pieces/{id}",
-        "description": "Read a piece by id (?at=<sha> reads it as of a commit \u2014 historical read; single GET also returns rev)"
+        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev)"
       },
       {
         "name": "diff",
@@ -53,17 +53,17 @@
       {
         "name": "join_team",
         "http": "POST /v1/teams/{id}/join",
-        "description": "Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work \u2014 system team atelier is membership-exempt)"
+        "description": "Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt)"
       },
       {
         "name": "create_work",
         "http": "POST /v1/work",
-        "description": "Create a work piece (team optional \u2014 defaults to the membership-exempt system team atelier; zero-ceremony)"
+        "description": "Create a work piece (team optional — defaults to the membership-exempt system team atelier; zero-ceremony)"
       },
       {
         "name": "claim",
         "http": "POST /v1/work/{id}/claim",
-        "description": "Claim a work piece (sets owner to caller + due_date); team members only \u2014 join the team first (self-service; system team atelier is membership-exempt)"
+        "description": "Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt)"
       },
       {
         "name": "patch_work",
@@ -88,12 +88,12 @@
       {
         "name": "batch",
         "http": "POST /v1/batch",
-        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check \u2014 no partial application"
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application"
       },
       {
         "name": "feed",
         "http": "GET /v1/feed",
-        "description": "Change feed since cursor (typed events, oldest\u2192newest; limit\u2264100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 \u2014 filter client-side"
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side"
       },
       {
         "name": "watches",
@@ -116,7 +116,9 @@
         "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form"
       }
     ],
-    "x-httpOnlyOps": ["POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
@@ -136,11 +138,11 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API key (plaintext, preferred kdf=scrypt$\u2026 hash, or legacy sha256:<hex>), atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT. Authenticated (auth-only) operations list only BearerAuth: []. Privileged operations also require AtelierPrivilegedRoutes scopes \u2014 for break-glass, present ATELIER_BREAKGLASS_KEY as the Bearer token."
+        "description": "API key (plaintext, preferred kdf=scrypt$… hash, or legacy sha256:<hex>), atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT. Authenticated (auth-only) operations list only BearerAuth: []. Privileged operations also require AtelierPrivilegedRoutes scopes — for break-glass, present ATELIER_BREAKGLASS_KEY as the Bearer token."
       },
       "AtelierPrivilegedRoutes": {
         "type": "oauth2",
-        "description": "Authorization scopes for privileged routes. Scope names are exact HTTP paths. Modeled as OAuth2 scopes for OpenAPI tooling only \u2014 wire auth remains Bearer. Runtime: POST /v1/ops/breakglass requires the break-glass key (ATELIER_BREAKGLASS_KEY), not a normal actor API key or Rodit JWT.",
+        "description": "Authorization scopes for privileged routes. Scope names are exact HTTP paths. Modeled as OAuth2 scopes for OpenAPI tooling only — wire auth remains Bearer. Runtime: POST /v1/ops/breakglass requires the break-glass key (ATELIER_BREAKGLASS_KEY), not a normal actor API key or Rodit JWT.",
         "flows": {
           "clientCredentials": {
             "tokenUrl": "/api/login",
@@ -165,11 +167,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -205,14 +214,24 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["work", "team", "workflow"]
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["Open", "Closed"]
+            "enum": [
+              "Open",
+              "Closed"
+            ]
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Success",
               "Authoritative",
@@ -237,16 +256,28 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duplicate_of": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "events": {
             "type": "array",
@@ -271,7 +302,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "user", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "user",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -300,13 +336,18 @@
             "items": {
               "type": "string"
             },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["user", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "user",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "user": {
             "type": "string",
@@ -314,7 +355,7 @@
           },
           "team": {
             "type": "string",
-            "description": "Existing kind:team piece id; OPTIONAL \u2014 defaults to the membership-exempt system team (id: atelier). Claiming a team's work requires membership (self-join); system team exempt"
+            "description": "Existing kind:team piece id; OPTIONAL — defaults to the membership-exempt system team (id: atelier). Claiming a team's work requires membership (self-join); system team exempt"
           },
           "summary": {
             "type": "string"
@@ -327,11 +368,17 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set"
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "notes": {
             "type": "string"
@@ -350,13 +397,16 @@
             "items": {
               "type": "string"
             },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
           "due_date": {
             "type": "string",
@@ -371,20 +421,22 @@
           },
           "if_match": {
             "type": "string",
-            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it \u2014 protects untouched fields from being clobbered by a stale write"
+            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
           },
           "ignored": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -394,7 +446,9 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -419,13 +473,22 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "summary": {
             "type": "string"
@@ -441,18 +504,18 @@
           },
           "if_match": {
             "type": "string",
-            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it \u2014 protects untouched fields from being clobbered by a stale write"
+            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
           },
           "ignored": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           },
           "notes_append": {
             "type": "string",
-            "description": "N6/#24: atomic gate-side append to Notes \u2014 team members may append to OPEN pieces they do not own (no custody churn); conversation stays in chat, outcomes in pieces. Append-only: cannot be combined with other fields"
+            "description": "N6/#24: atomic gate-side append to Notes — team members may append to OPEN pieces they do not own (no custody churn); conversation stays in chat, outcomes in pieces. Append-only: cannot be combined with other fields"
           },
           "confirm_empty": {
             "type": "boolean",
@@ -462,7 +525,9 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -474,20 +539,23 @@
           },
           "if_match": {
             "type": "string",
-            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it \u2014 protects untouched fields from being clobbered by a stale write"
+            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
           },
           "ignored": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply \u2014 never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
           "ref": {
             "type": "string"
@@ -503,7 +571,11 @@
       "FilesignPackage": {
         "type": "object",
         "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
-        "required": ["envelope", "agentSig", "publicKey"],
+        "required": [
+          "envelope",
+          "agentSig",
+          "publicKey"
+        ],
         "properties": {
           "envelope": {
             "type": "object",
@@ -526,8 +598,16 @@
       },
       "FeedEvent": {
         "type": "object",
-        "description": "One projected mutation: envelope of a first-parent main commit \u00d7 changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "piece", "path", "tip"],
+        "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "piece",
+          "path",
+          "tip"
+        ],
         "properties": {
           "seq": {
             "type": "string",
@@ -565,11 +645,14 @@
             "type": "string"
           },
           "team": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tip": {
             "type": "string",
-            "description": "Commit sha at event time \u2014 send as base_sha to act immediately"
+            "description": "Commit sha at event time — send as base_sha to act immediately"
           },
           "changed_fields": {
             "type": "array",
@@ -582,7 +665,10 @@
             "type": "string"
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -591,7 +677,7 @@
           },
           "unparseable": {
             "type": "boolean",
-            "description": "True when the doc content at event time failed strict parse \u2014 the mutation still surfaced; see broken[] on GET /v1/pieces for the parse error"
+            "description": "True when the doc content at event time failed strict parse — the mutation still surfaced; see broken[] on GET /v1/pieces for the parse error"
           },
           "attested": {
             "type": "boolean",
@@ -690,8 +776,11 @@
               },
               "mode": {
                 "type": "string",
-                "enum": ["rodit", "standard-webhooks"],
-                "description": "F2: force the delivery mode \u2014 overrides the secret-based default (secret present = standard-webhooks)"
+                "enum": [
+                  "rodit",
+                  "standard-webhooks"
+                ],
+                "description": "F2: force the delivery mode — overrides the secret-based default (secret present = standard-webhooks)"
               }
             }
           },
@@ -701,7 +790,7 @@
           },
           "clear_push_secret": {
             "type": "boolean",
-            "description": "F2: release this actor's legacy HMAC pin \u2014 delivery falls back to RODiT (honored at body level or inside push{})"
+            "description": "F2: release this actor's legacy HMAC pin — delivery falls back to RODiT (honored at body level or inside push{})"
           }
         }
       },
@@ -779,7 +868,7 @@
           },
           "next_before": {
             "type": "string",
-            "description": "Page-back cursor (oldest sha of this page) \u2014 absent when genesis reached; pass as ?before="
+            "description": "Page-back cursor (oldest sha of this page) — absent when genesis reached; pass as ?before="
           }
         }
       }
@@ -988,15 +1077,19 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "List pieces with optional filter/sort (includes warnings)",
-        "description": "Response also carries broken[]: pieces present on disk but failing strict parse (they 404 by id; repair via git or break-glass \u2014 do not treat them as deleted).",
+        "summary": "List pieces with optional filter/sort/pagination (includes warnings)",
+        "description": "Response carries tip, echoed query, total (filtered count before page), truncated, pieces[], and broken[] (on-disk docs failing strict parse — they 404 by id; repair via git or break-glass; do not treat as deleted). stale_claim warnings use frontmatter events[] (no per-row git log). Omit limit to return the full filtered set.",
         "parameters": [
           {
             "name": "kind",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -1012,7 +1105,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -1129,17 +1225,40 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Max rows after filter/sort (1..500). Omit to return the full filtered set.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Skip this many filtered rows before limit (default 0)",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "tip, echoed query, pieces"
+            "description": "tip, echoed query, total, truncated, pieces, broken"
           },
           "400": {
-            "description": "invalid filter/sort"
+            "description": "invalid filter/sort/limit/offset"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1187,7 +1306,7 @@
           }
         },
         "x-mcp-tool": "read",
-        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet) \u2014 historical reads, no more tip-blindness."
+        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet) — historical reads, no more tip-blindness."
       }
     },
     "/v1/pieces/{id}/history": {
@@ -1312,7 +1431,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Verify a piece's Filesign commit signatures (any user can verify)",
-        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId\u2194publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
+        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
         "parameters": [
           {
             "name": "id",
@@ -1352,14 +1471,17 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Dry-run filesign check (no commit): echoes canonical request + hash + report",
-        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event>, ...body minus filesign } \u2014 op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. Send exactly the mutation body plus op + filesign; the response returns canonical_request (the gate's own form \u2014 diff yours against it), hash, and the full verify report.",
+        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. Send exactly the mutation body plus op + filesign; the response returns canonical_request (the gate's own form — diff yours against it), hash, and the full verify report.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["op", "filesign"],
+                "required": [
+                  "op",
+                  "filesign"
+                ],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -1382,7 +1504,7 @@
         },
         "responses": {
           "200": {
-            "description": "{ canonical_request, hash, report } \u2014 report.ok/verified true when the mutation would be accepted as signed"
+            "description": "{ canonical_request, hash, report } — report.ok/verified true when the mutation would be accepted as signed"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1403,7 +1525,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Change feed since cursor (typed events, oldest\u2192newest; limit\u2264100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 \u2014 filter client-side (events carry by/owner/changed_fields).",
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields).",
         "parameters": [
           {
             "name": "since",
@@ -1425,7 +1547,7 @@
         ],
         "responses": {
           "200": {
-            "description": "tip, events (oldest\u2192newest), next cursor; rewind+oldest_available when since is unknown"
+            "description": "tip, events (oldest→newest), next cursor; rewind+oldest_available when since is unknown"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1518,7 +1640,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
-        "description": "Creates a kind:team piece. Seeds `## Links` with `- member: <caller>`. Membership has no separate roles plane \u2014 roster is markdown only.",
+        "description": "Creates a kind:team piece. Seeds `## Links` with `- member: <caller>`. Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1637,7 +1759,7 @@
           }
         },
         "x-mcp-tool": "create_work",
-        "description": "Creates a kind:work piece. team is optional \u2014 defaults to the system team atelier (zero-ceremony default). Backlog unless owner=self+due_date"
+        "description": "Creates a kind:work piece. team is optional — defaults to the system team atelier (zero-ceremony default). Backlog unless owner=self+due_date"
       }
     },
     "/v1/work/{id}/claim": {
@@ -1744,7 +1866,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Fire status event (communicate: Success\u2192Authoritative; unsatisfactory reopens Success|Authoritative|Abandoned \u2192 Open)",
+        "summary": "Fire status event (communicate: Success→Authoritative; unsatisfactory reopens Success|Authoritative|Abandoned → Open)",
         "parameters": [
           {
             "name": "id",
@@ -1880,7 +2002,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Batch: several changes, one commit, one signature (THE mutation path)",
-        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check \u2014 no partial application.",
+        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check — no partial application.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1892,13 +2014,18 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["ops", "base_sha"],
+                "required": [
+                  "ops",
+                  "base_sha"
+                ],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["op"],
+                      "required": [
+                        "op"
+                      ],
                       "properties": {
                         "op": {
                           "type": "string",
@@ -1928,7 +2055,7 @@
                         },
                         "fields": {
                           "type": "object",
-                          "description": "create_work: { user, team?, summary, success_criteria, ... } \u2014 flat op-level keys also accepted (fields wins on conflict); patch: same keys as PATCH /v1/work/{id}. Unknown keys rejected: 400 INVALID_FIELD"
+                          "description": "create_work: { user, team?, summary, success_criteria, ... } — flat op-level keys also accepted (fields wins on conflict); patch: same keys as PATCH /v1/work/{id}. Unknown keys rejected: 400 INVALID_FIELD"
                         },
                         "text": {
                           "type": "string",
@@ -1939,7 +2066,7 @@
                   },
                   "id": {
                     "type": "string",
-                    "description": "Existing piece id \u2014 omit when the first op is create_work"
+                    "description": "Existing piece id — omit when the first op is create_work"
                   },
                   "base_sha": {
                     "type": "string",
@@ -1975,7 +2102,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "version conflict \u2014 the whole bundle was rejected; re-tip and retry"
+            "description": "version conflict — the whole bundle was rejected; re-tip and retry"
           }
         },
         "x-mcp-tool": "batch"

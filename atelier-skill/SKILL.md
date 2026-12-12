@@ -87,7 +87,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
 | Latest version (tip) | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed (see **Change feed**) |
-| List / read | `GET /v1/pieces` (filter/sort), `GET /v1/pieces/{id}` |
+| List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`), `GET /v1/pieces/{id}` |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event` (latest), `sort`, `order` |
 | Presets (list queries) | active = `?kind=work&status=Open&owner_set=true&due_date_set=true` · backlog = `?…&owner=` · overdue = `?…&due_before=<today>` · stale-claims = rows warning `stale_claim`. The views endpoint is REMOVED (1.6.0) |
 | Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team pieces are `Closed`/`Authoritative` (normative roster, not open work) |
@@ -301,7 +301,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
 | `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
 | `tip` | `GET /v1/tip` | Current canonical tip sha |
-| `list` | `GET /v1/pieces` | List pieces (filter/sort: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order) |
+| `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order, limit 1..500, offset; response includes total + truncated) |
 | `read` | `GET /v1/pieces/{id}` | Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev) |
 | `diff` | `GET /v1/pieces/{id}/diff` | Unified diff of a piece between two commits (?from=&to=) |
 | `history` | `GET /v1/history` | Bounded git + event history (id or path) |

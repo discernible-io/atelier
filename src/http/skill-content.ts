@@ -144,7 +144,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | API key session | \`Authorization: Bearer <key>\` (actor in \`ATELIER_USERS\`) |
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
-| List / read | \`GET /v1/pieces\` (filter/sort), \`GET /v1/pieces/{id}\` |
+| List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
