@@ -62,6 +62,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Resolve .. segments for stable logs / relative-path joining.
+if [[ -d "$APP_DIR" ]]; then
+  APP_DIR="$(cd "$APP_DIR" && pwd)"
+fi
+
 if [[ -f "${APP_DIR}/deploy.env" ]]; then
   # shellcheck disable=SC1091
   set -a
