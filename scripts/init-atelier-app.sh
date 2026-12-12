@@ -122,23 +122,13 @@ SECRETS_FILE="${APP_DIR}/secrets/secrets.env"
 
 write_file_if_missing_or_overwrite "$SECRETS_FILE" 0600 "$SECRETS_TEMPLATE" ""
 
-# --- certs/fullchain.pem (placeholder) ---
+# --- certs placeholders (plain text — not PEM; replace with real LE files before TLS) ---
 FULLCHAIN_FILE="${APP_DIR}/certs/fullchain.pem"
-write_file_if_missing_or_overwrite "$FULLCHAIN_FILE" 0644 "" "$(cat <<'EOF'
------BEGIN CERTIFICATE-----
-PLACEHOLDER_FULLCHAIN_CERT — replace with real Let's Encrypt fullchain.pem
------END CERTIFICATE-----
-EOF
-)"
-
-# --- certs/privkey.pem (placeholder) ---
+write_file_if_missing_or_overwrite "$FULLCHAIN_FILE" 0644 "" \
+  "REPLACE_WITH_LETSENCRYPT_FULLCHAIN_PEM"$'\n'
 PRIVKEY_FILE="${APP_DIR}/certs/privkey.pem"
-write_file_if_missing_or_overwrite "$PRIVKEY_FILE" 0600 "" "$(cat <<'EOF'
------BEGIN PRIVATE KEY-----
-PLACEHOLDER_PRIVATE_KEY — replace with real Let's Encrypt privkey.pem
------END PRIVATE KEY-----
-EOF
-)"
+write_file_if_missing_or_overwrite "$PRIVKEY_FILE" 0600 "" \
+  "REPLACE_WITH_LETSENCRYPT_PRIVKEY_PEM"$'\n'
 
 mkdir_p "${APP_DIR}/data"
 mkdir_p "${APP_DIR}/logs/nginx"

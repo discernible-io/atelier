@@ -3,19 +3,33 @@ title = "atelier"
 [extend]
 useDefault = true
 
+# Legacy [allowlist] works with extend.useDefault (global [[allowlists]] does not).
 # Documented development placeholders only — never real credentials.
-[[allowlists]]
-description = "Dev API key placeholders in examples and smoke"
-paths = [
-  '''\.env\.example$''',
-  '''README\.md$''',
-  '''docs/.*''',
-  '''scripts/smoke\.mjs$''',
-  '''test/.*''',
-]
+[allowlist]
+description = "Dev fixtures, example placeholders, and init cert markers"
 regexes = [
   '''alice-dev-key''',
   '''bob-dev-key''',
   '''ops-only-secret''',
   '''ops-secret''',
+  '''ci-key''',
+  '''AbCdEfGhIjKl''',
+  '''BbCdEfGhIjK0''',
+  '''XyZaBcDeFgHi''',
+  '''HMAC-session-secret-is-not-set''',
+  '''REPLACE_WITH_LETSENCRYPT_''',
+  '''PLACEHOLDER_PRIVATE_KEY''',
+  '''PLACEHOLDER_FULLCHAIN_CERT''',
+  '''ATELIER_GITHUB_TOKEN''',
+  '''ATELIER_GITLAB_TOKEN''',
+]
+paths = [
+  '''(^|/)test/''',
+  '''(^|/)docs/''',
+  '''\.env\.example$''',
+  '''README\.md$''',
+  '''scripts/smoke\.mjs$''',
+  '''scripts/deploy-api-suite\.mjs$''',
+  '''scripts/check-workflow-drift\.mjs$''',
+  '''scripts/init-atelier-app\.sh$''',
 ]
