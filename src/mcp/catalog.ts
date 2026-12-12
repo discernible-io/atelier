@@ -47,7 +47,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "history",
     http: "GET /v1/history",
-    description: "Bounded git + event history (id or path)",
+    description:
+      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail",
   },
   {
     name: "workflow_drift",

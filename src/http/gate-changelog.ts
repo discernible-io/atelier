@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.9": [
+    "Docs: `GET …/history` `before`/`next_before` page `commits[]` only; `events[]` is the tip frontmatter bounded tail (not cursorable).",
+    "Docs: discover teams via `GET /v1/pieces?kind=team` (no `GET /v1/teams`); join uses team document id. `rotate_push_secret` on a minimal PUT watches body. Git proposals: no git-HTTP on the API base — push agent refs via operator-provisioned SSH/remote, then promote.",
+  ],
   "1.9.8": [
     "Filesign incomplete packages (`{}` / missing / null `envelope`) → 400 INVALID_SIGNATURE naming `filesign.envelope` (never TypeError 500). PATCH non-string `links` → INVALID_FIELD (create already guarded). Unknown GET `/v1/pieces` query keys (e.g. `inspired_by`) → INVALID_FIELD.",
     "Skill: PATCH canonical excludes path `id`; batch/transact includes body `id`. `/v1/filesign/verify` addressee is `atelier:<base_sha>` using the same `base_sha` as the mutation (omit → bare `atelier:`).",
