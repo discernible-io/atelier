@@ -81,7 +81,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
     description:
-      "Patch work fields (owner-gated; release clears beneficiary unless set; team may beneficiary-only PATCH on unowned Open)",
+      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open)",
   },
   {
     name: "event",

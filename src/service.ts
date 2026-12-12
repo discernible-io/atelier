@@ -49,7 +49,10 @@ import {
   newActorPrefixedId,
   newDocId,
 } from "./ids/words.js";
-import { resolveBeneficiaryActor } from "./policy/beneficiary.js";
+import {
+  beneficiaryNamesActor,
+  resolveBeneficiaryActor,
+} from "./policy/beneficiary.js";
 import {
   duplicateCreateWarnings,
   normalizeSummaryForMatch,
@@ -886,9 +889,16 @@ export class AtelierService {
           if (nextApproved) this.assertActors(nextApproved);
         }
         const nextOwner = f.owner !== undefined ? f.owner : fm.owner;
+        // Release clears only a beneficiary that names the former owner
+        // (their nickname / id); third-party Success recipients are kept.
         let nextBeneficiary =
           f.beneficiary !== undefined ? f.beneficiary : fm.beneficiary;
-        if (f.beneficiary === undefined && fm.owner && !nextOwner) {
+        if (
+          f.beneficiary === undefined &&
+          fm.owner &&
+          !nextOwner &&
+          beneficiaryNamesActor(fm.beneficiary, fm.owner, this.opts.auth)
+        ) {
           nextBeneficiary = "";
         }
         fm = this.recordEvent(
@@ -2055,8 +2065,8 @@ export class AtelierService {
     }
     const nextOwner =
       input.owner !== undefined ? input.owner : doc.frontmatter.owner;
-    // stays-crib-skirt: releasing custody (owned → unowned) clears the results
-    // beneficiary unless the same PATCH explicitly sets `beneficiary` (keep or replace).
+    // Release clears only a beneficiary that names the former owner
+    // (their nickname / id); third-party Success recipients are kept.
     let nextBeneficiary =
       input.beneficiary !== undefined
         ? input.beneficiary
@@ -2064,7 +2074,12 @@ export class AtelierService {
     if (
       input.beneficiary === undefined &&
       doc.frontmatter.owner &&
-      !nextOwner
+      !nextOwner &&
+      beneficiaryNamesActor(
+        doc.frontmatter.beneficiary,
+        doc.frontmatter.owner,
+        this.opts.auth,
+      )
     ) {
       nextBeneficiary = "";
     }

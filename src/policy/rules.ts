@@ -107,8 +107,8 @@ export function assertAntiZombie(fm: Frontmatter): void {
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (fm.kind !== "work") return;
-  // Beneficiary is required while owned. Unowned Open backlog may have an
-  // empty beneficiary — release clears it (stays-crib-skirt).
+  // Beneficiary is required while owned. Unowned Open may be empty: release
+  // clears only a beneficiary that names the former owner; third-party stays.
   if (fm.owner && !fm.beneficiary) {
     throw new GateError(
       "invalid_piece",

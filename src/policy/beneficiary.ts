@@ -20,3 +20,19 @@ export function resolveBeneficiaryActor(
   if (isKnownActor(auth, trimmed)) return trimmed;
   return undefined;
 }
+
+/**
+ * True when `beneficiary` is the actor's own nickname / id
+ * (`alice`, or `Alice (alice)`), not a third-party Success recipient.
+ */
+export function beneficiaryNamesActor(
+  beneficiary: string | undefined | null,
+  actorId: string,
+  auth: AuthConfig | undefined,
+): boolean {
+  if (!beneficiary || !actorId) return false;
+  const trimmed = beneficiary.trim();
+  if (!trimmed) return false;
+  if (trimmed === actorId) return true;
+  return resolveBeneficiaryActor(beneficiary, auth) === actorId;
+}

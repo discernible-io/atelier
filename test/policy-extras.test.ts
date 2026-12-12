@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authConfigFromParts } from "../src/auth/users.js";
-import { resolveBeneficiaryActor } from "../src/policy/beneficiary.js";
+import {
+  beneficiaryNamesActor,
+  resolveBeneficiaryActor,
+} from "../src/policy/beneficiary.js";
 import { duplicateCreateWarnings } from "../src/policy/duplicates.js";
 import { isPlannedOverdue, staleClaimWarning } from "../src/policy/rules.js";
 import type { AtelierPiece, Frontmatter } from "../src/types.js";
@@ -52,6 +55,14 @@ test("resolveBeneficiaryActor from parenthetical suffix", () => {
   assert.equal(resolveBeneficiaryActor("Hermes (alice)", auth), "alice");
   assert.equal(resolveBeneficiaryActor("bob", auth), "bob");
   assert.equal(resolveBeneficiaryActor("Random Name", auth), undefined);
+});
+
+test("beneficiaryNamesActor matches owner nickname / id only", () => {
+  const auth = authConfigFromParts({ users: ["alice", "bob"] });
+  assert.equal(beneficiaryNamesActor("Alice (alice)", "alice", auth), true);
+  assert.equal(beneficiaryNamesActor("alice", "alice", auth), true);
+  assert.equal(beneficiaryNamesActor("Bob (bob)", "alice", auth), false);
+  assert.equal(beneficiaryNamesActor("Customer X", "alice", auth), false);
 });
 
 test("isPlannedOverdue is unowned open with past due", () => {

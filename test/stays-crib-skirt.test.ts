@@ -43,7 +43,7 @@ function freshRoot() {
   if (!tmpRoot) tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "scs-root-"));
 }
 
-test("release clears beneficiary unless explicitly kept", () => {
+test("release clears beneficiary when it names the former owner", () => {
   freshRoot();
   const { service } = setup();
   const created = service.createWork("alice", {
@@ -68,7 +68,30 @@ test("release clears beneficiary unless explicitly kept", () => {
   assert.equal(released.doc.frontmatter.due_date, null);
 });
 
-test("release can keep beneficiary when beneficiary is set in the same PATCH", () => {
+test("release preserves third-party beneficiary", () => {
+  freshRoot();
+  const { service } = setup();
+  const created = service.createWork("alice", {
+    beneficiary: "Bob (bob)",
+    team: "atelier",
+    summary: "owner != beneficiary",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+    owner: "alice",
+    due_date: "2099-01-01",
+  });
+
+  const released = service.patch("alice", {
+    id: created.doc.frontmatter.id,
+    owner: "",
+    due_date: null,
+    base_sha: service.tip(),
+  });
+  assert.equal(released.doc.frontmatter.owner, "");
+  assert.equal(released.doc.frontmatter.beneficiary, "Bob (bob)");
+});
+
+test("release can change or clear beneficiary in the same PATCH", () => {
   freshRoot();
   const { service } = setup();
   const created = service.createWork("alice", {
@@ -89,6 +112,13 @@ test("release can keep beneficiary when beneficiary is set in the same PATCH", (
   });
   assert.equal(released.doc.frontmatter.owner, "");
   assert.equal(released.doc.frontmatter.beneficiary, "Bob (bob)");
+
+  const cleared = service.patch("bob", {
+    id: created.doc.frontmatter.id,
+    beneficiary: "",
+    base_sha: service.tip(),
+  });
+  assert.equal(cleared.doc.frontmatter.beneficiary, "");
 });
 
 test("team member may clear stale beneficiary on unowned Open piece", () => {

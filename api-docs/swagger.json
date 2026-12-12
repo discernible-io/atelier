@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "1.9.1",
+    "version": "1.9.3",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -68,7 +68,7 @@
       {
         "name": "patch_work",
         "http": "PATCH /v1/work/{id}",
-        "description": "Patch work fields (owner-gated; release clears beneficiary unless set; team may beneficiary-only PATCH on unowned Open)"
+        "description": "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open)"
       },
       {
         "name": "event",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.9.1",
+      "version": "1.9.3",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -431,7 +431,7 @@
           },
           "beneficiary": {
             "type": "string",
-            "description": "Success recipient nickname; empty clears on unowned; release clears unless set"
+            "description": "Success recipient nickname; empty clears on unowned; release clears only if it names the former owner"
           },
           "team": {
             "type": "string"
