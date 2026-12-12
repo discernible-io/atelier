@@ -59,11 +59,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 mkdir_p() {
-  local dir="$1"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] mkdir -p $dir"
+    echo "[dry-run] mkdir -p $*"
   else
-    mkdir -p "$dir"
+    mkdir -p "$@"
   fi
 }
 
