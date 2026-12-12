@@ -11,6 +11,7 @@ import {
   assertValidActorName,
   authConfigFromParts,
   authenticate,
+  authenticatePassport,
   authenticateSync,
   hashApiKey,
   hashApiKeySha256,
@@ -92,7 +93,7 @@ test("actor allowlist", () => {
   assert.throws(() => assertKnownActor(cfg, "eve"), GateError);
 });
 
-test("passport development mode", () => {
+test("passport development mode", async () => {
   const payload = Buffer.from(
     JSON.stringify({
       actor_id: "alice",
@@ -107,7 +108,9 @@ test("passport development mode", () => {
     users: ["alice"],
     passport: { enabled: true, dev: true, actorClaim: "actor_id" },
   });
-  const r = authenticate(cfg, `Bearer ${token}`);
+  // Sync authenticate() only covers API keys; JWT/passport is async middleware.
+  assert.equal(authenticateSync(cfg, `Bearer ${token}`), "try_passport");
+  const r = await authenticatePassport(cfg, token);
   assert.equal(r.via, "passport");
   assert.equal(r.actor, "alice");
 });

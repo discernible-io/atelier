@@ -87,10 +87,13 @@ function pieceMd(partial: Partial<Frontmatter>, links = ""): string {
 
 test("promoted body rejects rewriting another owner's notes", () => {
   const base = pieceMd({ owner: "alice", rodit_id: "alice" }, "");
-  const next = pieceMd({ owner: "alice", rodit_id: "alice" }, "").replace(
-    "## Notes\nn",
-    "## Notes\nforged by bob",
-  );
+  // renderPiece inserts a blank line after ## Notes — rebuild, don't string-hack.
+  const next = renderPiece(fm({ owner: "alice", rodit_id: "alice" }), {
+    summary: "s",
+    successCriteria: "c",
+    notes: "forged by bob",
+    links: "",
+  });
   assert.throws(
     () => assertPromotedBody("bob", "work/x.md", next, base),
     (e: unknown) => e instanceof GateError && e.code === "forbidden",
@@ -109,7 +112,15 @@ test("promoted body allows team self-join member line only", () => {
   assert.doesNotThrow(() =>
     assertPromotedBody("bob", "teams/team-a.md", next, base),
   );
-  const forgedNotes = next.replace("## Notes\nn", "## Notes\nhacked");
+  const forgedNotes = renderPiece(
+    fm({ id: "team-a", kind: "team", owner: "alice", rodit_id: "alice" }),
+    {
+      summary: "s",
+      successCriteria: "c",
+      notes: "hacked",
+      links: "- member: alice\n- member: bob",
+    },
+  );
   assert.throws(
     () => assertPromotedBody("bob", "teams/team-a.md", forgedNotes, base),
     (e: unknown) => e instanceof GateError && e.code === "forbidden",

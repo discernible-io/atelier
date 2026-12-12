@@ -307,8 +307,12 @@ export class AtelierService {
   /**
    * Cross-piece Links writes (inspired / duplicated_by) require edit rights on
    * the target piece — not only the caller's piece (CC-0005).
+   * Unowned targets have no principal protecting Links, so reciprocal
+   * appends from the caller's own mutation are allowed (e.g. duplicate →
+   * freshly created survivor, or inspired_by → unowned parent).
    */
   private assertCanWriteReciprocal(actor: string, target: AtelierPiece): void {
+    if (!target.frontmatter.owner) return;
     assertCanAct(actor, target, "edit");
   }
 
