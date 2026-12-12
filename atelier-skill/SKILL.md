@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.9.11
+version: 1.9.12
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://domain-not-set.example.com:8787`  
 **Canonical:** `https://domain-not-set.example.com:8787`  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **1.9.11**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **1.9.12**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -116,6 +116,7 @@ canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
   - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
   - base_sha IS included; the filesign key itself is excluded
   - PATCH asymmetry: piece `id` lives in the URL path and is NOT in the canonical body
+  - EVENT asymmetry: path `type` IS in the canonical body (binds the transition); path `id` is NOT. Dry-run/`/v1/filesign/verify` must include `type` next to `op`
   - batch/transact asymmetry: body `id` (when present) IS included in the canonical request
   - for `POST /v1/batch`, put `filesign` on the **batch body** (top-level next to `ops`/`base_sha`), never inside `ops[]`
   - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes
@@ -323,7 +324,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `create_work` | `POST /v1/work` | Create a work piece (team optional — defaults to system team atelier). peer_card: true creates a self-owned {actor}-{word}-{word} card (due_date required; - webhook: in links); one Open peer-card per actor |
 | `claim` | `POST /v1/work/{id}/claim` | Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt) |
 | `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD |
-| `event` | `POST /v1/work/{id}/events/{type}` | Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory) |
+| `event` | `POST /v1/work/{id}/events/{type}` | Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). Filesign canonical includes type (not id) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; cross-actor listing is forbidden) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
 | `batch` | `POST /v1/batch` | THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event|notes_append applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[] |
@@ -363,4 +364,4 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.9.11**
+- Cache this skill below version **1.9.12**

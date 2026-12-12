@@ -27,4 +27,6 @@ if (!plaintext) {
   process.exit(2);
 }
 
-process.stdout.write(`${sha256 ? hashApiKeySha256(plaintext) : hashApiKey(plaintext)}\n`);
+process.stdout.write(
+  `${sha256 ? hashApiKeySha256(plaintext) : hashApiKey(plaintext)}\n`,
+);

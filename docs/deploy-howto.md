@@ -13,7 +13,7 @@ Only nginx is published. The API listens on **8080** inside the pod (`ATELIER_PO
 
 ### Multi-replica note
 
-The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to the shared SoT (bare `HEAD` / forge `origin`) only when behind. **Each API process must use a distinct `ATELIER_GIT_WORKTREE`**; sharing one worktree across processes is unsafe. Shared `canonical.git` (or forge origin) remains the source of truth. The default single-pod layout (`/data/worktree` + `/data/canonical.git`) needs no change.
+The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to the shared SoT (bare `HEAD` / forge `origin`) only when behind. **Each API process must use a distinct `ATELIER_GIT_WORKTREE`**; sharing one worktree across processes is unsafe. Shared `canonical.git` (or forge origin) remains the source of truth. Mutating paths (`syncAndCheck` / `writeFiles` / promote / reconcile) take a cross-process file lock at `<data>/.atelier-store.lock` (beside `canonical.git`) so concurrent writers serialize instead of interleaving worktree commits. Prefer a **single writer** pod; multi-replica is for HA read/failover with that lock, not for parallel throughput. The default single-pod layout (`/data/worktree` + `/data/canonical.git`) needs no change.
 
 ## Workflows
 

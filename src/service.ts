@@ -4,6 +4,7 @@ import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor, isKnownActor } from "./auth/users.js";
 import {
+  canonicalEventRequest,
   canonicalRequest,
   claimTypeOf,
   filesignFromCommitMessage,
@@ -307,10 +308,7 @@ export class AtelierService {
    * Cross-piece Links writes (inspired / duplicated_by) require edit rights on
    * the target piece — not only the caller's piece (CC-0005).
    */
-  private assertCanWriteReciprocal(
-    actor: string,
-    target: AtelierPiece,
-  ): void {
+  private assertCanWriteReciprocal(actor: string, target: AtelierPiece): void {
     assertCanAct(actor, target, "edit");
   }
 
@@ -536,7 +534,19 @@ export class AtelierService {
         400,
       );
     }
-    const canonical = canonicalRequest(op, body);
+    // Event: type must be in the body for dry-run/verify (HTTP mutation
+    // injects path :type). Path-style id is stripped like PATCH.
+    if (op === "event" && !body.type) {
+      throw new GateError(
+        "invalid_signature",
+        "event verify requires type (complete|abandon|duplicate|communicate|unsatisfactory) — matches the URL path on POST /v1/work/{id}/events/{type}",
+        400,
+      );
+    }
+    const canonical =
+      op === "event"
+        ? canonicalEventRequest(String(body.type), body)
+        : canonicalRequest(op, body);
     // Unsigned dry-run (1.7.0): hand first-time signers the exact bytes to
     // sign — no package required, nothing verified.
     if (

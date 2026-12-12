@@ -88,6 +88,16 @@ export function canonicalRequest(op: string, body: Json): string {
   return canonicalizeJson({ op, ...rest });
 }
 
+/**
+ * Event route canonical: path `type` is signed (binds the transition);
+ * path `id` is not (PATCH-style — id lives only in the URL / tool arg).
+ * HTTP injects `:type` from the path; MCP / dry-run must pass `type` in body.
+ */
+export function canonicalEventRequest(type: string, body: Json): string {
+  const { id: _id, ...rest } = body;
+  return canonicalRequest("event", { ...rest, type });
+}
+
 /** Trailer line for the commit message: package + the signed request string. */
 export function filesignTrailerLine(
   pkg: FilesignPackage,

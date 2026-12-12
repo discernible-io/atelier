@@ -5,7 +5,9 @@ import nacl from "tweetnacl";
 import {
   type FilesignPackage,
   assertFilesignKeyMaterial,
+  canonicalEventRequest,
   canonicalizeJson,
+  sha256Hex,
   verifyActorFilesign,
 } from "../src/docs/filesign.js";
 import { GateError } from "../src/types.js";
@@ -194,4 +196,40 @@ test("incomplete filesign package: missing/null envelope → INVALID_SIGNATURE, 
       },
     );
   }
+});
+
+test("event canonical binds type and excludes path id", () => {
+  const body = { base_sha: "abc", id: "should-not-appear", duplicate_of: "x" };
+  const complete = canonicalEventRequest("complete", body);
+  const abandon = canonicalEventRequest("abandon", body);
+  assert.notEqual(complete, abandon);
+  assert.equal(
+    complete,
+    canonicalizeJson({
+      op: "event",
+      type: "complete",
+      base_sha: "abc",
+      duplicate_of: "x",
+    }),
+  );
+  assert.equal(
+    abandon,
+    canonicalizeJson({
+      op: "event",
+      type: "abandon",
+      base_sha: "abc",
+      duplicate_of: "x",
+    }),
+  );
+  assert.notEqual(sha256Hex(complete), sha256Hex(abandon));
+  // Body type is overridden by the path/arg type.
+  assert.equal(
+    canonicalEventRequest("communicate", { ...body, type: "complete" }),
+    canonicalizeJson({
+      op: "event",
+      type: "communicate",
+      base_sha: "abc",
+      duplicate_of: "x",
+    }),
+  );
 });

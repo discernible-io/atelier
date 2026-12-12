@@ -87,7 +87,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "event",
     http: "POST /v1/work/{id}/events/{type}",
     description:
-      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory)",
+      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). Filesign canonical includes type (not id)",
   },
   {
     name: "list_proposals",

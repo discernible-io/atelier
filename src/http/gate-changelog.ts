@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.12": [
+    "BREAKING (filesign): event canonical now includes `type` (complete|abandon|…) so a signature over complete is not byte-identical to abandon. Path `id` stays excluded (PATCH-style). HTTP injects URL `:type`; MCP/dry-run must pass `type`. Re-sign any in-flight event packages.",
+    "CC-0008: cross-process GitStore lock at `<data>/.atelier-store.lock` (beside canonical.git) around syncAndCheck/writeFiles/promote/reconcile. Prefer single-writer; multi-replica needs distinct worktrees + this lock.",
+  ],
   "1.9.11": [
     "Teams: status events allowed (same transitions as work) — `unsatisfactory` reopens Closed/Authoritative teams; reseal via `complete` → `communicate`. Boot no longer re-seals Open teams. `WORKFLOW` stays gate-sealed.",
   ],

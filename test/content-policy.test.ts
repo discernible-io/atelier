@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { renderPiece } from "../src/docs/parse.js";
 import {
   isAllowedAgentPath,
   validateAgentPath,
@@ -10,7 +11,6 @@ import {
 } from "../src/git/store.js";
 import type { Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
-import { renderPiece } from "../src/docs/parse.js";
 
 test("allowed agent paths", () => {
   assert.equal(isAllowedAgentPath("work/abc.md"), true);

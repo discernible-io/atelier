@@ -13,7 +13,7 @@ import {
   authenticatePassport,
   authenticateSync,
 } from "../auth/users.js";
-import { canonicalRequest } from "../docs/filesign.js";
+import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
@@ -712,35 +712,31 @@ export function createApp(
   app.patch("/v1/work/:id", (req, res, next) => {
     try {
       rejectJunkFields(req);
-      const out = service.patch(
-        actorOf(req),
-        {
-          id: req.params.id,
-          base_sha: baseShaOf(req),
-          if_match: req.body.if_match,
-          notes_append: req.body.notes_append,
-          confirm_empty: req.body.confirm_empty,
-          rodit_id: req.body.rodit_id,
-          owner: req.body.owner,
-          beneficiary: req.body.beneficiary,
-          team: req.body.team,
-          due_date: req.body.due_date,
-          time: req.body.time,
-          approved_by: req.body.approved_by,
-          inspired_by: req.body.inspired_by,
-          summary: req.body.summary,
-          successCriteria:
-            req.body.success_criteria ?? req.body.successCriteria,
-          notes: req.body.notes,
-          links: req.body.links,
-          idempotency_key: idemKey(req),
-          filesign: req.body.filesign,
-          signingRequest: req.body.filesign
-            ? canonicalRequest("patch", req.body)
-            : undefined,
-          signingRoditId: roditIdOf(req),
-        },
-      );
+      const out = service.patch(actorOf(req), {
+        id: req.params.id,
+        base_sha: baseShaOf(req),
+        if_match: req.body.if_match,
+        notes_append: req.body.notes_append,
+        confirm_empty: req.body.confirm_empty,
+        rodit_id: req.body.rodit_id,
+        owner: req.body.owner,
+        beneficiary: req.body.beneficiary,
+        team: req.body.team,
+        due_date: req.body.due_date,
+        time: req.body.time,
+        approved_by: req.body.approved_by,
+        inspired_by: req.body.inspired_by,
+        summary: req.body.summary,
+        successCriteria: req.body.success_criteria ?? req.body.successCriteria,
+        notes: req.body.notes,
+        links: req.body.links,
+        idempotency_key: idemKey(req),
+        filesign: req.body.filesign,
+        signingRequest: req.body.filesign
+          ? canonicalRequest("patch", req.body)
+          : undefined,
+        signingRoditId: roditIdOf(req),
+      });
       res.json({
         tip: out.sha,
         piece: publicPiece(out.doc),
@@ -764,7 +760,10 @@ export function createApp(
         req.body.filesign
           ? {
               filesign: req.body.filesign,
-              request: canonicalRequest("event", req.body),
+              request: canonicalEventRequest(
+                String(req.params.type || ""),
+                req.body,
+              ),
               signingRoditId: roditIdOf(req),
             }
           : undefined,

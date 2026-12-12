@@ -115,7 +115,12 @@ export function isNonGlobalIp(ip: string): boolean {
   if (v.includes(":")) {
     // IPv6: fc00::/7 ULA, fe80::/10 link-local, ff00::/8 multicast, ::ffff:mapped
     if (v.startsWith("fc") || v.startsWith("fd")) return true;
-    if (v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb"))
+    if (
+      v.startsWith("fe8") ||
+      v.startsWith("fe9") ||
+      v.startsWith("fea") ||
+      v.startsWith("feb")
+    )
       return true;
     if (v.startsWith("ff")) return true;
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);

@@ -12,7 +12,7 @@ import {
   loadAuthFromConfig,
 } from "../auth/users.js";
 import { loadConfig } from "../config.js";
-import { canonicalRequest } from "../docs/filesign.js";
+import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { LIST_SORT_FIELDS, parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
@@ -513,9 +513,15 @@ async function main() {
           input.filesign
             ? {
                 filesign: input.filesign,
-                request: canonicalRequest("event", {
-                  ...input,
-                  filesign: undefined,
+                // HTTP parity: path id excluded; type is signed (binds transition).
+                request: canonicalEventRequest(input.type, {
+                  base_sha: input.base_sha,
+                  ...(input.duplicate_of
+                    ? { duplicate_of: input.duplicate_of }
+                    : {}),
+                  ...(input.idempotency_key
+                    ? { idempotency_key: input.idempotency_key }
+                    : {}),
                 }),
               }
             : undefined,

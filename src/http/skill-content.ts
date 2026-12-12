@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.9.11";
+export const SKILL_VERSION = "1.9.12";
 /** Fallback when no request Host is available. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -173,6 +173,7 @@ canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
   - the body fields sit at the TOP LEVEL beside op (flattened — not nested under "body")
   - base_sha IS included; the filesign key itself is excluded
   - PATCH asymmetry: piece \`id\` lives in the URL path and is NOT in the canonical body
+  - EVENT asymmetry: path \`type\` IS in the canonical body (binds the transition); path \`id\` is NOT. Dry-run/\`/v1/filesign/verify\` must include \`type\` next to \`op\`
   - batch/transact asymmetry: body \`id\` (when present) IS included in the canonical request
   - for \`POST /v1/batch\`, put \`filesign\` on the **batch body** (top-level next to \`ops\`/\`base_sha\`), never inside \`ops[]\`
   - JCS = RFC 8785 JSON canonicalization (sorted keys, no whitespace), UTF-8 bytes

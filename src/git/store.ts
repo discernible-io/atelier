@@ -11,6 +11,7 @@ import {
   ZERO_SHA,
   validateAgentTreeDelta,
 } from "./content-policy.js";
+import { storeLockPath, withStoreLock } from "./store-lock.js";
 import type {
   CommitChange,
   CommitLogEntry,
@@ -64,6 +65,11 @@ export class GitStore implements RepoStore {
 
   get workTree() {
     return this.cfg.workTree;
+  }
+
+  /** Shared SoT lock (beside bareDir) — serializes mutate paths across processes. */
+  private locked<T>(fn: () => T): T {
+    return withStoreLock(storeLockPath(this.cfg.bareDir), fn);
   }
 
   initIfNeeded(): void {
@@ -201,16 +207,18 @@ export class GitStore implements RepoStore {
    * the "phantom claim" bug class).
    */
   syncAndCheck(baseSha?: string): string {
-    this.syncFromBare();
-    const tip = this.tipSha();
-    if (baseSha && tip && baseSha !== tip) {
-      throw new GateError(
-        "cas_conflict",
-        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read the piece and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-        409,
-      );
-    }
-    return tip;
+    return this.locked(() => {
+      this.syncFromBare();
+      const tip = this.tipSha();
+      if (baseSha && tip && baseSha !== tip) {
+        throw new GateError(
+          "cas_conflict",
+          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read the piece and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
+          409,
+        );
+      }
+      return tip;
+    });
   }
 
   syncFromBare(): void {
@@ -267,30 +275,32 @@ export class GitStore implements RepoStore {
     baseSha: string,
     trailer?: string,
   ): string {
-    this.syncFromBare();
-    const tip = this.tipSha();
-    if (baseSha && tip && baseSha !== tip) {
-      throw new GateError(
-        "cas_conflict",
-        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-        409,
-      );
-    }
-
-    for (const ch of changes) {
-      if (!ch.path.endsWith(".md")) {
-        throw new GateError("invalid_piece", "only .md paths allowed");
+    return this.locked(() => {
+      this.syncFromBare();
+      const tip = this.tipSha();
+      if (baseSha && tip && baseSha !== tip) {
+        throw new GateError(
+          "cas_conflict",
+          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
+          409,
+        );
       }
-      const full = path.join(this.cfg.workTree, ch.path);
-      if (ch.content === null) {
-        if (fs.existsSync(full)) fs.unlinkSync(full);
-      } else {
-        fs.mkdirSync(path.dirname(full), { recursive: true });
-        fs.writeFileSync(full, ch.content, "utf8");
-      }
-    }
 
-    return this.commitAll(message, actor, trailer);
+      for (const ch of changes) {
+        if (!ch.path.endsWith(".md")) {
+          throw new GateError("invalid_piece", "only .md paths allowed");
+        }
+        const full = path.join(this.cfg.workTree, ch.path);
+        if (ch.content === null) {
+          if (fs.existsSync(full)) fs.unlinkSync(full);
+        } else {
+          fs.mkdirSync(path.dirname(full), { recursive: true });
+          fs.writeFileSync(full, ch.content, "utf8");
+        }
+      }
+
+      return this.commitAll(message, actor, trailer);
+    });
   }
 
   pathHistory(relPath: string, limit = 20): HistoryEntry[] {
@@ -524,54 +534,55 @@ export class GitStore implements RepoStore {
    * only be genuinely out-of-band. Returns what it did.
    */
   reconcile(): { tombstoned: string[]; reset: boolean } {
-    const status = runGit(["status", "--porcelain"], {
-      cwd: this.cfg.workTree,
-    });
-    if (!status) return { tombstoned: [], reset: false };
-
-    const deleted: string[] = [];
-    let other = false;
-    for (const line of status.split("\n").filter(Boolean)) {
-      const m = /^\s*D\s+(.+)$/.exec(line);
-      if (m && /(^|\/)(work|teams)\/.+\.md$/.test(m[1].trim())) {
-        deleted.push(m[1].trim());
-      } else {
-        other = true;
-      }
-    }
-
-    if (deleted.length) {
-      runGit(["add", "-A", "--", ...deleted], { cwd: this.cfg.workTree });
-      this.commitAll(
-        `tombstone: record out-of-band deletion of ${deleted.length} doc(s) (reconciled at read)\n\nActor: atelier`,
-        "atelier",
-      );
-    }
-
-    const rest = runGit(["status", "--porcelain"], { cwd: this.cfg.workTree });
-    let reset = false;
-    if (rest) {
-      // Uncommitted content edits are not authorized writes: the gate is the
-      // sole writer and always commits. Reset working tree to HEAD — NOT
-      // origin/main (origin may be behind the just-made tombstone commit;
-      // resetting to it would resurrect deleted docs).
-      runGit(["reset", "--hard", "HEAD"], {
+    return this.locked(() => {
+      const status = runGit(["status", "--porcelain"], {
         cwd: this.cfg.workTree,
-        env: this.gitEnv("atelier"),
       });
-      runGit(["clean", "-fd"], { cwd: this.cfg.workTree });
-      reset = true;
-    }
-    if (deleted.length || reset) {
-      logger.warn("worktree drift reconciled", {
-        component: "git",
-        operation: "store.reconcile",
-        sourceId: "git/store",
-        result: "success",
-        resultText: `tombstoned=${deleted.length} reset=${reset}`,
+      if (!status) return { tombstoned: [], reset: false };
+
+      const deleted: string[] = [];
+      for (const line of status.split("\n").filter(Boolean)) {
+        const m = /^\s*D\s+(.+)$/.exec(line);
+        if (m && /(^|\/)(work|teams)\/.+\.md$/.test(m[1].trim())) {
+          deleted.push(m[1].trim());
+        }
+      }
+
+      if (deleted.length) {
+        runGit(["add", "-A", "--", ...deleted], { cwd: this.cfg.workTree });
+        this.commitAll(
+          `tombstone: record out-of-band deletion of ${deleted.length} doc(s) (reconciled at read)\n\nActor: atelier`,
+          "atelier",
+        );
+      }
+
+      const rest = runGit(["status", "--porcelain"], {
+        cwd: this.cfg.workTree,
       });
-    }
-    return { tombstoned: deleted, reset };
+      let reset = false;
+      if (rest) {
+        // Uncommitted content edits are not authorized writes: the gate is the
+        // sole writer and always commits. Reset working tree to HEAD — NOT
+        // origin/main (origin may be behind the just-made tombstone commit;
+        // resetting to it would resurrect deleted docs).
+        runGit(["reset", "--hard", "HEAD"], {
+          cwd: this.cfg.workTree,
+          env: this.gitEnv("atelier"),
+        });
+        runGit(["clean", "-fd"], { cwd: this.cfg.workTree });
+        reset = true;
+      }
+      if (deleted.length || reset) {
+        logger.warn("worktree drift reconciled", {
+          component: "git",
+          operation: "store.reconcile",
+          sourceId: "git/store",
+          result: "success",
+          resultText: `tombstoned=${deleted.length} reset=${reset}`,
+        });
+      }
+      return { tombstoned: deleted, reset };
+    });
   }
 
   installPreReceiveHook(cliAbsolutePath: string, runner = "node"): void {
@@ -628,63 +639,71 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
         403,
       );
     }
-    this.syncFromBare();
-    const tip = this.tipSha();
-    if (baseSha && tip && baseSha !== tip) {
-      throw new GateError(
-        "cas_conflict",
-        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-        409,
-      );
-    }
+    return this.locked(() => {
+      this.syncFromBare();
+      const tip = this.tipSha();
+      if (baseSha && tip && baseSha !== tip) {
+        throw new GateError(
+          "cas_conflict",
+          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
+          409,
+        );
+      }
 
-    let proposalSha: string;
-    try {
-      proposalSha = runGit(["rev-parse", normalized], {
+      let proposalSha: string;
+      try {
+        proposalSha = runGit(["rev-parse", normalized], {
+          cwd: this.cfg.bareDir,
+        });
+      } catch {
+        throw new GateError(
+          "not_found",
+          `proposal ref ${normalized} not found`,
+          404,
+        );
+      }
+
+      const content = validateAgentTreeDelta(tip || ZERO_SHA, proposalSha, {
         cwd: this.cfg.bareDir,
       });
-    } catch {
-      throw new GateError(
-        "not_found",
-        `proposal ref ${normalized} not found`,
-        404,
-      );
-    }
-
-    const content = validateAgentTreeDelta(tip || ZERO_SHA, proposalSha, {
-      cwd: this.cfg.bareDir,
-    });
-    if (!content.ok) {
-      throw new GateError("forbidden", content.message, 403);
-    }
-
-    const tipBeforeMerge = tip;
-    runGit(
-      ["merge", "--no-ff", "-m", `${message}\n\nActor: ${actor}`, proposalSha],
-      {
-        cwd: this.cfg.workTree,
-        env: this.gitEnv(actor),
-      },
-    );
-    this.assertPromotedDocs(actor, tipBeforeMerge);
-    runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
-    this.pushMain(actor);
-    const sha = this.tipSha();
-    // Real-time feed dispatch (fire-and-forget; never blocks the write).
-    if (this.onCommit) {
-      try {
-        this.onCommit(sha);
-      } catch (e) {
-        logger.warn("onCommit hook failed", {
-          component: "git",
-          operation: "store.onCommit",
-          sourceId: "git/store",
-          result: "failure",
-          resultText: e instanceof Error ? e.message : String(e),
-        });
+      if (!content.ok) {
+        throw new GateError("forbidden", content.message, 403);
       }
-    }
-    return sha;
+
+      const tipBeforeMerge = tip;
+      runGit(
+        [
+          "merge",
+          "--no-ff",
+          "-m",
+          `${message}\n\nActor: ${actor}`,
+          proposalSha,
+        ],
+        {
+          cwd: this.cfg.workTree,
+          env: this.gitEnv(actor),
+        },
+      );
+      this.assertPromotedDocs(actor, tipBeforeMerge);
+      runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
+      this.pushMain(actor);
+      const sha = this.tipSha();
+      // Real-time feed dispatch (fire-and-forget; never blocks the write).
+      if (this.onCommit) {
+        try {
+          this.onCommit(sha);
+        } catch (e) {
+          logger.warn("onCommit hook failed", {
+            component: "git",
+            operation: "store.onCommit",
+            sourceId: "git/store",
+            result: "failure",
+            resultText: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+      return sha;
+    });
   }
 
   /**
