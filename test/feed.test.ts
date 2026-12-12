@@ -1278,7 +1278,9 @@ test("filesign verify F2/F3 probe shapes: named INVALID_SIGNATURE, never 500", a
       "INVALID_SIGNATURE",
     );
     assert.match(
-      String((res.json.error as { message?: string } | undefined)?.message ?? ""),
+      String(
+        (res.json.error as { message?: string } | undefined)?.message ?? "",
+      ),
       shape.expect,
     );
   }

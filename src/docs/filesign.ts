@@ -324,7 +324,7 @@ export function verifyActorFilesign(args: {
   if (!pkg.envelope || typeof pkg.envelope !== "object") {
     throw new GateError(
       "invalid_signature",
-      'filesign.envelope is required (object) — incomplete package cannot be verified',
+      "filesign.envelope is required (object) — incomplete package cannot be verified",
       400,
       details(),
     );

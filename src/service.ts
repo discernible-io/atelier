@@ -1981,9 +1981,11 @@ export class AtelierService {
     breakglass = false,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const idemRequest = idempotencyFingerprint(input);
-    const cached = this.idempotencyReplay<
-      ReturnType<AtelierService["patch"]>
-    >(actor, input.idempotency_key, idemRequest);
+    const cached = this.idempotencyReplay<ReturnType<AtelierService["patch"]>>(
+      actor,
+      input.idempotency_key,
+      idemRequest,
+    );
     if (cached) return cached;
 
     const base_sha = this.requireBaseSha(input.base_sha);
@@ -2339,9 +2341,11 @@ export class AtelierService {
       duplicate_of,
       if_match,
     });
-    const cached = this.idempotencyReplay<
-      ReturnType<AtelierService["event"]>
-    >(actor, idempotency_key, idemRequest);
+    const cached = this.idempotencyReplay<ReturnType<AtelierService["event"]>>(
+      actor,
+      idempotency_key,
+      idemRequest,
+    );
     if (cached) return cached;
 
     assertFireableEventType(type);
@@ -2738,9 +2742,10 @@ export class AtelierService {
    */
   ensureGateChangelog(actor: string, base_sha: string): string {
     const wfPath = "meta/workflow.md";
+    let tip = base_sha;
     let wfRaw = this.store.readFile(wfPath);
     if (!wfRaw) {
-      base_sha = this.ensureWorkflowMirror(actor, base_sha);
+      tip = this.ensureWorkflowMirror(actor, tip);
       wfRaw = this.store.readFile(wfPath);
     }
     if (!wfRaw) {
@@ -2821,7 +2826,7 @@ export class AtelierService {
         ? `seed skill changelog on WORKFLOW ${SKILL_VERSION}`
         : `WORKFLOW skill changelog ${recorded ?? "?"} -> ${SKILL_VERSION}`;
 
-    return this.commitChanges(changes, message, actor, base_sha);
+    return this.commitChanges(changes, message, actor, tip);
   }
 
   private renderSystemTeam(

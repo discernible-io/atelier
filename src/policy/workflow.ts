@@ -157,7 +157,10 @@ export function splitWorkflowNotes(notes: string): {
   }
   return {
     mirror: notes.slice(0, m.index).trimEnd(),
-    changelog: notes.slice(m.index).replace(/^---+\s*\n+/, "").trim(),
+    changelog: notes
+      .slice(m.index)
+      .replace(/^---+\s*\n+/, "")
+      .trim(),
   };
 }
 

@@ -146,10 +146,7 @@ test("create peer_card: id prefix, owner self, webhook line, one Open", async ()
   assert.ok(isActorPrefixedId(piece.id, "alice"), piece.id);
   assert.equal(piece.owner, "alice");
   assert.equal(piece.due_date, "2027-06-01");
-  assert.equal(
-    (created.json.piece as { peer_card?: boolean }).peer_card,
-    true,
-  );
+  assert.equal((created.json.piece as { peer_card?: boolean }).peer_card, true);
   assert.match(piece.links, /webhook:/i);
 
   const listed = await api(
@@ -163,10 +160,7 @@ test("create peer_card: id prefix, owner self, webhook line, one Open", async ()
 
   const got = await api("GET", `/v1/pieces/${piece.id}`);
   assert.equal(got.status, 200, JSON.stringify(got.json));
-  assert.equal(
-    (got.json.piece as { peer_card?: boolean }).peer_card,
-    true,
-  );
+  assert.equal((got.json.piece as { peer_card?: boolean }).peer_card, true);
 
   const dup = await api("POST", "/v1/work", {
     beneficiary: "Alice",
