@@ -5,6 +5,7 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "init": "./scripts/init.sh",
     "start": "node dist/index.js",
     "start:dev": "tsx src/index.ts",
     "mcp": "tsx src/mcp/server.ts",

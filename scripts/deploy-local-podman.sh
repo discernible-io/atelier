@@ -13,10 +13,10 @@
 #   ./scripts/deploy-local-podman.sh --skip-enforce
 #
 # Env (defaults mirror deploy.yml env: block):
-#   APP_DIR                  App data root (default: ~/atelier-app)
+#   APP_DIR                  App data root (default: <repo>/../atelier-app)
 #   APP_PORT                 Public nginx TLS port (default: 8787)
 #   API_PORT                 Pod-local API port (default: 8080)
-#   DOMAIN                   TLS server_name / health Host (default: atelier.dihola.io)
+#   DOMAIN                   TLS server_name / health Host (default: domain-not-set.example.com)
 #   POD_NAME                 Pod name (default: atelier-pod)
 #   APP_CONTAINER_NAME       API container (default: atelier-container)
 #   NGINX_CONTAINER_NAME     Nginx container (default: atelier-nginx)
@@ -51,12 +51,21 @@ for arg in "$@"; do
 done
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-APP_DIR="${APP_DIR:-$HOME/atelier-app}"
+APP_DIR="${APP_DIR:-${REPO_ROOT}/../atelier-app}"
 APP_DIR="${APP_DIR/#\~/$HOME}"
+
+# Host-only knobs (DOMAIN, …). Not the API --env-file.
+if [[ -f "${APP_DIR}/deploy.env" ]]; then
+  # shellcheck disable=SC1091
+  set -a
+  # shellcheck source=/dev/null
+  source "${APP_DIR}/deploy.env"
+  set +a
+fi
 
 APP_PORT="${APP_PORT:-8787}"
 API_PORT="${API_PORT:-8080}"
-DOMAIN="${DOMAIN:-atelier.dihola.io}"
+DOMAIN="${DOMAIN:-domain-not-set.example.com}"
 POD_NAME="${POD_NAME:-atelier-pod}"
 APP_CONTAINER_NAME="${APP_CONTAINER_NAME:-atelier-container}"
 NGINX_CONTAINER_NAME="${NGINX_CONTAINER_NAME:-atelier-nginx}"
@@ -111,7 +120,7 @@ github_repository_from_origin() {
   printf '%s' "$url"
 }
 
-GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-$(github_repository_from_origin || echo discernible-io/atelier)}"
+GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-$(github_repository_from_origin || echo local/atelier)}"
 APP_IMAGE_NAME="${APP_IMAGE_NAME:-${GITHUB_REPOSITORY}}"
 NGINX_IMAGE_NAME="${NGINX_IMAGE_NAME:-${GITHUB_REPOSITORY}/atelier-nginx}"
 APP_IMAGE="${REGISTRY}/${APP_IMAGE_NAME}:${GITHUB_SHA}"

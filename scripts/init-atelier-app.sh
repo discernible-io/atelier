@@ -12,16 +12,18 @@ usage() {
   cat <<'EOF'
 Usage: ./scripts/init-atelier-app.sh [--app-dir PATH] [--dry-run] [--overwrite]
 
-Creates ~/atelier-app (or the provided --app-dir) directory structure expected by:
+Seeds the host runtime tree (default: <repo>/../atelier-app) expected by:
+  - ./scripts/init.sh
   - ./scripts/deploy-local-podman.sh
 
-It creates placeholder files:
-  - config/{development,main}.json + custom-environment-variables.json (tier defaults)
+Creates (without overwriting existing files unless --overwrite):
+  - config/{development,main}.json + custom-environment-variables.json
+  - deploy.env (DOMAIN=… for local Podman health / Host)
   - secrets/secrets.env (from docs/secrets.env.example)
-  - certs/fullchain.pem (placeholder PEM)
-  - certs/privkey.pem (placeholder PEM)
+  - certs/fullchain.pem / privkey.pem (placeholders — replace before TLS deploy)
+  - data/ logs/nginx/ nginx/ directories
 
-By default it will NOT overwrite existing files.
+Prefer ./scripts/init.sh for first-time practitioner setup (.env + npm + this tree).
 EOF
 }
 
@@ -141,15 +143,25 @@ EOF
 mkdir_p "${APP_DIR}/data"
 mkdir_p "${APP_DIR}/logs/nginx"
 
+# --- deploy.env (host-only; sourced by deploy-local-podman.sh) ---
+write_file_if_missing_or_overwrite "${APP_DIR}/deploy.env" 0600 "" "$(cat <<'EOF'
+# Host deploy knobs for ./scripts/deploy-local-podman.sh (sourced when present).
+# Not loaded into the API container — secrets stay in secrets/secrets.env.
+DOMAIN=domain-not-set.example.com
+EOF
+)"
+
 cat <<EOF
 ==> Initialized (placeholders created where missing).
 
 To use this for deploy:
-1) Replace the placeholder certs in:
+1) Set DOMAIN in ${APP_DIR}/deploy.env (and match nginx server_name / LE certs)
+2) Replace the placeholder certs in:
    ${APP_DIR}/certs/{fullchain.pem,privkey.pem}
-2) Replace / extend secrets in:
+3) Replace / extend secrets in:
    ${APP_DIR}/secrets/secrets.env
-3) Then run:
+   (set SECURITY_OPTIONS_SESSION_SECRET when Rodit login is enabled)
+4) Then run:
    ./scripts/deploy-local-podman.sh
 EOF
 

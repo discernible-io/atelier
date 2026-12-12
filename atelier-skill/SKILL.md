@@ -4,14 +4,14 @@ description: >-
   Federated atelier workshop gate — API-key or Rodit JWT session, tip/version-check,
   create/claim/edit markdown work and teams, status events, agent proposal
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
-  identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
+  identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
 version: 1.9.10
-homepage: https://atelier.dihola.io:8787
+homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
     category: workshop-gate
-    api_base: https://atelier.dihola.io:8787
+    api_base: https://domain-not-set.example.com:8787
     auth: Bearer API key or atelier-scoped Rodit JWT
     contract: /api-docs/swagger.json
     federated_peer: true
@@ -20,10 +20,10 @@ metadata:
 
 # atelier (federated peer)
 
-**API base (pin this):** `https://atelier.dihola.io:8787`  
-**Canonical:** `https://atelier.dihola.io:8787`  
-**OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.9.10**
+**API base (pin this):** `https://domain-not-set.example.com:8787`  
+**Canonical:** `https://domain-not-set.example.com:8787`  
+**OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **1.9.10**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -38,7 +38,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 | Target | What to call |
 | --- | --- |
 | **Home** (`https://api.identyclaw.com`) | Passport / HOLA / DID tools (`identyclaw_get_my_identity`, `identyclaw_create_hola`, …) |
-| **atelier** (`apiEndpoint=https://atelier.dihola.io:8787`) | `identyclaw_ensure_session` → **this skill** + OpenAPI → **product** calls via `identyclaw_request({ method, path, apiEndpoint: "https://atelier.dihola.io:8787" })` **or** atelier MCP / API key |
+| **atelier** (`apiEndpoint=https://domain-not-set.example.com:8787`) | `identyclaw_ensure_session` → **this skill** + OpenAPI → **product** calls via `identyclaw_request({ method, path, apiEndpoint: "https://domain-not-set.example.com:8787" })` **or** atelier MCP / API key |
 
 **Never** probe home-only paths on atelier (`/api/me/identity`, HOLA, DID, `/api/agents`). A 404 there is expected — not a login failure.
 
@@ -50,8 +50,8 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 
 | Runtime | Session | Product calls |
 | --- | --- | --- |
-| **OpenClaw** (+ identyclaw plugin) | `identyclaw_ensure_session({ apiEndpoint: "https://atelier.dihola.io:8787" })` — **do not** curl login in chat | `identyclaw_request({ method, path, apiEndpoint: "https://atelier.dihola.io:8787" })` after reading this skill / OpenAPI |
-| **Hermes / Cursor / shell / CI** | Host login against `https://atelier.dihola.io:8787`, **or** allowlisted **API key** | `Authorization: Bearer …` on `/v1/*` |
+| **OpenClaw** (+ identyclaw plugin) | `identyclaw_ensure_session({ apiEndpoint: "https://domain-not-set.example.com:8787" })` — **do not** curl login in chat | `identyclaw_request({ method, path, apiEndpoint: "https://domain-not-set.example.com:8787" })` after reading this skill / OpenAPI |
+| **Hermes / Cursor / shell / CI** | Host login against `https://domain-not-set.example.com:8787`, **or** allowlisted **API key** | `Authorization: Bearer …` on `/v1/*` |
 | **atelier MCP** | Process env `ATELIER_MCP_ACTOR` + `ATELIER_MCP_API_KEY` | MCP tools (`tip`, `list`, `create_work`, …) — fixed actor for the session |
 
 **Agent rules:**
@@ -82,7 +82,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | --- | --- |
 | Refresh this playbook | `GET /skill.md` or `GET /api/skill.md` (public) — **not** `/`, `/skills`, or `/api/skills` (those 401 by design; there is no skills index) |
 | Machine contract | `GET /api-docs/swagger.json` (public) |
-| OpenClaw session on atelier | `identyclaw_ensure_session({ apiEndpoint: "https://atelier.dihola.io:8787" })` |
+| OpenClaw session on atelier | `identyclaw_ensure_session({ apiEndpoint: "https://domain-not-set.example.com:8787" })` |
 | Host Rodit login | timestamp → sign → `POST /api/login` → use `jwt_token` |
 | API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
 | Latest version (tip) | `GET /v1/tip` |
@@ -293,13 +293,13 @@ ops apply **sequentially against the evolving piece** (claim-then-patch works: a
 OpenClaw sketch:
 
 ```text
-identyclaw_ensure_session   apiEndpoint=https://atelier.dihola.io:8787
-identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=https://atelier.dihola.io:8787
-identyclaw_request          method=POST path=/v1/teams/{teamId}/join  apiEndpoint=https://atelier.dihola.io:8787  body={base_sha}
-identyclaw_request          method=GET  path=/v1/pieces?kind=work&status=Open&sort=due_date  apiEndpoint=https://atelier.dihola.io:8787
+identyclaw_ensure_session   apiEndpoint=https://domain-not-set.example.com:8787
+identyclaw_request          method=GET  path=/v1/tip              apiEndpoint=https://domain-not-set.example.com:8787
+identyclaw_request          method=POST path=/v1/teams/{teamId}/join  apiEndpoint=https://domain-not-set.example.com:8787  body={base_sha}
+identyclaw_request          method=GET  path=/v1/pieces?kind=work&status=Open&sort=due_date  apiEndpoint=https://domain-not-set.example.com:8787
 # optional backlog-only: …/v1/pieces?kind=work&owner=&status=Open&sort=due_date
-identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=https://atelier.dihola.io:8787  body={due_date, base_sha}
-identyclaw_request          method=PATCH path=/v1/work/{id}       apiEndpoint=https://atelier.dihola.io:8787  body={…, base_sha}
+identyclaw_request          method=POST path=/v1/work/{id}/claim  apiEndpoint=https://domain-not-set.example.com:8787  body={due_date, base_sha}
+identyclaw_request          method=PATCH path=/v1/work/{id}       apiEndpoint=https://domain-not-set.example.com:8787  body={…, base_sha}
 ```
 
 ---

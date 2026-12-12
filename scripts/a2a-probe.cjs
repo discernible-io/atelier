@@ -2,8 +2,8 @@
 /**
  * a2a-probe.js — A2A federated-login probe across IdentyClaw/atelier peers.
  *
- * Usage:   node a2a-probe.js [peer-url ...]
- *          (default: Mateo :8443, home registry, Cornelius :7443 + :88)
+ * Usage:   node a2a-probe.js <peer-url> [peer-url ...]
+ *          (no default peers — pass gate URLs explicitly)
  * Creds:   NEAR_CREDENTIALS_JSON_B64 or NEAR_CREDENTIALS_FILE_PATH
  *          (the host agent's RODiT credential: implicit_account_id + private_key)
  * Check:   per peer: GET /api/login/timestamp -> Ed25519-sign
@@ -18,12 +18,7 @@ const nacl = require("tweetnacl");
 const bs58mod = require("bs58");
 const bs58 = bs58mod.default || bs58mod;
 
-const DEFAULT_PEERS = [
-  "https://mateovidal.dihola.io:8443",
-  "https://api.identyclaw.com",
-  "https://cornelius.dihola.io:7443",
-  "https://cornelius.dihola.io:88",
-];
+const DEFAULT_PEERS = [];
 
 function loadCredentials() {
   if (process.env.NEAR_CREDENTIALS_JSON_B64) {
@@ -92,6 +87,12 @@ async function main() {
   const peers = process.argv.slice(2).length
     ? process.argv.slice(2)
     : DEFAULT_PEERS;
+  if (peers.length === 0) {
+    console.error(
+      "usage: node scripts/a2a-probe.cjs <peer-url> [peer-url ...]",
+    );
+    process.exit(2);
+  }
   const cred = loadCredentials();
   console.log(
     `# a2a-probe ${new Date().toISOString()} — ${peers.length} peer(s)`,

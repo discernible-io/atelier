@@ -3,15 +3,16 @@
  * Deployment-time API suite (test-constitution outcomes: passed | not-passed).
  *
  * Usage:
- *   ATELIER_URL=https://atelier.dihola.io:8787 node scripts/deploy-api-suite.mjs
  *   ATELIER_URL=http://127.0.0.1:8080 ATELIER_KEY=… node scripts/deploy-api-suite.mjs
+ *   ATELIER_URL=https://your.domain:8787 ATELIER_KEY=… node scripts/deploy-api-suite.mjs
  *
  * Exit 0 when every executed case is passed (or skipped for missing credentials).
  * Exit 1 when any case is not-passed.
  */
-const base = (
-  process.env.ATELIER_URL || "https://atelier.dihola.io:8787"
-).replace(/\/$/, "");
+const base = (process.env.ATELIER_URL || "http://127.0.0.1:8080").replace(
+  /\/$/,
+  "",
+);
 const key = process.env.ATELIER_KEY?.trim() || "";
 const insecure = process.env.ATELIER_TLS_INSECURE === "true";
 

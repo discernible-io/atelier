@@ -5,7 +5,7 @@
 ## Topology
 
 ```text
-Internet → host :8787 (nginx TLS, server_name atelier.dihola.io)
+Internet → host :8787 (nginx TLS, server_name from DOMAIN; default domain-not-set.example.com)
          → pod-local atelier-container:8080 (Node API)
 ```
 
@@ -22,18 +22,18 @@ The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to 
 | `.github/workflows/ci.yml` | PR + push | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test |
 | `.github/workflows/deploy.yml` | push `main` / `development` | Build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
 
-Trivy image scan is deferred (out of scope for current compliance pass; track on piece `flame-dowry-math`).
+Trivy image scan is deferred (out of scope for current compliance pass).
 
 Post-deploy constitution suite (outcomes `passed` / `not-passed`):
 
 ```bash
-ATELIER_URL=https://atelier.dihola.io:8787 ATELIER_KEY=… npm run deploy:api-suite
+ATELIER_URL=https://your.domain:8787 ATELIER_KEY=… npm run deploy:api-suite
 ```
 
 ## Data mount layout
 
 ```text
-/data/                    # ATELIER_DATA_DIR (host ~/atelier-app/data)
+/data/                    # ATELIER_DATA_DIR (host $APP_DIR/data, default <repo>/../atelier-app/data)
   canonical.git/          # bare repo (hooks/pre-receive installed on boot)
   worktree/               # gate checkout
   idempotency/            # durable Idempotency-Key records
@@ -41,10 +41,10 @@ ATELIER_URL=https://atelier.dihola.io:8787 ATELIER_KEY=… npm run deploy:api-su
   secrets/api-keys        # optional ATELIER_API_KEYS_FILE
 ```
 
-Host runtime:
+Host runtime (default: sibling `<repo>/../atelier-app`, overridable with `APP_DIR`):
 
 ```text
-~/atelier-app/
+../atelier-app/   # or ~/atelier-app when APP_DIR=~/atelier-app
   config/         # {development,main}.json tier defaults → bind-mounted /app/config (ro; mode 755 — API uid 1000 must read)
   certs/          # fullchain.pem, privkey.pem (nginx uid 101; mode 711)
   data/           # bind-mounted writable → /data (API uid 1000)
@@ -54,7 +54,7 @@ Host runtime:
     secrets.env   # --env-file; never committed; mode 0600
 ```
 
-Provision host config, `secrets/secrets.env`, and TLS PEMs before the first Actions deploy (`./scripts/init-atelier-app.sh` seeds `config/` and placeholder secrets/certs).
+Provision once from the product repo: `./scripts/init.sh` (or `./scripts/init-atelier-app.sh`). Replace placeholder certs and secrets before the first Actions / Podman deploy. Do not version `atelier-app` secrets, certs, or data in git.
 
 ## Environment
 
@@ -118,16 +118,19 @@ Rootless Podman: API as `nodeuser` (**1000**); nginx as **101**. Deploy runs `po
 Probe:
 
 ```bash
-curl -fsSk --resolve atelier.dihola.io:8787:127.0.0.1 \
-  https://atelier.dihola.io:8787/health
+DOMAIN="${DOMAIN:-domain-not-set.example.com}"
+curl -fsSk --resolve "${DOMAIN}:8787:127.0.0.1" \
+  "https://${DOMAIN}:8787/health"
 ```
+
+Set `DOMAIN` (and nginx `server_name` in `nginx/nginx.*.conf`) to your real hostname before production TLS. Actions: repository variable `ATELIER_DOMAIN`.
 
 ## Host checklist (first deploy)
 
-1. Create `~/atelier-app/{certs,data,logs,nginx,secrets}` and `secrets/secrets.env` (0600).
-2. Issue LE for `atelier.dihola.io` and install PEMs (`~/infra` scripts).
-3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `SSH_KNOWN_HOSTS_*`, `GHCR_PULL_TOKEN`.
-4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh`.
+1. From the product clone: `./scripts/init.sh` (seeds sibling `../atelier-app/`; mode 0600 on `secrets/secrets.env`).
+2. Set `DOMAIN` / nginx `server_name`, issue LE for that hostname, install PEMs into `$APP_DIR/certs/`.
+3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `SSH_KNOWN_HOSTS_*`, `GHCR_PULL_TOKEN`; set `ATELIER_DOMAIN` if using Actions deploy.
+4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh` (defaults `APP_DIR` to `<repo>/../atelier-app`).
 5. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 
 ## Break-glass CLI

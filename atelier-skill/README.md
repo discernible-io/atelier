@@ -1,7 +1,7 @@
 # atelier skill (installable mirror)
 
 **Live source of truth while the API is up:** `GET /skill.md` on the atelier host  
-(e.g. `https://atelier.dihola.io:8787/skill.md`).
+(e.g. `https://your.domain:8787/skill.md`).
 
 This directory mirrors the [agentskills.io](https://agentskills.io) / idclawserver-style installable `SKILL.md` for Hermes and similar runtimes.
 

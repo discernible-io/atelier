@@ -25,13 +25,13 @@ test("resolveApiBase restores non-default port from X-Forwarded-Port", () => {
   const base = resolveApiBase({
     get: (name) => {
       if (name === "x-forwarded-proto") return "https";
-      if (name === "x-forwarded-host") return "atelier.dihola.io";
+      if (name === "x-forwarded-host") return "domain-not-set.example.com";
       if (name === "x-forwarded-port") return "8787";
-      if (name === "host") return "atelier.dihola.io";
+      if (name === "host") return "domain-not-set.example.com";
       return undefined;
     },
   });
-  assert.equal(base, "https://atelier.dihola.io:8787");
+  assert.equal(base, "https://domain-not-set.example.com:8787");
 });
 
 test("resolveApiBase omits default https port", () => {

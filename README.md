@@ -195,12 +195,29 @@ data/                    # ATELIER_DATA_DIR
 
 ## Quick start
 
+### Practitioner init
+
+Clone the product repo, then bootstrap once. Config, secrets, certs, and runtime data live in a **sibling** `atelier-app/` tree — not in this git checkout.
+
 ```bash
-cd ~/atelier
-cp .env.example .env
-export NODE_ENV=development
-export ATELIER_USERS=alice,bob
-export ATELIER_API_KEYS=alice=alice-dev-key,bob=bob-dev-key
+git clone https://github.com/discernible-io/atelier.git
+cd atelier
+./scripts/init.sh          # or: npm run init
+```
+
+`./scripts/init.sh` will:
+
+1. `npm ci` (or `npm install`)
+2. Copy `.env.example` → `.env` when missing
+3. Seed `../atelier-app/` via `./scripts/init-atelier-app.sh` (tier JSON, `secrets/secrets.env`, placeholder TLS PEMs, `data/` / `logs/`)
+
+Flags: `--app-dir PATH`, `--skip-app`, `--skip-npm`, `--overwrite`, `--dry-run`.
+
+Do **not** `git init` inside `atelier-app` for a normal install — it is host-local (secrets, certs, data). Optional private backup of non-secret `config/` only.
+
+Then run the API:
+
+```bash
 npm run start:dev
 ```
 
@@ -210,7 +227,19 @@ In another shell:
 ATELIER_KEY=alice-dev-key npm run smoke
 ```
 
-Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. **Deployment** tier defaults live in `../atelier-app/config/` (see `./scripts/init-atelier-app.sh`); locally the gate also auto-loads that path when present. The repo ships `config/custom-environment-variables.json` (env map) and `config/examples/*.json` templates only.
+To share the same store as Podman deploy: `export ATELIER_DATA_DIR=../atelier-app/data`. Before TLS deploy, replace placeholders in `../atelier-app/secrets/secrets.env` and `../atelier-app/certs/`, then `./scripts/deploy-local-podman.sh` (same default `APP_DIR`: `<repo>/../atelier-app`).
+
+### Local hack (no atelier-app)
+
+```bash
+cp .env.example .env
+export NODE_ENV=development
+export ATELIER_USERS=alice,bob
+export ATELIER_API_KEYS=alice=alice-dev-key,bob=bob-dev-key
+npm run start:dev
+```
+
+Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `main`. When `../atelier-app/config/` exists, the gate auto-loads it (override with `ATELIER_CONFIG_DIR`). The repo ships `config/custom-environment-variables.json` (env map) and `config/examples/*.json` templates only.
 
 ### MCP
 
@@ -298,9 +327,7 @@ npm run build
 
 ## Deploy
 
-See [docs/deploy-howto.md](docs/deploy-howto.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`. Post-deploy constitution suite: `npm run deploy:api-suite`.
-
-Open work: [TODO.md](TODO-flame-dowry-math.md).
+First-time host: `./scripts/init.sh` (see Quick start). Details: [docs/deploy-howto.md](docs/deploy-howto.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`. Post-deploy constitution suite: `npm run deploy:api-suite`. Set `DOMAIN` / repository variable `ATELIER_DOMAIN` (and nginx `server_name`) before TLS deploy — repo default is `domain-not-set.example.com`.
 
 ## License
 

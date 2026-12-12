@@ -2,10 +2,10 @@
 /**
  * Smoke test against a running atelier (or starts assumptions via env).
  * Usage:
- *   ATELIER_URL=https://atelier.dihola.io:8787 ATELIER_KEY=… node scripts/smoke.mjs
  *   ATELIER_URL=http://127.0.0.1:8080 ATELIER_KEY=alice-dev-key node scripts/smoke.mjs
+ *   ATELIER_URL=https://your.domain:8787 ATELIER_KEY=… node scripts/smoke.mjs
  */
-const base = process.env.ATELIER_URL || "https://atelier.dihola.io:8787";
+const base = process.env.ATELIER_URL || "http://127.0.0.1:8080";
 const key = process.env.ATELIER_KEY || "alice-dev-key";
 
 async function api(method, path, body) {
