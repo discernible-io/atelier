@@ -251,7 +251,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
-| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece) |
+| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event` \| `notes_append`; without `id`, first op creates the piece; create/patch fields live inside `ops[]`) |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |
 

@@ -156,9 +156,13 @@ const BATCH_OP_KEYS = new Set([
 export function assertBatchOpShape(op: BatchOp): void {
   const unknown = Object.keys(op).filter((k) => !BATCH_OP_KEYS.has(k));
   if (unknown.length) {
+    const topLevelHint =
+      unknown.includes("base_sha") || unknown.includes("expected_version")
+        ? " — `base_sha` / `expected_version` belong on the batch body, not inside ops[]"
+        : "";
     throw new GateError(
       "invalid_field",
-      `unknown batch op field(s): ${unknown.join(", ")} — allowed: ${[...BATCH_OP_KEYS].join(", ")}`,
+      `unknown batch op field(s): ${unknown.join(", ")} — allowed: ${[...BATCH_OP_KEYS].join(", ")}${topLevelHint}`,
       400,
     );
   }

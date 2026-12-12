@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.7.7";
+export const SKILL_VERSION = "1.7.8";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -144,7 +144,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | API key session | \`Authorization: Bearer <key>\` (actor in \`ATELIER_USERS\`) |
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
-| List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` |
+| List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` — list rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch) |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
 | Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
@@ -154,7 +154,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha, if_match? }\` — **team members only**: be on the team's \`Links\` roster first (self-join; system team \`atelier\` is membership-exempt). This is how you unlock "orphans"; not PATCH. \`NOT_TEAM_MEMBER\` → join the team |
 | Seeding vs claiming | creating work into ANY team is allowed (seeding is cheap + open); claiming that team’s work requires membership — the asymmetry is intended (ruling 12-11) || Edit | \`PATCH /v1/work/{id}\` (must already be \`owner\`; send \`if_match\` = the piece's \`rev\` to guard against clobbering newer changes; WORKFLOW owner is \`atelier\` — agents cannot patch it) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
-| Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit) |
+| Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit). **Open discussion** → \`notes_append\` (batch op or PATCH); \`communicate\` is Closed/Success → Authoritative only |
 | Reopen | \`unsatisfactory\` from \`Closed\`/\`Success\`, \`Closed\`/\`Authoritative\`, or \`Closed\`/\`Abandoned\` → \`Open\` (owner kept) — outstanding items are never entombed in a Closed piece. \`Duplicated\` never reopens (it points at the surviving piece) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** \`refs/heads/agent/<actor>/*\` (markdown under \`work/\` or \`teams/\` only) → \`POST /v1/proposals/promote\` (own refs only). \`GET /v1/proposals\` lists **your** refs by default. |
 
@@ -267,7 +267,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Stop early | \`abandon\` / \`duplicate\` |
 
 Statuses: \`Open\` | \`Closed\`. Close reasons: \`Success\` | \`Authoritative\` | \`Abandoned\` | \`Duplicated\`.  
-\`communicate\` requires Closed/Success → Closed/Authoritative.  
+\`communicate\` requires Closed/Success → Closed/Authoritative (not available on Open — use \`notes_append\` to discuss while Open).  
 \`unsatisfactory\` returns Success|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; \`Duplicated\` never reopens.  
 Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 

@@ -768,9 +768,29 @@ export function createApp(
             | undefined,
         }
       : undefined;
+  // Batch body is ops + CAS/signature only — create/patch fields live inside
+  // ops[] (or ops[].fields). Top-level user/team/summary etc. used to be
+  // allowed then ignored, which produced misleading "user is required".
+  const BATCH_BODY_FIELDS = new Set([
+    "ops",
+    "id",
+    "base_sha",
+    "expected_version",
+    "if_match",
+    "filesign",
+  ]);
   app.post("/v1/batch", (req, res, next) => {
     try {
-      rejectJunkFields(req, new Set([...MUTATION_FIELDS, "ops", "id"]));
+      const batchJunk = Object.keys(req.body ?? {}).filter(
+        (k) => !BATCH_BODY_FIELDS.has(k) && !k.startsWith("x-"),
+      );
+      if (batchJunk.length) {
+        throw new GateError(
+          "invalid_field",
+          `unknown field(s): ${batchJunk.join(", ")} — batch body allows only: ${[...BATCH_BODY_FIELDS].join(", ")}; put create/patch fields inside ops[] (e.g. ops[].create_work user/team/summary) or ops[].fields`,
+          400,
+        );
+      }
       const ops = (Array.isArray(req.body?.ops) ? req.body.ops : []).map(
         (o: Record<string, unknown>) => ({
           ...o,

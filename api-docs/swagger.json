@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "1.7.7",
+    "version": "1.7.8",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -88,7 +88,7 @@
       {
         "name": "batch",
         "http": "POST /v1/batch",
-        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application"
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event|notes_append applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]"
       },
       {
         "name": "feed",
@@ -113,14 +113,16 @@
       {
         "name": "filesign_verify",
         "http": "POST /v1/filesign/verify",
-        "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form"
+        "description": "Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false)"
       }
     ],
-    "x-httpOnlyOps": ["POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.7.7",
+      "version": "1.7.8",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -165,11 +167,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -205,14 +214,24 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["work", "team", "workflow"]
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["Open", "Closed"]
+            "enum": [
+              "Open",
+              "Closed"
+            ]
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Success",
               "Authoritative",
@@ -237,16 +256,28 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duplicate_of": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "events": {
             "type": "array",
@@ -271,7 +302,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "user", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "user",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -306,7 +342,12 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["user", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "user",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "user": {
             "type": "string",
@@ -327,11 +368,17 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set"
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "notes": {
             "type": "string"
@@ -356,7 +403,10 @@
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
           "due_date": {
             "type": "string",
@@ -384,7 +434,9 @@
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -394,7 +446,9 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -419,13 +473,22 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "summary": {
             "type": "string"
@@ -462,7 +525,9 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -487,7 +552,10 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
           "ref": {
             "type": "string"
@@ -503,7 +571,11 @@
       "FilesignPackage": {
         "type": "object",
         "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\". Optional for federated (Passport/RODiT) actors; verified by the gate before commit; any user can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
-        "required": ["envelope", "agentSig", "publicKey"],
+        "required": [
+          "envelope",
+          "agentSig",
+          "publicKey"
+        ],
         "properties": {
           "envelope": {
             "type": "object",
@@ -527,7 +599,15 @@
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "piece", "path", "tip"],
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "piece",
+          "path",
+          "tip"
+        ],
         "properties": {
           "seq": {
             "type": "string",
@@ -565,7 +645,10 @@
             "type": "string"
           },
           "team": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tip": {
             "type": "string",
@@ -582,7 +665,10 @@
             "type": "string"
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -656,7 +742,11 @@
                   "mode": {
                     "type": "string",
                     "nullable": true,
-                    "enum": ["standard-webhooks", "rodit", null],
+                    "enum": [
+                      "standard-webhooks",
+                      "rodit",
+                      null
+                    ],
                     "description": "Resolved push signing/delivery mode"
                   },
                   "recent": {
@@ -683,7 +773,11 @@
                         "mode": {
                           "type": "string",
                           "nullable": true,
-                          "enum": ["standard-webhooks", "rodit", null]
+                          "enum": [
+                            "standard-webhooks",
+                            "rodit",
+                            null
+                          ]
                         },
                         "causeCode": {
                           "type": "string"
@@ -731,18 +825,21 @@
             "properties": {
               "endpoint": {
                 "type": "string",
-                "description": "Best-effort signed webhook target. API-key: Standard Webhooks (webhook-signature v1 over id.timestamp.body) when rotate_push_secret is set. Federated Rodit login: gate sendWebhookToEndpoint (atelier.feed.push) when no push secret; push.endpoint only."
+                "description": "Best-effort signed webhook target. API-key: Standard Webhooks (webhook-signature v1 over id.timestamp.body) when rotate_push_secret is set. Federated Rodit login: gate sendWebhookToEndpoint (atelier.feed.push) when no push secret; push.endpoint only. HMAC verification uses the push secret AS ITS HEX TEXT (raw hex string to HMAC, not whsec_-style base64)."
               },
               "mode": {
                 "type": "string",
-                "enum": ["rodit", "standard-webhooks"],
+                "enum": [
+                  "rodit",
+                  "standard-webhooks"
+                ],
                 "description": "F2: force the delivery mode — overrides the secret-based default (secret present = standard-webhooks)"
               }
             }
           },
           "rotate_push_secret": {
             "type": "boolean",
-            "description": "Mint a new per-agent HMAC push secret (returned once in push_secret)"
+            "description": "Mint a new per-agent HMAC push secret (returned once in push_secret). Verify deliveries with that secret AS ITS HEX TEXT — raw hex to HMAC_SHA256, not whsec_-base64 (Standard Webhooks default recipes that hex-decode the secret FAIL)."
           },
           "clear_push_secret": {
             "type": "boolean",
@@ -1034,14 +1131,18 @@
         ],
         "x-access-level": "authenticated",
         "summary": "List pieces with optional filter/sort/pagination (includes warnings)",
-        "description": "Response carries tip, echoed query, total (filtered count before page), truncated, pieces[], and broken[] (on-disk docs failing strict parse — they 404 by id; repair via git or break-glass; do not treat as deleted). stale_claim warnings use frontmatter events[] (no per-row git log). Omit limit to return the full filtered set.",
+        "description": "Response carries tip, echoed query, total (filtered count before page), truncated, pieces[], and broken[] (on-disk docs failing strict parse — they 404 by id; repair via git or break-glass; do not treat as deleted). Each list row may include team_gated: true (team-scoped claiming and caller is not a member — skip without a CAS burn) and custody_only: true (claims ended without a content patch). stale_claim warnings use frontmatter events[] (no per-row git log). Omit limit to return the full filtered set.",
         "parameters": [
           {
             "name": "kind",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -1057,7 +1158,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -1174,7 +1278,10 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
             }
           },
@@ -1417,14 +1524,16 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Dry-run filesign check (no commit): echoes canonical request + hash + report",
-        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. Send exactly the mutation body plus op + filesign; the response returns canonical_request (the gate's own form — diff yours against it), hash, and the full verify report.",
+        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event|transact>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. filesign is OPTIONAL: omit it for an UNSIGNED DRY-RUN that returns canonical_request + hash (report.verified false) so first-time signers can learn the exact bytes to sign; with filesign, returns the full verify report.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["op", "filesign"],
+                "required": [
+                  "op"
+                ],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -1434,11 +1543,13 @@
                       "create_team",
                       "claim",
                       "patch",
-                      "event"
+                      "event",
+                      "transact"
                     ]
                   },
                   "filesign": {
-                    "$ref": "#/components/schemas/FilesignPackage"
+                    "$ref": "#/components/schemas/FilesignPackage",
+                    "description": "Optional. Omit for unsigned dry-run (canonical_request + hash only)."
                   }
                 }
               }
@@ -1447,7 +1558,7 @@
         },
         "responses": {
           "200": {
-            "description": "{ canonical_request, hash, report } — report.ok/verified true when the mutation would be accepted as signed"
+            "description": "{ canonical_request, hash, report } — without filesign: unsigned dry-run (verified false); with filesign: report.ok/verified true when the mutation would be accepted as signed"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1689,7 +1800,7 @@
         },
         "responses": {
           "201": {
-            "description": "created"
+            "description": "created — body includes tip, piece, warnings[] (may include possible_duplicate_open:<id>), and optional dup_scan"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1702,7 +1813,7 @@
           }
         },
         "x-mcp-tool": "create_work",
-        "description": "Creates a kind:work piece. team is optional — defaults to the system team atelier (zero-ceremony default). Backlog unless owner=self+due_date"
+        "description": "Creates a kind:work piece. team is optional — defaults to the system team atelier (zero-ceremony default). Backlog unless owner=self+due_date. Non-blocking warnings[] may include possible_duplicate_open:<id> when same-team Open summary matches."
       }
     },
     "/v1/work/{id}/claim": {
@@ -1945,7 +2056,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Batch: several changes, one commit, one signature (THE mutation path)",
-        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check — no partial application.",
+        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check — no partial application. Top-level body fields are only ops, id, base_sha|expected_version, if_match, filesign — put create/patch fields inside ops[] (or ops[].fields). Misplaced base_sha inside an op → 400 INVALID_FIELD teaching top-level placement.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1957,13 +2068,18 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["ops", "base_sha"],
+                "required": [
+                  "ops",
+                  "base_sha"
+                ],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["op"],
+                      "required": [
+                        "op"
+                      ],
                       "properties": {
                         "op": {
                           "type": "string",

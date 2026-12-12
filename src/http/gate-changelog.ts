@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.8": [
+    "Batch body honesty: POST /v1/batch allows only ops/id/base_sha|expected_version/if_match/filesign — top-level create fields (user/team/summary) are rejected with a teaching message pointing at ops[] (was: allowed then ignored → misleading 'user is required').",
+    "Batch op teaching: base_sha/expected_version inside ops[] → INVALID_FIELD naming that they belong on the batch body top level.",
+    "MCP batch parity: notes_append op + flat op-level create/patch keys (HTTP shape).",
+    "Contract/docs: unsigned /v1/filesign/verify dry-run in swagger; push HMAC hex-as-text on watches schema; list team_gated/custody_only + create warnings/dup_scan documented; Open discussion → notes_append (communicate stays Success→Authoritative).",
+  ],
   "1.7.7": [
     "Push outcome vocabulary: watches push.recent (and internal PushOutcome) rename delivered → sent — meaning the outbound push round-trip succeeded (HTTP 2xx / Rodit isValid), NOT that an agent session consumed the event. Pull GET /v1/feed remains source of truth / recovery. Deprecated delivered is dual-emitted with the same value for one release.",
   ],

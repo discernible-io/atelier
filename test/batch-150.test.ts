@@ -167,6 +167,80 @@ test("HTTP /v1/batch: snake_case fields, expected_version alias, stale if_match"
   }
 });
 
+test("batch op with base_sha inside ops[] teaches top-level placement", () => {
+  freshRoot();
+  const { service } = setup();
+  service.ensureWorkflowMirror("atelier", "");
+  try {
+    service.batch(
+      "alice",
+      {
+        ops: [
+          {
+            op: "create_work",
+            user: "alice",
+            summary: "misplaced cas",
+            success_criteria: "sc",
+            // @ts-expect-error intentional misuse — base_sha belongs on the body
+            base_sha: service.tip(),
+          } as never,
+        ],
+      },
+      service.tip(),
+    );
+    assert.fail("expected invalid_field");
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    assert.equal(err.code, "invalid_field");
+    assert.match(err.message ?? "", /unknown batch op field\(s\): base_sha/);
+    assert.match(
+      err.message ?? "",
+      /base_sha.*belong on the batch body.*not inside ops/i,
+    );
+  }
+});
+
+test("HTTP /v1/batch rejects top-level create fields with teaching error", async () => {
+  freshRoot();
+  const { service, auth } = setup();
+  service.ensureWorkflowMirror("atelier", "");
+  const app = createApp(service, auth);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no addr");
+    const base = `http://127.0.0.1:${addr.port}`;
+    const call = async (method: string, p: string, body?: unknown) => {
+      const res = await fetch(`${base}${p}`, {
+        method,
+        headers: {
+          authorization: "Bearer alice-dev-key",
+          "content-type": "application/json",
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, json: await res.json().catch(() => ({})) };
+    };
+    const tip = (await call("GET", "/v1/tip")).json.sha as string;
+    const r = await call("POST", "/v1/batch", {
+      // Misplaced: create fields belong inside ops[], not the batch body.
+      user: "alice",
+      summary: "top-level trap",
+      success_criteria: "sc",
+      ops: [{ op: "create_work" }],
+      base_sha: tip,
+    });
+    assert.equal(r.status, 400, JSON.stringify(r.json));
+    assert.equal(r.json.error?.code, "INVALID_FIELD");
+    assert.match(r.json.error?.message ?? "", /user|summary|success_criteria/);
+    assert.match(r.json.error?.message ?? "", /ops\[\]/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test("list presets: owner_set / due_date_set filters (view folding)", () => {
   freshRoot();
   const { service } = setup();

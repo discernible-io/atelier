@@ -1215,6 +1215,40 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
   assert.equal(rows[0].who, PEER_TOKEN_ID);
 });
 
+test("filesign verify unsigned dry-run: returns canonical_request + hash without filesign", async () => {
+  const t = await tip();
+  const body = {
+    user: "alice",
+    team: "atelier",
+    summary: "unsigned dry-run",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const dry = await api(
+    "POST",
+    "/v1/filesign/verify",
+    { op: "create_work", ...body },
+    aliceAuth,
+  );
+  assert.equal(dry.status, 200, JSON.stringify(dry.json));
+  assert.equal(typeof dry.json.canonical_request, "string");
+  assert.ok((dry.json.canonical_request as string).length > 0);
+  assert.equal(typeof dry.json.hash, "string");
+  assert.match(dry.json.hash as string, /^[0-9a-f]{64}$/);
+  assert.equal(dry.json.report?.verified, false);
+  assert.match(
+    String(dry.json.report?.reasons?.[0] ?? ""),
+    /unsigned dry-run/i,
+  );
+  const { canonicalize } = require2("@rodit/verify-signature") as {
+    canonicalize: (v: unknown) => string;
+  };
+  assert.equal(
+    dry.json.canonical_request,
+    canonicalize({ op: "create_work", ...body }),
+  );
+});
+
 test("filesign verify endpoint: echoes the canonical form; agrees with the mutation path", async () => {
   const t = await tip();
   const body = {

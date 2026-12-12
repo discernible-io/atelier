@@ -564,7 +564,13 @@ async function main() {
     {
       ops: z.array(
         z.object({
-          op: z.enum(["create_work", "claim", "patch", "event"]),
+          op: z.enum([
+            "create_work",
+            "claim",
+            "patch",
+            "event",
+            "notes_append",
+          ]),
           due_date: z.string().optional(),
           type: z
             .enum([
@@ -576,6 +582,16 @@ async function main() {
             ])
             .optional(),
           duplicate_of: z.string().optional(),
+          text: z.string().optional(),
+          // Flat op-level keys (HTTP parity); nested fields wins on conflict.
+          user: z.string().optional(),
+          team: z.string().optional(),
+          summary: z.string().optional(),
+          success_criteria: z.string().optional(),
+          notes: z.string().optional(),
+          links: z.string().optional(),
+          owner: z.string().optional(),
+          inspired_by: z.string().optional(),
           fields: z.record(z.string(), z.unknown()).optional(),
         }),
       ),
@@ -588,12 +604,8 @@ async function main() {
       try {
         const ops = input.ops.map((o) => {
           const f = (o.fields ?? {}) as Record<string, unknown>;
-          return {
-            op: o.op,
-            due_date: o.due_date,
-            type: o.type,
-            duplicate_of: o.duplicate_of,
-            ...(o.op === "create_work" || o.op === "patch"
+          const nestedFields =
+            o.op === "create_work" || o.op === "patch"
               ? {
                   fields: {
                     owner: f.owner as string | undefined,
@@ -602,14 +614,34 @@ async function main() {
                     due_date: f.due_date as string | null | undefined,
                     approved_by: f.approved_by as string | null | undefined,
                     inspired_by: f.inspired_by as string | null | undefined,
-                    summary: (f.summary ?? f.summary) as string | undefined,
+                    summary: f.summary as string | undefined,
                     successCriteria: (f.success_criteria ??
                       f.successCriteria) as string | undefined,
                     notes: f.notes as string | undefined,
                     links: f.links as string | undefined,
                   },
                 }
+              : {};
+          return {
+            op: o.op,
+            due_date: o.due_date,
+            type: o.type,
+            duplicate_of: o.duplicate_of,
+            text: o.text,
+            // Flat keys pass through for batchOpFields (HTTP parity).
+            ...(o.user !== undefined ? { user: o.user } : {}),
+            ...(o.team !== undefined ? { team: o.team } : {}),
+            ...(o.summary !== undefined ? { summary: o.summary } : {}),
+            ...(o.success_criteria !== undefined
+              ? { success_criteria: o.success_criteria }
               : {}),
+            ...(o.notes !== undefined ? { notes: o.notes } : {}),
+            ...(o.links !== undefined ? { links: o.links } : {}),
+            ...(o.owner !== undefined ? { owner: o.owner } : {}),
+            ...(o.inspired_by !== undefined
+              ? { inspired_by: o.inspired_by }
+              : {}),
+            ...nestedFields,
           };
         });
         const out = service.batch(
