@@ -528,7 +528,10 @@ test("health and openapi", async () => {
   assert.equal(spec.paths["/v1/views/{name}"], undefined);
   assert.equal(spec.paths["/v1/work/{id}/transact"], undefined);
   assert.ok(spec.components.securitySchemes.BearerAuth);
-  assert.equal(spec.components.securitySchemes.AtelierPrivilegedRoutes, undefined);
+  assert.equal(
+    spec.components.securitySchemes.AtelierPrivilegedRoutes,
+    undefined,
+  );
 
   const s = await fetch(`${base}/api-docs/swagger.json`);
   assert.equal(s.status, 200);

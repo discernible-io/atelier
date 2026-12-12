@@ -98,12 +98,17 @@ export class NearRpcBudgetStore {
       remaining: {
         monthly: this.ceilings.monthly - this.state.monthlyUsed,
         user_day: this.ceilings.userDay - (this.state.dayByUser[user] ?? 0),
-        user_session: this.ceilings.userSession - (this.sessionUsed.get(user) ?? 0),
+        user_session:
+          this.ceilings.userSession - (this.sessionUsed.get(user) ?? 0),
       },
     });
   }
 
-  private logDenial(scope: BudgetScope, user: string, requestId?: string): void {
+  private logDenial(
+    scope: BudgetScope,
+    user: string,
+    requestId?: string,
+  ): void {
     logger.warn("NEAR RPC budget exhausted", {
       component: "near-rpc-budget",
       operation: "near.rpc.charge",
@@ -156,7 +161,9 @@ export class NearRpcBudgetStore {
           dayByUser: {},
         };
       }
-      const raw = JSON.parse(fs.readFileSync(this.filePath, "utf8")) as Partial<PersistedState>;
+      const raw = JSON.parse(
+        fs.readFileSync(this.filePath, "utf8"),
+      ) as Partial<PersistedState>;
       return {
         monthKey: raw.monthKey ?? monthKey(),
         monthlyUsed: Number(raw.monthlyUsed) || 0,

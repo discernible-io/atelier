@@ -403,9 +403,7 @@ export function validateConfig(cfg: AtelierConfig): void {
   }
   if (cfg.roditAuthEnabled) {
     if (!cfg.near.rpcUrl) {
-      throw new Error(
-        "ATELIER_RODIT_AUTH_ENABLED=true requires NEAR_RPC_URL",
-      );
+      throw new Error("ATELIER_RODIT_AUTH_ENABLED=true requires NEAR_RPC_URL");
     }
     if (
       !cfg.near.budgetMonthly ||

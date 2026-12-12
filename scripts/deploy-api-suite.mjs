@@ -9,10 +9,9 @@
  * Exit 0 when every executed case is passed (or skipped for missing credentials).
  * Exit 1 when any case is not-passed.
  */
-const base = (process.env.ATELIER_URL || "https://atelier.dihola.io:8787").replace(
-  /\/$/,
-  "",
-);
+const base = (
+  process.env.ATELIER_URL || "https://atelier.dihola.io:8787"
+).replace(/\/$/, "");
 const key = process.env.ATELIER_KEY?.trim() || "";
 const insecure = process.env.ATELIER_TLS_INSECURE === "true";
 
@@ -110,7 +109,8 @@ async function caseOpenApi() {
     results.push({
       name,
       outcome: "passed",
-      detail: "OpenAPI served; every operation has x-access-level; no privileged scheme",
+      detail:
+        "OpenAPI served; every operation has x-access-level; no privileged scheme",
     });
   } catch (e) {
     results.push({
@@ -164,7 +164,12 @@ for (const r of results) {
   logLine({
     operation: "deploy.apiSuite",
     test: r.name,
-    result: r.outcome === "passed" ? "success" : r.outcome === "skipped" ? "success" : "failure",
+    result:
+      r.outcome === "passed"
+        ? "success"
+        : r.outcome === "skipped"
+          ? "success"
+          : "failure",
     outcome: r.outcome,
     resultText: r.detail,
     base,

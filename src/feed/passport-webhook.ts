@@ -76,9 +76,7 @@ export function createPassportWebhookLookup(deps: {
       new Promise<never>((_, reject) => {
         setTimeout(
           () =>
-            reject(
-              new Error(`NEAR RPC lookup timed out after ${timeoutMs}ms`),
-            ),
+            reject(new Error(`NEAR RPC lookup timed out after ${timeoutMs}ms`)),
           timeoutMs,
         );
       }),
@@ -122,9 +120,10 @@ export function createPassportWebhookLookup(deps: {
           component: "feed",
           operation: "passport.webhook.lookup",
           sourceId: "feed/passport-webhook",
-          result: e instanceof Error && /timed out/i.test(e.message)
-            ? "source_error"
-            : "failure",
+          result:
+            e instanceof Error && /timed out/i.test(e.message)
+              ? "source_error"
+              : "failure",
           actor,
           roditId,
           resultText: e instanceof Error ? e.message : String(e),
