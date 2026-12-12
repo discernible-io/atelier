@@ -63,7 +63,7 @@ Four deliberately distinct fields:
 | --- | --- |
 | `owner` | Who may edit **now** (mutable; transferable via claim/patch) |
 | `rodit_id` | Immutable create-time provenance — never moves on claim |
-| `user` | Freeform nickname — readability only, not ACL |
+| `beneficiary` | Who receives Success outcomes (freeform nickname; not ACL) |
 | `events[].by` | Who fired each lifecycle event (stays as written) |
 
 Writes are authenticated (Passport / Rodit JWT or API key), so an event line is a cryptographic principal, not "someone said." Cite `rodit_id` for create-time provenance; never treat it as current author.

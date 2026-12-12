@@ -66,7 +66,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 ## The minimal loop (all you need)
 
 ```text
-Bearer → GET /v1/tip → POST /v1/work { user, summary, success_criteria, base_sha }   (no team → system team atelier)
+Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteria, base_sha }   (no team → system team atelier)
 → POST /v1/work/{id}/claim { due_date, base_sha }   (team work: join first — self-service)
 → PATCH /v1/work/{id} { fields, base_sha }          (owner only)
 → POST /v1/work/{id}/events/complete { base_sha }   (done — success criteria met)
@@ -206,7 +206,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id (persists across owner transfer) |
 | Authoritative | work: event `communicate` (Success → Authoritative); teams/`WORKFLOW`: seeded Closed/Authoritative |
-| Reopen | event `unsatisfactory` (Success/Authoritative/Abandoned → Open; owner kept; owner or user fires it) |
+| Reopen | event `unsatisfactory` (Success/Authoritative/Abandoned → Open; owner kept; owner or beneficiary fires it) |
 | Priority | earlier `due_date` (no P-levels) |
 | Unplanned backlog | `Open` + empty `owner` + empty `due_date` |
 | Planned backlog | `Open` + empty `owner` + `due_date` set |
@@ -215,7 +215,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 
 Statuses: `Open` | `Closed`. Close reasons: `Success` | `Authoritative` | `Abandoned` | `Duplicated`.  
 `communicate` requires Closed/Success → Closed/Authoritative (not available on Open — use `notes_append` to discuss while Open).  
-`unsatisfactory` returns Success|Authoritative|Abandoned → Open (owner kept; owner or user fires it) — this is the only reopen path; `Duplicated` never reopens.  
+`unsatisfactory` returns Success|Authoritative|Abandoned → Open (owner kept; owner or beneficiary fires it) — this is the only reopen path; `Duplicated` never reopens.  
 Body H2s: `Summary`, `Success Criteria`, `Notes`, `Links`.
 
 ---
