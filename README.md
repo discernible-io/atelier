@@ -298,7 +298,7 @@ npm run build
 
 ## Deploy
 
-See [docs/deploy.md](docs/deploy.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`.
+See [docs/deploy-howto.md](docs/deploy-howto.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`. Post-deploy constitution suite: `npm run deploy:api-suite`.
 
 Open work: [TODO.md](TODO-flame-dowry-math.md).
 

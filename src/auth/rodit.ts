@@ -31,10 +31,10 @@ export async function initRoditAuth(
     return null;
   }
 
-  const hasEnvCreds = Boolean(process.env.NEAR_CREDENTIALS_JSON_B64?.trim());
-  const credFile = process.env.NEAR_CREDENTIALS_FILE_PATH?.trim();
+  const credsB64 = cfg.near.credentialsJsonB64?.trim();
+  const credFile = cfg.near.credentialsFilePath?.trim();
   const hasFileCreds = Boolean(credFile && fs.existsSync(credFile));
-  if (!hasEnvCreds && !hasFileCreds) {
+  if (!credsB64 && !hasFileCreds) {
     logger.warn("Rodit auth enabled but NEAR credentials missing", {
       component: "auth",
       operation: "rodit.init",
@@ -46,15 +46,19 @@ export async function initRoditAuth(
     return null;
   }
 
+  // Bridge decoded config into process.env once for @rodit/rodit-auth-be (SDK reader).
+  if (credsB64) process.env.NEAR_CREDENTIALS_JSON_B64 = credsB64;
+  if (credFile) process.env.NEAR_CREDENTIALS_FILE_PATH = credFile;
+  if (cfg.near.rpcUrl) process.env.NEAR_RPC_URL = cfg.near.rpcUrl;
+  if (cfg.near.contractId) process.env.NEAR_CONTRACT_ID = cfg.near.contractId;
+
   // Keep a path under data root for SDK config compatibility (not a workshop DB).
   const sessionDir = path.join(cfg.dataRoot, "rodit-sessions");
   fs.mkdirSync(sessionDir, { recursive: true });
-  if (!process.env.API_DEFAULT_OPTIONS_DB_PATH) {
-    process.env.API_DEFAULT_OPTIONS_DB_PATH = path.join(
-      cfg.dataRoot,
-      "sessions.placeholder",
-    );
-  }
+  process.env.API_DEFAULT_OPTIONS_DB_PATH = path.join(
+    cfg.dataRoot,
+    "sessions.placeholder",
+  );
 
   const sdk = loadRoditSdk();
 

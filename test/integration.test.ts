@@ -522,13 +522,13 @@ test("health and openapi", async () => {
   assert.equal(spec.openapi, "3.0.3");
   assert.equal(spec.paths["/health"].get["x-access-level"], "public");
   assert.equal(spec.paths["/v1/tip"].get["x-access-level"], "authenticated");
-  // 1.6.0: the breakglass ENDPOINT is removed — operator override runs on
-  // the host (npm run breakglass); the privileged-routes security scheme
-  // remains for the scheme registry.
+  // 1.6.0: breakglass HTTP endpoint removed — operator override is host CLI.
+  // Privileged OpenAPI scope scheme removed; only BearerAuth remains.
   assert.equal(spec.paths["/v1/ops/breakglass"], undefined);
   assert.equal(spec.paths["/v1/views/{name}"], undefined);
   assert.equal(spec.paths["/v1/work/{id}/transact"], undefined);
-  assert.ok(spec.components.securitySchemes.AtelierPrivilegedRoutes);
+  assert.ok(spec.components.securitySchemes.BearerAuth);
+  assert.equal(spec.components.securitySchemes.AtelierPrivilegedRoutes, undefined);
 
   const s = await fetch(`${base}/api-docs/swagger.json`);
   assert.equal(s.status, 200);

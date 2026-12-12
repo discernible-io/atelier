@@ -11,6 +11,10 @@
   "ATELIER_RODIT_AUTH_ENABLED": "false",
   "NEAR_CONTRACT_ID": "genaaaa-identyclaw-com.near",
   "NEAR_RPC_URL": "https://rpc.mainnet.fastnear.com",
+  "NEAR_RPC_TIMEOUT_MS": 10000,
+  "NEAR_RPC_BUDGET_MONTHLY": 100000,
+  "NEAR_RPC_BUDGET_USER_DAY": 5000,
+  "NEAR_RPC_BUDGET_USER_SESSION": 500,
   "RODIT_NEAR_CREDENTIALS_SOURCE": "env",
   "SECURITY_OPTIONS": {
     "LOGIN_MODE": "partner",

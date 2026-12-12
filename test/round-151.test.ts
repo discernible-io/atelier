@@ -229,6 +229,9 @@ test("historical reads: ?at= reads as-of a commit; diff between commits", async 
   // Unknown at-sha on an existing piece → 404 (did not exist).
   const gone = await call("GET", `/v1/pieces/${id}?at=0000000`);
   assert.equal(gone.status, 404);
+  assert.equal(gone.json.error.code, "NOT_FOUND");
+  assert.ok(gone.json.requestId);
+  assert.ok(gone.json.timestamp);
 });
 
 test("N1: list rows flag team_gated for unclaimable work", async () => {

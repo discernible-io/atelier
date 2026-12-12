@@ -136,19 +136,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API key (plaintext, preferred kdf=scrypt$… hash, or legacy sha256:<hex>), atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT. Authenticated (auth-only) operations list only BearerAuth: []. Privileged operations also require AtelierPrivilegedRoutes scopes — for break-glass, present ATELIER_BREAKGLASS_KEY as the Bearer token."
-      },
-      "AtelierPrivilegedRoutes": {
-        "type": "oauth2",
-        "description": "Authorization scopes for privileged routes. Scope names are exact HTTP paths. Modeled as OAuth2 scopes for OpenAPI tooling only — wire auth remains Bearer. Runtime: POST /v1/ops/breakglass requires the break-glass key (ATELIER_BREAKGLASS_KEY), not a normal actor API key or Rodit JWT.",
-        "flows": {
-          "clientCredentials": {
-            "tokenUrl": "/api/login",
-            "scopes": {
-              "/v1/ops/breakglass": "Clear or transfer stuck owners (break-glass key only)"
-            }
-          }
-        }
+        "description": "API key (plaintext, preferred kdf=scrypt$… hash, or legacy sha256:<hex>), atelier-scoped Rodit JWT (from POST /api/login), or legacy Identyclaw Passport JWT. Authenticated operations list BearerAuth: []. Operator break-glass is host CLI only (npm run breakglass); ATELIER_BREAKGLASS_KEY as Bearer still authenticates as actor breakglass for maintenance, but there is no privileged HTTP operation scope scheme."
       }
     },
     "parameters": {

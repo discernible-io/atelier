@@ -129,7 +129,7 @@ ensure_secrets() {
   if [[ ! -f "$SECRETS_FILE" ]]; then
     echo "Missing secrets file: $SECRETS_FILE" >&2
     echo "Create it (mode 0600) with runtime env (ATELIER_USERS, ATELIER_API_KEYS, …)." >&2
-    echo "See docs/deploy.md." >&2
+    echo "See docs/deploy-howto.md." >&2
     exit 1
   fi
   chmod 600 "$SECRETS_FILE" || true

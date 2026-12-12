@@ -10,6 +10,7 @@
     "mcp": "tsx src/mcp/server.ts",
     "breakglass": "tsx src/cli/breakglass.ts",
     "smoke": "node scripts/smoke.mjs",
+    "deploy:api-suite": "node scripts/deploy-api-suite.mjs",
     "typecheck": "tsc --noEmit",
     "check": "biome check .",
     "test": "tsx --test --test-force-exit test/*.test.ts",

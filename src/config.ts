@@ -61,6 +61,18 @@ export type AtelierConfig = {
   };
   /** Federated peer login via @rodit/rodit-auth-be (lastcradle-style). */
   roditAuthEnabled: boolean;
+  near: {
+    rpcUrl?: string;
+    contractId?: string;
+    credentialsJsonB64?: string;
+    credentialsFilePath?: string;
+    /** Outbound NEAR RPC deadline (ms). */
+    rpcTimeoutMs: number;
+    /** Required when roditAuthEnabled; billable RPC call ceilings. */
+    budgetMonthly?: number;
+    budgetUserDay?: number;
+    budgetUserSession?: number;
+  };
   feed: {
     /** Push tail interval; 0 disables the tail (feed stays pull-only). */
     pushIntervalMs: number;
@@ -115,9 +127,14 @@ function readTier(env: NodeJS.ProcessEnv): DeploymentTier {
   throw new Error(`NODE_ENV must be development|main, got ${raw}`);
 }
 
+/** Boolean config is the string "true" or "false" only (configuration-standard). */
 function truthy(v: unknown, fallback: boolean): boolean {
   if (v === undefined || v === null || v === "") return fallback;
-  if (typeof v === "boolean") return v;
+  if (typeof v === "boolean") {
+    throw new Error(
+      'boolean configuration must be the string "true" or "false", not a JSON boolean',
+    );
+  }
   const s = String(v).toLowerCase();
   if (s === "true") return true;
   if (s === "false") return false;
@@ -127,6 +144,13 @@ function truthy(v: unknown, fallback: boolean): boolean {
 function asString(v: unknown, fallback = ""): string {
   if (v === undefined || v === null) return fallback;
   return String(v);
+}
+
+function optionalPositiveInt(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.floor(n);
 }
 
 function loadJson(filePath: string): RawBag {
@@ -156,7 +180,7 @@ export class ConfigReader {
       fs.accessSync(configDir, fs.constants.R_OK);
     } catch {
       throw new Error(
-        `config directory not readable (${configDir}): API runs as uid 1000 — chmod 755 the mount (see docs/deploy.md)`,
+        `config directory not readable (${configDir}): API runs as uid 1000 — chmod 755 the mount (see docs/deploy-howto.md)`,
       );
     }
     this.tierFile = loadJson(path.join(configDir, `${this.tier}.json`));
@@ -289,6 +313,27 @@ export function loadConfig(
       reader.get("ATELIER_RODIT_AUTH_ENABLED", "false"),
       false,
     ),
+    near: {
+      rpcUrl: asString(reader.get("NEAR_RPC_URL", "")) || undefined,
+      contractId: asString(reader.get("NEAR_CONTRACT_ID", "")) || undefined,
+      credentialsJsonB64:
+        asString(reader.get("NEAR_CREDENTIALS_JSON_B64", "")) || undefined,
+      credentialsFilePath:
+        asString(reader.get("NEAR_CREDENTIALS_FILE_PATH", "")) || undefined,
+      rpcTimeoutMs: Math.max(
+        500,
+        Number(reader.get("NEAR_RPC_TIMEOUT_MS", 10_000)),
+      ),
+      budgetMonthly: optionalPositiveInt(
+        reader.get("NEAR_RPC_BUDGET_MONTHLY", undefined),
+      ),
+      budgetUserDay: optionalPositiveInt(
+        reader.get("NEAR_RPC_BUDGET_USER_DAY", undefined),
+      ),
+      budgetUserSession: optionalPositiveInt(
+        reader.get("NEAR_RPC_BUDGET_USER_SESSION", undefined),
+      ),
+    },
     feed: {
       pushIntervalMs: Math.max(
         0,
@@ -355,6 +400,22 @@ export function validateConfig(cfg: AtelierConfig): void {
     throw new Error(
       "ATELIER_GIT_BACKEND=gitlab requires ATELIER_GITLAB_PROJECT or ATELIER_GITLAB_REMOTE",
     );
+  }
+  if (cfg.roditAuthEnabled) {
+    if (!cfg.near.rpcUrl) {
+      throw new Error(
+        "ATELIER_RODIT_AUTH_ENABLED=true requires NEAR_RPC_URL",
+      );
+    }
+    if (
+      !cfg.near.budgetMonthly ||
+      !cfg.near.budgetUserDay ||
+      !cfg.near.budgetUserSession
+    ) {
+      throw new Error(
+        "ATELIER_RODIT_AUTH_ENABLED=true requires NEAR_RPC_BUDGET_MONTHLY, NEAR_RPC_BUDGET_USER_DAY, and NEAR_RPC_BUDGET_USER_SESSION (positive integers)",
+      );
+    }
   }
 }
 

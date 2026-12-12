@@ -283,3 +283,13 @@ jobs:
             ELAPSED=$((ELAPSED + INTERVAL))
           done
           echo "::warning::Health check failed from runner; containers were deployed — verify on host with podman logs ${{ env.APP_CONTAINER_NAME }} / ${{ env.NGINX_CONTAINER_NAME }}"
+
+      - name: Deployment-time API suite
+        continue-on-error: true
+        env:
+          ATELIER_URL: https://${{ env.DOMAIN }}:${{ env.APP_PORT }}
+          ATELIER_TLS_INSECURE: "true"
+          NODE_TLS_REJECT_UNAUTHORIZED: "0"
+        run: |
+          # Outcomes are passed | not-passed (test-constitution). Auth probe skips without ATELIER_KEY.
+          node scripts/deploy-api-suite.mjs

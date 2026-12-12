@@ -5,6 +5,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { AuthConfig } from "../auth/users.js";
 import { logger } from "../logging/logger.js";
+import {
+  NearRpcBudgetExceededError,
+  type NearRpcBudgetStore,
+} from "../store/near-rpc-budget.js";
 import { normalizePassportWebhookUrl } from "./peer-card.js";
 import { recipientRoditIdForActor } from "./rodit-push.js";
 
@@ -35,6 +39,7 @@ function loadNearRpcTokenLookup(): NearRpcLookup | null {
     logger.warn("passport webhook lookup unavailable", {
       component: "feed",
       operation: "passport.webhook.load",
+      sourceId: "feed/passport-webhook",
       result: "failure",
       resultText: e instanceof Error ? e.message : String(e),
     });
@@ -48,17 +53,37 @@ export type PassportWebhookLookup = (
 
 /**
  * Cached passport webhook URL resolver. Returns a full https URL or undefined.
- * Inject `lookupToken` in tests; production uses NEAR RPC via rodit-auth-be.
+ * Inject `lookupToken` in tests; runtime uses NEAR RPC via rodit-auth-be.
  */
 export function createPassportWebhookLookup(deps: {
   auth: AuthConfig;
   lookupToken?: NearRpcLookup;
   ttlMs?: number;
+  /** Outbound NEAR RPC deadline; wraps injected/SDK lookup. */
+  rpcTimeoutMs?: number;
+  /** When set, each lookup charges one NEAR RPC budget unit. */
+  budget?: NearRpcBudgetStore;
 }): PassportWebhookLookup {
   const ttlMs = deps.ttlMs ?? 60_000;
+  const timeoutMs = deps.rpcTimeoutMs ?? 10_000;
   const cache = new Map<string, { at: number; url?: string }>();
-  const lookup =
+  const rawLookup =
     deps.lookupToken ?? loadNearRpcTokenLookup() ?? (async () => null);
+
+  const lookup: NearRpcLookup = async (roditId) => {
+    return await Promise.race([
+      rawLookup(roditId),
+      new Promise<never>((_, reject) => {
+        setTimeout(
+          () =>
+            reject(
+              new Error(`NEAR RPC lookup timed out after ${timeoutMs}ms`),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  };
 
   return async (actor: string) => {
     const cached = cache.get(actor);
@@ -71,20 +96,40 @@ export function createPassportWebhookLookup(deps: {
     }
 
     try {
+      if (deps.budget) {
+        deps.budget.charge(actor);
+      }
       const token = await lookup(roditId);
       const raw = token?.metadata?.webhook_url;
       const url = normalizePassportWebhookUrl(raw);
       cache.set(actor, { at: Date.now(), url });
       return url;
     } catch (e) {
-      logger.warn("passport webhook_url lookup failed", {
-        component: "feed",
-        operation: "passport.webhook.lookup",
-        result: "failure",
-        actor,
-        roditId,
-        resultText: e instanceof Error ? e.message : String(e),
-      });
+      if (e instanceof NearRpcBudgetExceededError) {
+        logger.warn("passport webhook_url lookup blocked by budget", {
+          component: "feed",
+          operation: "passport.webhook.lookup",
+          sourceId: "feed/passport-webhook",
+          result: "failure",
+          actor,
+          roditId,
+          resultText: e.message,
+          errorCode: e.code,
+          scope: e.scope,
+        });
+      } else {
+        logger.warn("passport webhook_url lookup failed", {
+          component: "feed",
+          operation: "passport.webhook.lookup",
+          sourceId: "feed/passport-webhook",
+          result: e instanceof Error && /timed out/i.test(e.message)
+            ? "source_error"
+            : "failure",
+          actor,
+          roditId,
+          resultText: e instanceof Error ? e.message : String(e),
+        });
+      }
       cache.set(actor, { at: Date.now(), url: undefined });
       return undefined;
     }

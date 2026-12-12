@@ -20,9 +20,15 @@ The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to 
 | Workflow | When | Role |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | PR + push | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test |
-| `.github/workflows/deploy.yml` | push `main` / `development` | Build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger |
+| `.github/workflows/deploy.yml` | push `main` / `development` | Build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
 
-Trivy image scan is deferred (see TODO).
+Trivy image scan is deferred (out of scope for current compliance pass; track on piece `flame-dowry-math`).
+
+Post-deploy constitution suite (outcomes `passed` / `not-passed`):
+
+```bash
+ATELIER_URL=https://atelier.dihola.io:8787 ATELIER_KEY=… npm run deploy:api-suite
+```
 
 ## Data mount layout
 
@@ -31,6 +37,7 @@ Trivy image scan is deferred (see TODO).
   canonical.git/          # bare repo (hooks/pre-receive installed on boot)
   worktree/               # gate checkout
   idempotency/            # durable Idempotency-Key records
+  near-rpc-budgets.json   # NEAR RPC spend counters when Rodit auth is on
   secrets/api-keys        # optional ATELIER_API_KEYS_FILE
 ```
 

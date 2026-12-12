@@ -12,6 +12,7 @@ import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
 import { AtelierService } from "./service.js";
+import { NearRpcBudgetStore } from "./store/near-rpc-budget.js";
 import { WatchStore } from "./store/watches.js";
 
 async function main(): Promise<void> {
@@ -143,7 +144,22 @@ async function main(): Promise<void> {
   const deliverRodit = rodit
     ? createRoditFeedPushDeliver({ client: rodit.client, auth })
     : undefined;
-  const lookupPassportWebhook = createPassportWebhookLookup({ auth });
+  const nearBudget =
+    cfg.roditAuthEnabled &&
+    cfg.near.budgetMonthly &&
+    cfg.near.budgetUserDay &&
+    cfg.near.budgetUserSession
+      ? new NearRpcBudgetStore(cfg.dataRoot, {
+          monthly: cfg.near.budgetMonthly,
+          userDay: cfg.near.budgetUserDay,
+          userSession: cfg.near.budgetUserSession,
+        })
+      : undefined;
+  const lookupPassportWebhook = createPassportWebhookLookup({
+    auth,
+    rpcTimeoutMs: cfg.near.rpcTimeoutMs,
+    budget: nearBudget,
+  });
   const feedPusher = new FeedPusher({
     store,
     watches,
@@ -199,7 +215,7 @@ async function main(): Promise<void> {
           e,
         );
       }
-    }, 100);
+    }, 15_000);
   });
 
   function shutdown(signal: string): void {

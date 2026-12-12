@@ -302,11 +302,12 @@ export function createApp(
         // exist at that commit — readers are no longer tip-blind).
         const result = service.getAt(req.params.id, at);
         if (!result) {
-          res.status(404).json({
-            error: {
-              code: "not_found",
-              message: `piece ${req.params.id} did not exist at ${at}`,
-            },
+          sendError(res, {
+            statusCode: 404,
+            requestId:
+              (req as unknown as Authed).requestId || ensureRequestId(),
+            code: "NOT_FOUND",
+            message: `piece ${req.params.id} did not exist at ${at}`,
           });
           return;
         }
