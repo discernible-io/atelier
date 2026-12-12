@@ -178,6 +178,10 @@ async function main() {
       due_date: z.string().optional(),
       due_before: z.string().optional(),
       due_after: z.string().optional(),
+      time: z.string().optional(),
+      time_before: z.string().optional(),
+      time_after: z.string().optional(),
+      time_set: z.union([z.boolean(), z.string()]).optional(),
       event: z
         .enum([
           "create",
@@ -349,6 +353,7 @@ async function main() {
       base_sha: z.string(),
       owner: z.string().optional(),
       due_date: z.string().nullable().optional(),
+      time: z.string().nullable().optional(),
       inspired_by: z.string().nullable().optional(),
       notes: z.string().optional(),
       links: z.string().optional(),
@@ -367,6 +372,7 @@ async function main() {
           base_sha: input.base_sha,
           owner: input.owner,
           due_date: input.due_date,
+          time: input.time,
           inspired_by: input.inspired_by,
           notes: input.notes,
           links: input.links,
@@ -430,6 +436,7 @@ async function main() {
       user: z.string().optional(),
       team: z.string().optional(),
       due_date: z.string().nullable().optional(),
+      time: z.string().nullable().optional(),
       approved_by: z.string().nullable().optional(),
       inspired_by: z.string().nullable().optional(),
       summary: z.string().optional(),
@@ -448,6 +455,7 @@ async function main() {
           user: input.user,
           team: input.team,
           due_date: input.due_date,
+          time: input.time,
           approved_by: input.approved_by,
           inspired_by: input.inspired_by,
           summary: input.summary,
@@ -577,6 +585,7 @@ async function main() {
             "notes_append",
           ]),
           due_date: z.string().optional(),
+          time: z.string().nullable().optional(),
           type: z
             .enum([
               "complete",
@@ -619,6 +628,7 @@ async function main() {
                     user: f.user as string | undefined,
                     team: f.team as string | undefined,
                     due_date: f.due_date as string | null | undefined,
+                    time: f.time as string | null | undefined,
                     approved_by: f.approved_by as string | null | undefined,
                     inspired_by: f.inspired_by as string | null | undefined,
                     summary: f.summary as string | undefined,
@@ -634,6 +644,7 @@ async function main() {
           return {
             op: o.op,
             due_date: o.due_date,
+            time: o.time,
             type: o.type,
             duplicate_of: o.duplicate_of,
             text: o.text,

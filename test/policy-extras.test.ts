@@ -17,6 +17,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     user: "alice",
     team: "t",
     due_date: null,
+    time: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,

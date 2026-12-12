@@ -9,6 +9,7 @@ import { GateError } from "../types.js";
 
 export const LIST_SORT_FIELDS = [
   "due_date",
+  "time",
   "owner",
   "status",
   "close_reason",
@@ -31,6 +32,8 @@ export type ListPiecesQuery = {
   owner_set?: boolean;
   /** true → only with due_date; false → only without. */
   due_date_set?: boolean;
+  /** true → only with time; false → only without. */
+  time_set?: boolean;
   status?: Status;
   /** Exact close_reason; empty string matches null. */
   close_reason?: string;
@@ -45,6 +48,12 @@ export type ListPiecesQuery = {
   due_before?: string;
   /** Inclusive: due_date >= due_after (docs with null due_date excluded). */
   due_after?: string;
+  /** Exact time HH:MM. */
+  time?: string;
+  /** Inclusive: time <= time_before (null time excluded). */
+  time_before?: string;
+  /** Inclusive: time >= time_after (null time excluded). */
+  time_after?: string;
   /** Match the latest frontmatter event type. */
   event?: EventType;
   sort?: ListSortField;
@@ -118,6 +127,10 @@ export function parseListPiecesQuery(
   if (dueDateSet !== undefined) {
     q.due_date_set = dueDateSet === "true" || dueDateSet === "1";
   }
+  const timeSet = firstString(raw.time_set);
+  if (timeSet !== undefined) {
+    q.time_set = timeSet === "true" || timeSet === "1";
+  }
 
   const status = firstString(raw.status);
   if (status !== undefined) {
@@ -165,6 +178,15 @@ export function parseListPiecesQuery(
 
   const due_after = firstString(raw.due_after);
   if (due_after !== undefined) q.due_after = due_after;
+
+  const time = firstString(raw.time);
+  if (time !== undefined) q.time = time;
+
+  const time_before = firstString(raw.time_before);
+  if (time_before !== undefined) q.time_before = time_before;
+
+  const time_after = firstString(raw.time_after);
+  if (time_after !== undefined) q.time_after = time_after;
 
   const event = firstString(raw.event);
   if (event !== undefined) {
@@ -264,6 +286,17 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   if (q.due_after !== undefined) {
     if (!fm.due_date || fm.due_date < q.due_after) return false;
   }
+  if (q.time !== undefined && fm.time !== q.time) return false;
+  if (q.time_set !== undefined) {
+    const has = fm.time !== null;
+    if (q.time_set !== has) return false;
+  }
+  if (q.time_before !== undefined) {
+    if (!fm.time || fm.time > q.time_before) return false;
+  }
+  if (q.time_after !== undefined) {
+    if (!fm.time || fm.time < q.time_after) return false;
+  }
   if (q.event !== undefined) {
     const last = lastEvent(doc);
     if (!last || last.type !== q.event) return false;
@@ -276,6 +309,8 @@ function sortKey(doc: AtelierPiece, field: ListSortField): string {
   switch (field) {
     case "due_date":
       return fm.due_date ?? "";
+    case "time":
+      return fm.time ?? "";
     case "owner":
       return fm.owner;
     case "status":

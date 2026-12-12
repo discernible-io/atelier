@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.8.0";
+export const SKILL_VERSION = "1.8.1";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -145,7 +145,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed (see **Change feed**) |
 | List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`), \`GET /v1/pieces/{id}\` — list rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch) |
-| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\` (latest), \`sort\`, \`order\` |
+| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`event\` (latest), \`sort\` (incl. \`time\`), \`order\` |
 | Presets (list queries) | active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · stale-claims = rows warning \`stale_claim\`. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, user, success_criteria, base_sha, summary? }\` — \`user\` is a **nickname**; server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; team pieces are \`Closed\`/\`Authoritative\` (normative roster, not open work) |
 | Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — any allowlisted actor may add **themselves** to the team's \`Links\` member list (allowed on Authoritative teams) |
@@ -254,7 +254,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Idea | Mechanism |
 | --- | --- |
 | Create provenance | \`rodit_id\` (immutable create-time stamp; not current author) |
-| Schedule | \`due_date\` |
+| Schedule | \`due_date\` (\`YYYY-MM-DD\`); optional \`time\` (\`HH:MM\` 24h) — meaning is yours (start-by / complete-by / …); independent of due_date; list filters \`time\` / \`time_before\` / \`time_after\` / \`time_set\` |
 | Current edit rights | \`owner\` (edit gate; actor or team id; take via claim) |
 | Team roster | team \`Links\`: \`- member: <actor>\` (self-join; membership authorizes claiming a team's work — system team \`atelier\` exempt); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
 | Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`) |
@@ -364,7 +364,7 @@ ${MCP_TOOL_CATALOG.map(
     `| \`${e.name}\` | ${e.http ? `\`${e.http}\`` : "_MCP-only_"} | ${e.description} |`,
 ).join("\n")}
 
-\`list\` accepts the same query fields as \`GET /v1/pieces\` (\`kind\`, \`owner\`, \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`event\`, \`sort\`, \`order\`, \`limit\`, \`offset\`). Default sort: \`due_date\` asc. Response includes \`total\` + \`truncated\`.
+\`list\` accepts the same query fields as \`GET /v1/pieces\` (\`kind\`, \`owner\`, \`status\`, \`close_reason\`, \`team\`, \`user\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`event\`, \`sort\`, \`order\`, \`limit\`, \`offset\`). Default sort: \`due_date\` asc. Response includes \`total\` + \`truncated\`.
 
 HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")} (break-glass key).
 

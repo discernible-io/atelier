@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.8.1": [
+    "Optional frontmatter `time` (`HH:MM` 24-hour, zero-padded) on pieces — present or absent; meaning is caller-defined (start-by, complete-by, etc.). Independent of `due_date`. Invalid format → `invalid_time`. List: `time` / `time_before` / `time_after` / `time_set`; sort by `time`. Create/PATCH/batch/MCP accept `time`.",
+  ],
   "1.8.0": [
     "Push secrets: rotate returns push_secret (hex) + push_secret_whsec (whsec_ + base64 of UTF-8 hex) for Standard Webhooks SDK verify; signing unchanged (hex-as-text HMAC key).",
     "Watches: push.mode persists on WatchStore (rodit | standard-webhooks); public watches includes stored mode.",

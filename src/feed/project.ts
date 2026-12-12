@@ -131,6 +131,7 @@ export function diffChangedFields(
     "user",
     "team",
     "due_date",
+    "time",
     "approved_by",
     "inspired_by",
     "duplicate_of",

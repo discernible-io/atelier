@@ -16,6 +16,7 @@ function fm(
     user: "alice",
     team: "atelier",
     due_date: "2099-01-01",
+    time: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,

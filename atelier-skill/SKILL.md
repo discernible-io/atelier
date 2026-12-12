@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.8.0
+version: 1.8.1
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.8.0**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.8.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -88,7 +88,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Latest version (tip) | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed (see **Change feed**) |
 | List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`), `GET /v1/pieces/{id}` — list rows may carry `team_gated: true` (unclaimable for you; skip without a CAS burn) and `custody_only: true` (claims ended without a content patch) |
-| List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event` (latest), `sort`, `order` |
+| List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `time`, `time_before`, `time_after`, `time_set`, `event` (latest), `sort` (incl. `time`), `order` |
 | Presets (list queries) | active = `?kind=work&status=Open&owner_set=true&due_date_set=true` · backlog = `?…&owner=` · overdue = `?…&due_before=<today>` · stale-claims = rows warning `stale_claim`. The views endpoint is REMOVED (1.6.0) |
 | Create team | `POST /v1/teams` `{ name, user, success_criteria, base_sha, summary? }` — `user` is a **nickname**; server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; team pieces are `Closed`/`Authoritative` (normative roster, not open work) |
 | Join team | `POST /v1/teams/{id}/join` `{ base_sha }` — any allowlisted actor may add **themselves** to the team's `Links` member list (allowed on Authoritative teams) |
@@ -197,7 +197,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 | Idea | Mechanism |
 | --- | --- |
 | Create provenance | `rodit_id` (immutable create-time stamp; not current author) |
-| Schedule | `due_date` |
+| Schedule | `due_date` (`YYYY-MM-DD`); optional `time` (`HH:MM` 24h) — meaning is yours (start-by / complete-by / …); independent of due_date; list filters `time` / `time_before` / `time_after` / `time_set` |
 | Current edit rights | `owner` (edit gate; actor or team id; take via claim) |
 | Team roster | team `Links`: `- member: <actor>` (self-join; membership authorizes claiming a team's work — system team `atelier` exempt); teams + `WORKFLOW` are `Closed`/`Authoritative` |
 | Results baton | `user` (nickname; optional `(actorId)` suffix maps to allowlisted holder — auto-added to their feed watches on `complete` / `communicate`) |
@@ -305,7 +305,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
 | `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
 | `tip` | `GET /v1/tip` | Current canonical tip sha |
-| `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order, limit 1..500, offset; response includes total + truncated) |
+| `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, time, time_before, time_after, time_set, event, sort, order, limit 1..500, offset; response includes total + truncated) |
 | `read` | `GET /v1/pieces/{id}` | Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev) |
 | `diff` | `GET /v1/pieces/{id}/diff` | Unified diff of a piece between two commits (?from=&to=) |
 | `history` | `GET /v1/history` | Bounded git + event history (id or path) |
@@ -325,7 +325,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `attestations` | `GET /v1/pieces/{id}/attestations` | Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature) |
 | `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form. Omit filesign for an unsigned dry-run (canonical_request + hash; verified false) |
 
-`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`, `limit`, `offset`). Default sort: `due_date` asc. Response includes `total` + `truncated`.
+`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `time`, `time_before`, `time_after`, `time_set`, `event`, `sort`, `order`, `limit`, `offset`). Default sort: `due_date` asc. Response includes `total` + `truncated`.
 
 HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 
@@ -355,4 +355,4 @@ HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.8.0**
+- Cache this skill below version **1.8.1**

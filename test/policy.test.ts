@@ -30,6 +30,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     user: "alice",
     team: "t",
     due_date: null,
+    time: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
@@ -55,6 +56,45 @@ test("anti-zombie requires due_date when owned", () => {
   );
   assert.doesNotThrow(() =>
     assertAntiZombie(fm({ owner: "alice", due_date: "2099-01-01" })),
+  );
+});
+
+test("optional time must be HH:MM 24h when set", () => {
+  assert.doesNotThrow(() =>
+    assertAntiZombie(
+      fm({ owner: "alice", due_date: "2099-01-01", time: null }),
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertAntiZombie(
+      fm({ owner: "alice", due_date: "2099-01-01", time: "09:30" }),
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertAntiZombie(
+      fm({ owner: "alice", due_date: "2099-01-01", time: "23:59" }),
+    ),
+  );
+  assert.throws(
+    () =>
+      assertAntiZombie(
+        fm({ owner: "alice", due_date: "2099-01-01", time: "9:30" }),
+      ),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_time",
+  );
+  assert.throws(
+    () =>
+      assertAntiZombie(
+        fm({ owner: "alice", due_date: "2099-01-01", time: "24:00" }),
+      ),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_time",
+  );
+  assert.throws(
+    () =>
+      assertAntiZombie(
+        fm({ owner: "alice", due_date: "2099-01-01", time: "12:60" }),
+      ),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_time",
   );
 });
 

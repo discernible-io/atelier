@@ -128,7 +128,7 @@ Cadence is the consumer's: wake whenever you like and pull — everything since 
 
 ### Markdown is the store
 
-Documents under `teams/` and `work/` are the product surface. Bodies use fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). Frontmatter carries identity and policy fields (`id`, `kind`, `status`, `owner`, `due_date`, `events`, …). Git history is the audit log.
+Documents under `teams/` and `work/` are the product surface. Bodies use fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). Frontmatter carries identity and policy fields (`id`, `kind`, `status`, `owner`, `due_date`, optional `time`, `events`, …). Git history is the audit log.
 
 ### One gate, hard policy
 
@@ -144,7 +144,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 
 | Idea | Mechanism |
 | --- | --- |
-| Schedule | `due_date` (`YYYY-MM-DD` or empty) |
+| Schedule | `due_date` (`YYYY-MM-DD` or empty); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`) |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
@@ -237,7 +237,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret`) |
-| GET | `/v1/pieces` | list/filter/sort/page (`limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `time` / `time_before` / `time_after` / `time_set`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + events |
 | GET | `/v1/history` | bounded history by `id` or `path` (commits carry `actor`) |

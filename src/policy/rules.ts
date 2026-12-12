@@ -71,6 +71,19 @@ export function assertDueDateFormat(due: string | null): void {
   }
 }
 
+/** Optional piece clock time: HH:MM 24h (zero-padded), or null/absent. */
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function assertTimeFormat(time: string | null): void {
+  if (time === null) return;
+  if (!TIME_RE.test(time)) {
+    throw new GateError(
+      "invalid_time",
+      "time must be HH:MM (24-hour, zero-padded) or empty",
+    );
+  }
+}
+
 /** Open + owned ⇒ due_date required (anti-zombie). */
 export function assertAntiZombie(fm: Frontmatter): void {
   if (fm.status === "Open" && fm.owner && !fm.due_date) {
@@ -89,6 +102,7 @@ export function assertAntiZombie(fm: Frontmatter): void {
     );
   }
   assertDueDateFormat(fm.due_date);
+  assertTimeFormat(fm.time);
 }
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {

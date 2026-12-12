@@ -41,6 +41,11 @@ export type Frontmatter = {
   user: string;
   team: string;
   due_date: string | null;
+  /**
+   * Optional clock time `HH:MM` (24h). Meaning is caller-defined (start-by,
+   * complete-by, etc.). Independent of due_date; searchable via list filters.
+   */
+  time: string | null;
   /** Actor id attestation; persists across owner transfer until voluntarily changed. */
   approved_by: string | null;
   inspired_by: string | null;
@@ -75,6 +80,7 @@ export type GateErrorCode =
   | "stale_content"
   | "duplicate_of_required"
   | "invalid_due_date"
+  | "invalid_time"
   | "unknown_actor"
   | "unknown_team"
   | "not_team_member"

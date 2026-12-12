@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -23,7 +23,7 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, event, sort, order, limit 1..500, offset; response includes total + truncated)"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, time, time_before, time_after, time_set, event, sort, order, limit 1..500, offset; response includes total + truncated)"
       },
       {
         "name": "read",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.8.0",
+      "version": "1.8.1",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -237,7 +237,12 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": ["string", "null"],
+            "description": "YYYY-MM-DD or null"
+          },
+          "time": {
+            "type": ["string", "null"],
+            "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date."
           },
           "approved_by": {
             "type": ["string", "null"]
@@ -329,6 +334,10 @@
           "due_date": {
             "type": ["string", "null"],
             "description": "YYYY-MM-DD; required when owner set"
+          },
+          "time": {
+            "type": ["string", "null"],
+            "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined."
           },
           "inspired_by": {
             "type": ["string", "null"]
@@ -429,6 +438,10 @@
           },
           "due_date": {
             "type": ["string", "null"]
+          },
+          "time": {
+            "type": ["string", "null"],
+            "description": "Optional HH:MM (24-hour, zero-padded); null clears"
           },
           "approved_by": {
             "type": ["string", "null"]
@@ -1140,6 +1153,39 @@
             }
           },
           {
+            "name": "time",
+            "in": "query",
+            "description": "Exact time HH:MM (24-hour)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_before",
+            "in": "query",
+            "description": "Inclusive upper bound on time (null time excluded)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_after",
+            "in": "query",
+            "description": "Inclusive lower bound on time (null time excluded)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_set",
+            "in": "query",
+            "description": "true = only pieces with time; false = only without",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false", "1", "0"]
+            }
+          },
+          {
             "name": "event",
             "in": "query",
             "description": "Latest frontmatter event type",
@@ -1163,6 +1209,7 @@
               "type": "string",
               "enum": [
                 "due_date",
+                "time",
                 "owner",
                 "status",
                 "close_reason",
@@ -1988,6 +2035,10 @@
                         },
                         "due_date": {
                           "type": "string"
+                        },
+                        "time": {
+                          "type": ["string", "null"],
+                          "description": "Optional HH:MM (24-hour) on create_work/patch"
                         },
                         "type": {
                           "type": "string",

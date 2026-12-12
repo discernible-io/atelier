@@ -24,6 +24,7 @@ test("parse + render roundtrip", () => {
     user: "alice",
     team: "t1",
     due_date: null,
+    time: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
@@ -41,6 +42,33 @@ test("parse + render roundtrip", () => {
   assert.equal(doc.body.summary, "s");
   assert.equal(doc.body.successCriteria, "sc");
   assert.equal(doc.frontmatter.approved_by, null);
+  assert.equal(doc.frontmatter.time, null);
+});
+
+test("parse + render roundtrips optional time HH:MM", () => {
+  const fm = normalizeFrontmatter({
+    id: "01TIME",
+    kind: "work",
+    status: "Open",
+    close_reason: null,
+    owner: "alice",
+    user: "alice",
+    team: "t1",
+    due_date: "2026-06-01",
+    time: "09:30",
+    approved_by: null,
+    inspired_by: null,
+    duplicate_of: null,
+    events: [],
+  });
+  const raw = renderPiece(fm, {
+    summary: "s",
+    successCriteria: "sc",
+    notes: "n",
+    links: "",
+  });
+  const doc = parsePiece("work/01TIME.md", raw);
+  assert.equal(doc.frontmatter.time, "09:30");
 });
 
 test("defaults missing approved_by and accepts Authoritative", () => {

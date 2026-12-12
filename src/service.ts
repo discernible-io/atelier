@@ -109,6 +109,8 @@ export type CreateWorkInput = {
   team?: string;
   owner?: string;
   due_date?: string | null;
+  /** Optional HH:MM (24h); meaning is caller-defined. */
+  time?: string | null;
   inspired_by?: string | null;
   summary: string;
   successCriteria: string;
@@ -149,6 +151,7 @@ export type BatchOp = {
   links?: string;
   owner?: string;
   inspired_by?: string;
+  time?: string | null;
   id?: string;
   peer_card?: boolean;
 };
@@ -156,6 +159,7 @@ export type BatchOp = {
 const BATCH_OP_KEYS = new Set([
   "op",
   "due_date",
+  "time",
   "type",
   "duplicate_of",
   "text",
@@ -204,6 +208,7 @@ function batchOpFields(
     ...(op.owner !== undefined ? { owner: op.owner } : {}),
     ...(op.inspired_by !== undefined ? { inspired_by: op.inspired_by } : {}),
     ...(op.due_date !== undefined ? { due_date: op.due_date } : {}),
+    ...(op.time !== undefined ? { time: op.time } : {}),
     ...(op.id !== undefined ? { id: op.id } : {}),
     ...(op.peer_card !== undefined ? { peer_card: op.peer_card } : {}),
   };
@@ -225,6 +230,8 @@ export type PatchWorkInput = {
   user?: string;
   team?: string;
   due_date?: string | null;
+  /** Optional HH:MM (24h); meaning is caller-defined. */
+  time?: string | null;
   approved_by?: string | null;
   inspired_by?: string | null;
   summary?: string;
@@ -592,11 +599,14 @@ export class AtelierService {
         team: f.team,
         owner: f.owner,
         due_date: f.due_date ?? null,
+        time: f.time ?? null,
         inspired_by: f.inspired_by ?? null,
         summary: f.summary ?? "",
         successCriteria: f.successCriteria ?? "",
         notes: f.notes,
         links: f.links,
+        id: f.id,
+        peer_card: f.peer_card,
       });
       const start: AtelierPiece = {
         path: built.changes[0].path,
@@ -843,6 +853,7 @@ export class AtelierService {
             user: f.user !== undefined ? f.user : fm.user,
             team: f.team !== undefined ? f.team : fm.team,
             due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
+            time: f.time !== undefined ? f.time : fm.time,
             approved_by: nextApproved,
             inspired_by:
               f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
@@ -1559,6 +1570,7 @@ export class AtelierService {
       user,
       team,
       due_date: input.due_date ?? null,
+      time: input.time ?? null,
       approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
@@ -1663,6 +1675,7 @@ export class AtelierService {
       user,
       team: id,
       due_date: null,
+      time: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
@@ -1942,6 +1955,7 @@ export class AtelierService {
           input.due_date !== undefined
             ? input.due_date
             : doc.frontmatter.due_date,
+        time: input.time !== undefined ? input.time : doc.frontmatter.time,
         approved_by: nextApprovedBy,
         inspired_by:
           input.inspired_by !== undefined
@@ -2295,6 +2309,7 @@ export class AtelierService {
           user: "atelier",
           team: AtelierService.SYSTEM_TEAM_ID,
           due_date: null,
+          time: null,
           approved_by: null,
           inspired_by: null,
           duplicate_of: null,
@@ -2472,6 +2487,7 @@ export class AtelierService {
       user: "atelier",
       team: AtelierService.SYSTEM_TEAM_ID,
       due_date: null,
+      time: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
@@ -2541,6 +2557,7 @@ export class AtelierService {
       user: "atelier",
       team: id,
       due_date: null,
+      time: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,

@@ -19,6 +19,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     user: "alice",
     team: "t",
     due_date: null,
+    time: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
@@ -43,6 +44,7 @@ const sample = [
     owner: "alice",
     team: "platform",
     due_date: "2026-03-01",
+    time: "14:00",
     status: "Open",
   }),
   doc({
@@ -50,6 +52,7 @@ const sample = [
     owner: "bob",
     team: "platform",
     due_date: "2026-01-01",
+    time: "09:00",
     status: "Closed",
     close_reason: "Success",
     events: [
@@ -62,6 +65,7 @@ const sample = [
     owner: "",
     team: "ops",
     due_date: null,
+    time: null,
     status: "Open",
   }),
   doc({
@@ -69,6 +73,7 @@ const sample = [
     owner: "alice",
     team: "ops",
     due_date: "2026-02-01",
+    time: "09:00",
     status: "Open",
   }),
 ];
@@ -182,6 +187,51 @@ test("due_before / due_after", () => {
     }).map((d) => d.frontmatter.id),
     ["d", "a"],
   );
+});
+
+test("time / time_before / time_after / time_set / sort time", () => {
+  assert.deepEqual(
+    filterAndSortPieces(sample, { time: "09:00", sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["b", "d"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(sample, {
+      time_before: "09:00",
+      sort: "id",
+    }).map((d) => d.frontmatter.id),
+    ["b", "d"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(sample, {
+      time_after: "10:00",
+      sort: "id",
+    }).map((d) => d.frontmatter.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(sample, { time_set: true, sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["a", "b", "d"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(sample, { time_set: false, sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["c"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(sample, { sort: "time", order: "asc" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["b", "d", "a", "c"],
+  );
+  assert.deepEqual(parseListPiecesQuery({ time_set: "1", sort: "time" }), {
+    time_set: true,
+    sort: "time",
+  });
 });
 
 test("parseListPiecesQuery limit/offset and listPiecesPage", () => {
