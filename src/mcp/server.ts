@@ -19,7 +19,10 @@ import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
-import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
+import {
+  buildAtelierSkillMarkdown,
+  SKILL_VERSION,
+} from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
 import { AtelierService, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
@@ -144,7 +147,7 @@ function desc(name: string, fallback: string): string {
 
 async function main() {
   const { service, actor, auth, watches } = bootService();
-  const server = new McpServer({ name: "atelier", version: "0.2.0" });
+  const server = new McpServer({ name: "atelier", version: SKILL_VERSION });
 
   server.tool("skill", desc("skill", "Agent skill playbook"), {}, async () =>
     ok({

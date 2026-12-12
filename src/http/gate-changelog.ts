@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.0.0": [
+    "Reciprocal Links: appends to unowned targets skip edit-permission checks (`assertCanWriteReciprocal`) — no principal protects Links when `owner` is empty (e.g. duplicate → freshly created survivor, or `inspired_by` → unowned parent). Owned targets still require edit rights (CC-0005).",
+  ],
   "1.9.12": [
     "BREAKING (filesign): event canonical now includes `type` (complete|abandon|…) so a signature over complete is not byte-identical to abandon. Path `id` stays excluded (PATCH-style). HTTP injects URL `:type`; MCP/dry-run must pass `type`. Re-sign any in-flight event packages.",
     "CC-0008: cross-process GitStore lock at `<data>/.atelier-store.lock` (beside canonical.git) around syncAndCheck/writeFiles/promote/reconcile. Prefer single-writer; multi-replica needs distinct worktrees + this lock.",
