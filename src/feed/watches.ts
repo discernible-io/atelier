@@ -2,8 +2,13 @@
  * Watch update parsing shared by HTTP (PUT /v1/feed/watches) and MCP (watch
  * tool). Semantic validation lives here; storage sanitization in WatchStore.
  */
-import { type FeedWatches, emptyWatches } from "../store/watches.js";
+import {
+  type FeedWatches,
+  emptyWatches,
+  pushWebhookUrl,
+} from "../store/watches.js";
 import { GateError } from "../types.js";
+import { isAllowedPushUrl } from "./peer-card.js";
 
 export type WatchesParseOptions = {
   /** ATELIER_USERS allowlist — each actors[] entry must be listed. */
@@ -110,36 +115,26 @@ export function parseWatchesUpdate(
       throw new GateError("invalid_piece", "push must be an object");
     }
     const pushBody = body.push as Record<string, unknown>;
-    const endpoint = pushBody.endpoint;
+    // Canonical: push.webhook_url (aligns with RODIT metadata + peer-card).
+    // Legacy alias: push.endpoint (still accepted).
+    const webhookRaw =
+      pushBody.webhook_url !== undefined
+        ? pushBody.webhook_url
+        : pushBody.endpoint;
     // F2 (placement freedom): honor clear_push_secret at EITHER level.
     const clearAtPushLevel = pushBody.clear_push_secret === true;
     if (body.clear_push_secret !== true && clearAtPushLevel) {
       body.clear_push_secret = true;
     }
-    if (endpoint !== undefined && endpoint !== null && endpoint !== "") {
-      if (typeof endpoint !== "string" || !/^https?:\/\//i.test(endpoint)) {
+    if (webhookRaw !== undefined && webhookRaw !== null && webhookRaw !== "") {
+      if (typeof webhookRaw !== "string" || !isAllowedPushUrl(webhookRaw)) {
         throw new GateError(
           "invalid_piece",
-          "push.endpoint must be an https URL — the envelope is signed but the payload is not encrypted, so plaintext http is not supported (loopback receivers excepted); for no-public-endpoint setups use RODiT delivery",
-        );
-      }
-      // https-only (operator ruling 12-11): reject non-loopback http://.
-      let host = "";
-      try {
-        host = new URL(endpoint).hostname;
-      } catch {
-        /* regex above guarantees a URL */
-      }
-      const loopback =
-        host === "127.0.0.1" || host === "localhost" || host === "::1";
-      if (!/^https:\/\//i.test(endpoint) && !loopback) {
-        throw new GateError(
-          "invalid_piece",
-          `push.endpoint ${endpoint} is http:// — only https:// is supported (loopback receivers excepted). Use https, or RODiT delivery`,
+          "push.webhook_url must be an https URL to a public host — private/link-local/metadata addresses are blocked; plaintext http is not supported (loopback receivers excepted); for no-public-webhook setups use RODiT delivery",
           400,
         );
       }
-      next.push.endpoint = endpoint;
+      next.push.webhook_url = webhookRaw;
     }
     // F2: force the delivery mode (rodit | standard-webhooks).
     const mode = pushBody.mode;
@@ -171,6 +166,7 @@ export function parseWatchesUpdate(
 
 /** Public view — never leaks the HMAC secret itself. */
 export function publicWatches(watches: FeedWatches, hasSecret: boolean) {
+  const url = pushWebhookUrl(watches.push);
   return {
     pieces: watches.pieces,
     teams: watches.teams,
@@ -178,7 +174,7 @@ export function publicWatches(watches: FeedWatches, hasSecret: boolean) {
     actors: watches.actors,
     mutes: watches.mutes,
     push: {
-      ...(watches.push.endpoint ? { endpoint: watches.push.endpoint } : {}),
+      ...(url ? { webhook_url: url } : {}),
       ...(watches.push.mode ? { mode: watches.push.mode } : {}),
       has_push_secret: hasSecret,
     },

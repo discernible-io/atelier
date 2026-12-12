@@ -10,7 +10,7 @@
 #   - ATELIER_API_KEYS fragment: actor=sha256:<hex>
 #   - optional ATELIER_USERS hint
 #
-# Hash matches npm run breakglass -- hash-key (SHA-256 UTF-8 hex).
+# Hash is SHA-256 UTF-8 hex (legacy line; prefer kdf=scrypt via npm run hash-api-key).
 set -euo pipefail
 
 actor="${1:-}"

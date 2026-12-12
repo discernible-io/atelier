@@ -4,9 +4,13 @@ import {
   isAllowedAgentPath,
   validateAgentPath,
 } from "../src/git/content-policy.js";
-import { assertFrontmatterProvenance } from "../src/git/store.js";
+import {
+  assertFrontmatterProvenance,
+  assertPromotedBody,
+} from "../src/git/store.js";
 import type { Frontmatter } from "../src/types.js";
 import { GateError } from "../src/types.js";
+import { renderPiece } from "../src/docs/parse.js";
 
 test("allowed agent paths", () => {
   assert.equal(isAllowedAgentPath("work/abc.md"), true);
@@ -69,5 +73,45 @@ test("frontmatter provenance allows self-owned new doc", () => {
       }),
       null,
     ),
+  );
+});
+
+function pieceMd(partial: Partial<Frontmatter>, links = ""): string {
+  return renderPiece(fm(partial), {
+    summary: "s",
+    successCriteria: "c",
+    notes: "n",
+    links,
+  });
+}
+
+test("promoted body rejects rewriting another owner's notes", () => {
+  const base = pieceMd({ owner: "alice", rodit_id: "alice" }, "");
+  const next = pieceMd({ owner: "alice", rodit_id: "alice" }, "").replace(
+    "## Notes\nn",
+    "## Notes\nforged by bob",
+  );
+  assert.throws(
+    () => assertPromotedBody("bob", "work/x.md", next, base),
+    (e: unknown) => e instanceof GateError && e.code === "forbidden",
+  );
+});
+
+test("promoted body allows team self-join member line only", () => {
+  const base = pieceMd(
+    { id: "team-a", kind: "team", owner: "alice", rodit_id: "alice" },
+    "- member: alice",
+  );
+  const next = pieceMd(
+    { id: "team-a", kind: "team", owner: "alice", rodit_id: "alice" },
+    "- member: alice\n- member: bob",
+  );
+  assert.doesNotThrow(() =>
+    assertPromotedBody("bob", "teams/team-a.md", next, base),
+  );
+  const forgedNotes = next.replace("## Notes\nn", "## Notes\nhacked");
+  assert.throws(
+    () => assertPromotedBody("bob", "teams/team-a.md", forgedNotes, base),
+    (e: unknown) => e instanceof GateError && e.code === "forbidden",
   );
 });

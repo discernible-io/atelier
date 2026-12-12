@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.11": [
+    "Teams: status events allowed (same transitions as work) — `unsatisfactory` reopens Closed/Authoritative teams; reseal via `complete` → `communicate`. Boot no longer re-seals Open teams. `WORKFLOW` stays gate-sealed.",
+  ],
   "1.9.10": [
     "Filesign skill: `agentSig` is over JCS envelope bytes (`signEnvelope`); `envelope.hash` = sha256(canonical request) — do not sign the request or its hash directly. Unsigned `/v1/filesign/verify` reason string matches.",
     "Dry-run caveat: `/v1/filesign/verify` JCSs the submitted body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route. MCP `patch_work` canonical now excludes `id` (HTTP parity).",

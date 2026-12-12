@@ -160,7 +160,6 @@ test("approved_by must be acting actor id", () => {
     () => assertApprovedByActor("alice", "bob"),
     (e: unknown) => e instanceof GateError && e.code === "forbidden",
   );
-  assert.doesNotThrow(() => assertApprovedByActor("alice", "bob", true));
 });
 
 test("workflow drift detects missing statuses", () => {
@@ -181,15 +180,34 @@ test("workflow drift detects missing statuses", () => {
   assert.equal(good.filter((f) => f.severity === "error").length, 0);
 });
 
-test("pre-receive policy blocks main without gate allow-file", () => {
+test("pre-receive policy blocks main without matching gate push token", () => {
   const updates = parsePreReceiveStdin("aaa bbb refs/heads/main\n");
   const denied = evaluateReceiveBatch(updates, {});
   assert.equal(denied.ok, false);
   // Env ATELIER_GATE must not authorize main pushes.
   const envGateIgnored = evaluateReceiveBatch(updates, { ATELIER_GATE: "1" });
   assert.equal(envGateIgnored.ok, false);
-  const allowed = evaluateReceiveBatch(updates, { gateAllowFile: true });
+  // File presence alone (legacy) is not enough without matching env token.
+  const fileOnly = evaluateReceiveBatch(updates, {
+    gateAllowToken: "tok-a",
+  });
+  assert.equal(fileOnly.ok, false);
+  const mismatch = evaluateReceiveBatch(updates, {
+    gateAllowToken: "tok-a",
+    ATELIER_GATE_PUSH_TOKEN: "tok-b",
+  });
+  assert.equal(mismatch.ok, false);
+  const allowed = evaluateReceiveBatch(updates, {
+    gateAllowToken: "tok-a",
+    ATELIER_GATE_PUSH_TOKEN: "tok-a",
+  });
   assert.equal(allowed.ok, true);
+  // Matching token must not authorize non-main refs.
+  const tagDenied = evaluateReceiveBatch(
+    parsePreReceiveStdin("aaa bbb refs/tags/v1\n"),
+    { gateAllowToken: "tok-a", ATELIER_GATE_PUSH_TOKEN: "tok-a" },
+  );
+  assert.equal(tagDenied.ok, false);
 });
 
 test("pre-receive allows agent proposal refs for actor", () => {

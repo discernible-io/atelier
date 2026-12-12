@@ -112,7 +112,7 @@ Events: create|complete|abandon|duplicate|unsatisfactory
   assert.equal(team.frontmatter.close_reason, "Authoritative");
 });
 
-test("ensureWorkflowMirror closes Open teams as Authoritative", () => {
+test("ensureWorkflowMirror leaves Open teams open (reopen survives boot)", () => {
   service.ensureWorkflowMirror("atelier", service.tip());
   const created = service.createTeam("alice", {
     name: "open-squad",
@@ -124,7 +124,7 @@ test("ensureWorkflowMirror closes Open teams as Authoritative", () => {
   assert.equal(created.doc.frontmatter.status, "Closed");
   assert.equal(created.doc.frontmatter.close_reason, "Authoritative");
 
-  // Plant an Open team (legacy) and repair via ensureWorkflowMirror.
+  // Plant an Open team (intentional reopen / legacy) — boot must not re-seal.
   const openTeam = `---
 id: LEGACYTEAM
 kind: team
@@ -162,10 +162,10 @@ exists
   );
 
   service.ensureWorkflowMirror("atelier", service.tip());
-  const repaired = service.get("LEGACYTEAM");
-  assert.equal(repaired.frontmatter.status, "Closed");
-  assert.equal(repaired.frontmatter.close_reason, "Authoritative");
-  assert.match(repaired.body.links, /- member: alice/);
+  const leftOpen = service.get("LEGACYTEAM");
+  assert.equal(leftOpen.frontmatter.status, "Open");
+  assert.equal(leftOpen.frontmatter.close_reason, null);
+  assert.match(leftOpen.body.links, /- member: alice/);
 });
 
 test("ensureWorkflowMirror reassigns orphaned team owner to gate", () => {

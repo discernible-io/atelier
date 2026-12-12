@@ -10,6 +10,7 @@ import type { RoditRuntime } from "../auth/rodit.js";
 import {
   type AuthConfig,
   actorFromRoditUser,
+  authenticatePassport,
   authenticateSync,
 } from "../auth/users.js";
 import { canonicalRequest } from "../docs/filesign.js";
@@ -29,7 +30,6 @@ import { buildAtelierSkillMarkdown } from "./skill-content.js";
 
 type Authed = Request & {
   actor: string;
-  breakglass: boolean;
   requestId: string;
   user?: Record<string, unknown>;
   /** Federated session's Passport token id (undefined for API-key sessions). */
@@ -143,27 +143,39 @@ export function createApp(
     const runSync = () => {
       const result = authenticateSync(auth, req.header("authorization"));
       if (result === "try_rodit") return "try_rodit" as const;
+      if (result === "try_passport") return "try_passport" as const;
       (req as Authed).actor = result.actor;
-      (req as Authed).breakglass = result.breakglass;
-      // Federated classification for filesign: legacy passport JWTs map via
-      // ATELIER_USER_RODITS (or the actor id itself when token-id shaped).
-      if (result.via === "passport") {
-        const syncRodit =
-          auth.actorToRodit.get(result.actor) ??
-          (isPassportTokenId(result.actor) ? result.actor : undefined);
-        if (syncRodit) (req as Authed).roditId = syncRodit;
-      }
       return null;
     };
 
+    let pending: "try_rodit" | "try_passport" | null;
     try {
-      const pending = runSync();
-      if (pending !== "try_rodit") {
-        next();
-        return;
-      }
+      pending = runSync();
     } catch (e) {
       next(e);
+      return;
+    }
+
+    if (pending === null) {
+      next();
+      return;
+    }
+
+    if (pending === "try_passport") {
+      const header = req.header("authorization") || "";
+      const token = header.startsWith("Bearer ")
+        ? header.slice("Bearer ".length).trim()
+        : "";
+      void authenticatePassport(auth, token)
+        .then((result) => {
+          (req as Authed).actor = result.actor;
+          const syncRodit =
+            auth.actorToRodit.get(result.actor) ??
+            (isPassportTokenId(result.actor) ? result.actor : undefined);
+          if (syncRodit) (req as Authed).roditId = syncRodit;
+          next();
+        })
+        .catch((e) => next(e));
       return;
     }
 
@@ -186,7 +198,6 @@ export function createApp(
         }
         const mapped = actorFromRoditUser(auth, user);
         (req as Authed).actor = mapped.actor;
-        (req as Authed).breakglass = false;
         // Federated session: the peer token id from the JWT compound sub
         // (never the gate-stamped rodit_id claim — actor-collision rule).
         if (mapped.tokenId) (req as Authed).roditId = mapped.tokenId;
@@ -262,7 +273,6 @@ export function createApp(
     }
   };
   const roditIdOf = (req: Request) => (req as Authed).roditId;
-  const bg = (req: Request) => (req as Authed).breakglass;
 
   app.get("/v1/tip", (_req, res) => {
     res.json({ sha: service.tip() });
@@ -730,7 +740,6 @@ export function createApp(
             : undefined,
           signingRoditId: roditIdOf(req),
         },
-        bg(req),
       );
       res.json({
         tip: out.sha,
@@ -751,7 +760,6 @@ export function createApp(
         String(req.params.type || ""),
         baseShaOf(req),
         req.body.duplicate_of,
-        bg(req),
         idemKey(req),
         req.body.filesign
           ? {
@@ -851,7 +859,7 @@ export function createApp(
     try {
       const self = actorOf(req);
       const requested = req.query.actor as string | undefined;
-      if (requested && requested !== self && !bg(req)) {
+      if (requested && requested !== self) {
         throw new GateError(
           "forbidden",
           "cannot list another actor's proposals",

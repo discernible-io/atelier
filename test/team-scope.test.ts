@@ -156,3 +156,33 @@ test("T4: boot repairs land as per-concern commits (fresh store: mirror, then te
     "teams commit is separate and later (newest-first log)",
   );
 });
+
+test("T5: unsatisfactory reopens Authoritative team; boot does not re-seal", () => {
+  freshRoot();
+  const { service } = setup();
+  service.ensureWorkflowMirror("atelier", "");
+  const team = service.createTeam("alice", {
+    name: "Reopenable",
+    beneficiary: "alice",
+    summary: "roster",
+    successCriteria: "charter holds",
+    base_sha: service.tip(),
+  });
+  const id = team.doc.frontmatter.id;
+  assert.equal(team.doc.frontmatter.close_reason, "Authoritative");
+
+  const reopened = service.event("alice", id, "unsatisfactory", service.tip());
+  assert.equal(reopened.doc.frontmatter.status, "Open");
+  assert.equal(reopened.doc.frontmatter.close_reason, null);
+  assert.equal(reopened.doc.frontmatter.owner, "alice");
+
+  const tip = service.ensureWorkflowMirror("alice", service.tip());
+  const still = service.get(id);
+  assert.equal(still.frontmatter.status, "Open");
+  assert.equal(service.tip(), tip);
+
+  const sealed = service.event("alice", id, "complete", service.tip());
+  assert.equal(sealed.doc.frontmatter.close_reason, "Success");
+  const auth = service.event("alice", id, "communicate", service.tip());
+  assert.equal(auth.doc.frontmatter.close_reason, "Authoritative");
+});

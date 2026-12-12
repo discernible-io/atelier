@@ -22,12 +22,24 @@
  * - prefixes: summary-prefix watches — `[topic]` convention on Summary lines
  * - actors:  feed commits authored by these allowlisted actor ids (any piece)
  * - mutes:   unwatch — suppress pieces that touched/owned would otherwise match
- * - push:    best-effort webhook endpoint (signed; see src/feed/push.ts)
+ * - push:    best-effort user webhook URL (signed; see src/feed/push.ts)
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../logging/logger.js";
+
+export type FeedPush = {
+  /**
+   * User wake/webhook URL (federated RODIT `webhook_url` / peer-card `- webhook:`).
+   * Prefer this name over legacy `endpoint`.
+   */
+  webhook_url?: string;
+  /** @deprecated Use `webhook_url`. Accepted on read/write for compatibility. */
+  endpoint?: string;
+  /** Force delivery mode; default = secret ? standard-webhooks : rodit. */
+  mode?: "rodit" | "standard-webhooks";
+};
 
 export type FeedWatches = {
   pieces: string[];
@@ -36,11 +48,24 @@ export type FeedWatches = {
   /** Allowlisted actor ids — include commits where git actor matches (read-path filter). */
   actors: string[];
   mutes: string[];
-  push: {
-    endpoint?: string /** F2: force the delivery mode; default = secret ? standard-webhooks : rodit */;
-    mode?: "rodit" | "standard-webhooks";
-  };
+  push: FeedPush;
 };
+
+/** Canonical user webhook URL from a push object (webhook_url wins over legacy endpoint). */
+export function pushWebhookUrl(push: FeedPush | undefined): string | undefined {
+  const url = push?.webhook_url?.trim() || push?.endpoint?.trim();
+  return url || undefined;
+}
+
+function sanitizePush(push: FeedPush | undefined): FeedPush {
+  const url = pushWebhookUrl(push);
+  return {
+    ...(url ? { webhook_url: url } : {}),
+    ...(push?.mode === "rodit" || push?.mode === "standard-webhooks"
+      ? { mode: push.mode }
+      : {}),
+  };
+}
 
 type ActorRecord = { watches: FeedWatches; hmacSecret?: string };
 
@@ -136,16 +161,11 @@ export class WatchStore {
       prefixes: sanitizeStringArray(w.prefixes),
       actors: sanitizeStringArray(w.actors),
       mutes: sanitizeStringArray(w.mutes),
-      push: {
-        ...(w.push?.endpoint ? { endpoint: w.push.endpoint } : {}),
-        ...(w.push?.mode === "rodit" || w.push?.mode === "standard-webhooks"
-          ? { mode: w.push.mode }
-          : {}),
-      },
+      push: sanitizePush(w.push),
     };
   }
 
-  /** Persist a full replacement of the actor's watch arrays + push endpoint. */
+  /** Persist a full replacement of the actor's watch arrays + push webhook URL. */
   set(actor: string, watches: FeedWatches): Promise<FeedWatches> {
     return this.mutate(() => {
       const data = this.read();
@@ -156,15 +176,7 @@ export class WatchStore {
         prefixes: sanitizeStringArray(watches.prefixes),
         actors: sanitizeStringArray(watches.actors),
         mutes: sanitizeStringArray(watches.mutes),
-        push: {
-          ...(watches.push?.endpoint
-            ? { endpoint: watches.push.endpoint }
-            : {}),
-          ...(watches.push?.mode === "rodit" ||
-          watches.push?.mode === "standard-webhooks"
-            ? { mode: watches.push.mode }
-            : {}),
-        },
+        push: sanitizePush(watches.push),
       };
       data.actors[actor] = {
         watches: clean,
@@ -206,7 +218,7 @@ export class WatchStore {
   }
 
   /**
-   * Actors armed for push from watches alone: endpoint set, or mode=rodit
+   * Actors armed for push from watches alone: webhook_url set, or mode=rodit
    * (URL may resolve from peer-card / passport). Peer-card arming is merged
    * in FeedPusher.
    */
@@ -214,7 +226,7 @@ export class WatchStore {
     return Object.entries(this.read().actors)
       .filter(([, rec]) => {
         const push = rec.watches?.push;
-        return Boolean(push?.endpoint) || push?.mode === "rodit";
+        return Boolean(pushWebhookUrl(push)) || push?.mode === "rodit";
       })
       .map(([actor]) => actor);
   }

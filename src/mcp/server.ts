@@ -1,7 +1,7 @@
 import path from "node:path";
 /**
  * MCP server — same ops as HTTP (+ skill/openapi discovery). Auth via ATELIER_MCP_*.
- * Catalog: ./catalog.ts (aligned with swagger x-mcp-tool). No run_git / breakglass.
+ * Catalog: ./catalog.ts (aligned with swagger x-mcp-tool). No run_git.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -69,7 +69,7 @@ function bootService(): {
   }
   try {
     const res = authenticate(auth, `Bearer ${key}`);
-    if (res.actor !== actor && !res.breakglass) {
+    if (res.actor !== actor) {
       logger.error("MCP actor mismatch", {
         component: "MCP",
         operation: "startup.auth",
@@ -509,7 +509,6 @@ async function main() {
           input.type,
           input.base_sha,
           input.duplicate_of,
-          false,
           input.idempotency_key,
           input.filesign
             ? {
@@ -754,11 +753,15 @@ async function main() {
       prefixes: z.array(z.string()).optional(),
       actors: z.array(z.string()).optional(),
       mutes: z.array(z.string()).optional(),
+      push_webhook_url: z.string().optional(),
+      /** @deprecated Use push_webhook_url. */
       push_endpoint: z.string().optional(),
       rotate_push_secret: z.boolean().optional(),
     },
     async (input) => {
       try {
+        const webhook =
+          input.push_webhook_url?.trim() || input.push_endpoint?.trim();
         const parsed = parseWatchesUpdate(
           service,
           {
@@ -767,9 +770,7 @@ async function main() {
             prefixes: input.prefixes,
             actors: input.actors,
             mutes: input.mutes,
-            push: input.push_endpoint
-              ? { endpoint: input.push_endpoint }
-              : undefined,
+            push: webhook ? { webhook_url: webhook } : undefined,
             rotate_push_secret: input.rotate_push_secret,
           },
           { knownActors: new Set(auth.users) },

@@ -1,7 +1,6 @@
 /**
  * MCP ↔ HTTP alignment catalog.
  * Swagger operations use `x-mcp-tool`; skill.md MCP table follows this list.
- * Break-glass stays HTTP-only (privileged key, not MCP actor).
  */
 
 export type McpCatalogEntry = {
@@ -88,13 +87,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "event",
     http: "POST /v1/work/{id}/events/{type}",
     description:
-      "Fire a work status event (complete|abandon|duplicate|communicate|unsatisfactory)",
+      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory)",
   },
   {
     name: "list_proposals",
     http: "GET /v1/proposals",
     description:
-      "List own agent proposal refs (defaults to caller; other actors require break-glass)",
+      "List own agent proposal refs (defaults to caller; cross-actor listing is forbidden)",
   },
   {
     name: "promote_proposal",
@@ -124,7 +123,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]",
+      "Set feed watches: pieces[]/teams[]/prefixes[]/actors[]/mutes[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. Ownership/claim/patch auto-subscribe covers most actor follow without actors[]",
   },
   {
     name: "attestations",

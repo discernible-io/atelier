@@ -62,3 +62,31 @@ test("teaching: complete on Closed names Open requirement", () => {
       /Closed\/Success/.test(e.message),
   );
 });
+
+test("teams may unsatisfactory from Authoritative; WORKFLOW may not", () => {
+  assert.doesNotThrow(() =>
+    assertWorkEventTransition(
+      "unsatisfactory",
+      fm({
+        kind: "team",
+        status: "Closed",
+        close_reason: "Authoritative",
+      }),
+    ),
+  );
+  assert.throws(
+    () =>
+      assertWorkEventTransition(
+        "unsatisfactory",
+        fm({
+          kind: "workflow",
+          status: "Closed",
+          close_reason: "Authoritative",
+        }),
+      ),
+    (e: unknown) =>
+      e instanceof GateError &&
+      e.code === "invalid_event" &&
+      /kind:work or kind:team/.test(e.message),
+  );
+});

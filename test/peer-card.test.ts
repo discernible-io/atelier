@@ -211,7 +211,7 @@ test("push resolve: watches override → card → passport", async () => {
     prefixes: [],
     actors: [],
     mutes: [],
-    push: { endpoint: "https://watches.example/hooks/agent" },
+    push: { webhook_url: "https://watches.example/hooks/agent" },
   });
   assert.equal(
     await pusher.resolvePushEndpoint("bob", service.listAll()),
@@ -377,6 +377,6 @@ test("push.mode persists on WatchStore", async () => {
   });
   const got = watches.get("alice");
   assert.equal(got.push.mode, "rodit");
-  assert.equal(got.push.endpoint, "https://x.example/h");
+  assert.equal(got.push.webhook_url, "https://x.example/h");
   assert.ok(watches.actorsWithPush().includes("alice"));
 });

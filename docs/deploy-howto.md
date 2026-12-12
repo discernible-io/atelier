@@ -48,10 +48,12 @@ Host runtime (default: sibling `<repo>/../atelier-app`, overridable with `APP_DI
   config/         # {development,main}.json tier defaults → bind-mounted /app/config (ro; mode 755 — API uid 1000 must read)
   certs/          # fullchain.pem, privkey.pem (nginx uid 101; mode 711)
   data/           # bind-mounted writable → /data (API uid 1000)
+  backups/        # host-local canonical.git mirrors (./scripts/backup-canonical-git.sh)
   logs/           # API logs + logs/nginx/
   nginx/          # reference only (live config is in the nginx image)
   secrets/
     secrets.env   # --env-file; never committed; mode 0600
+  deploy.env      # DOMAIN + optional BACKUP_* knobs (host-only; not in the API container)
 ```
 
 Provision once from the product repo: `./scripts/init.sh` (or `./scripts/init-atelier-app.sh`). Replace placeholder certs and secrets before the first Actions / Podman deploy. Do not version `atelier-app` secrets, certs, or data in git.
@@ -67,8 +69,7 @@ Provision once from the product repo: `./scripts/init.sh` (or `./scripts/init-at
 | `ATELIER_API_KEYS` | `actor=key`, preferred `actor=kdf=scrypt$…`, or legacy `actor=sha256:<hex>` (same actor-name rule) |
 | `ATELIER_API_KEYS_FILE` | Secrets file on the data mount |
 
-Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`, `./scripts/gen-breakglass-key.sh`. Restart the API after editing secrets.
-| `ATELIER_BREAKGLASS_KEY` | Ops maintenance (not a user class) |
+Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`. Restart the API after editing secrets.
 | `ATELIER_REQUIRE_BASE_SHA` | Default `true` on **main**; empty skip on **development** only |
 | `ATELIER_GIT_BACKEND` | `local` \| `github` \| `gitlab` |
 | `ATELIER_RODIT_AUTH_ENABLED` | `true` to enable federated `/api/login*` |
@@ -133,9 +134,13 @@ Set `DOMAIN` (and nginx `server_name` in `nginx/nginx.*.conf`) to your real host
 4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh` (defaults `APP_DIR` to `<repo>/../atelier-app`).
 5. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 
-## Break-glass CLI
+## Canonical git backups
+
+Incident copies of the bare SoT (`data/canonical.git`) live under `$APP_DIR/backups/canonical/`. The script is portable (bash + git only); retention and paths come from `$APP_DIR/deploy.env` (seeded by `init-atelier-app.sh`). No host cron/systemd unit is installed — schedule externally if you want cadence.
 
 ```bash
-NODE_ENV=development ATELIER_BREAKGLASS_KEY=... ATELIER_DATA_DIR=./data \
-  npm run breakglass -- clear-owner --id <id>
+./scripts/backup-canonical-git.sh
+./scripts/backup-canonical-git.sh --keep 14
+# BACKUP_KEEP / BACKUP_DIR / BACKUP_SOURCE in ../atelier-app/deploy.env
 ```
+

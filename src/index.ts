@@ -21,6 +21,8 @@ async function main(): Promise<void> {
 
   const store = createRepoStore(cfg);
   store.initIfNeeded();
+  // Defense in depth: initIfNeeded already clears; clear again before hook install.
+  store.clearStaleGateAllow();
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const distCli = path.join(here, "git/pre-receive-cli.js");

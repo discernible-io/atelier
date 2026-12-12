@@ -2,14 +2,16 @@
  * Shared push policy for bare-repo pre-receive hook and HTTP promote path.
  *
  * Rules:
- * - Direct pushes to main/master are denied unless the service-controlled
- *   atelier-gate.allow marker is present (env ATELIER_GATE is ignored).
+ * - Direct pushes to main/master are denied unless the one-time gate push
+ *   token in atelier-gate.allow matches ATELIER_GATE_PUSH_TOKEN (env
+ *   ATELIER_GATE is ignored; file presence alone is not enough).
  * - Agent pushes may only update refs/heads/agent/<actor>/* where <actor>
  *   matches a bound ATELIER_ACTOR (fail closed when unset).
  * - ATELIER_USERS allowlist is required and fail-closed when empty.
  * - Deletes of main are denied; foreign proposal deletes require bound actor.
  * - Non-markdown / disallowed paths in agent refs are enforced by the CLI
  *   via content-policy (not this pure policy module).
+ * - A valid gate token never authorizes non-main refs (tags, other branches).
  */
 
 export type ReceiveUpdate = {
@@ -19,12 +21,17 @@ export type ReceiveUpdate = {
 };
 
 export type PolicyEnv = {
-  /** @deprecated Ignored — gate authority is gateAllowFile only. */
+  /** @deprecated Ignored — gate authority is token-bound atelier-gate.allow. */
   ATELIER_GATE?: string;
   ATELIER_ACTOR?: string;
   ATELIER_USERS?: string;
-  /** When true, treat as gate (atelier-gate.allow marker in bare repo). */
-  gateAllowFile?: boolean;
+  /**
+   * One-time token from the gate push env. Must equal the contents of
+   * atelier-gate.allow (trimmed) to authorize main/master only.
+   */
+  ATELIER_GATE_PUSH_TOKEN?: string;
+  /** Token read from atelier-gate.allow in the bare repo (trimmed). */
+  gateAllowToken?: string;
 };
 
 const ZERO = "0000000000000000000000000000000000000000";
@@ -39,15 +46,21 @@ function parseUsers(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+function gateTokenMatches(env: PolicyEnv): boolean {
+  const fileTok = (env.gateAllowToken || "").trim();
+  const envTok = (env.ATELIER_GATE_PUSH_TOKEN || "").trim();
+  return Boolean(fileTok && envTok && fileTok === envTok);
+}
+
 export function evaluateReceiveUpdate(
   update: ReceiveUpdate,
   env: PolicyEnv,
 ): PolicyVerdict {
   const { newSha, ref } = update;
-  const isGate = env.gateAllowFile === true;
+  const isAuthorizedGatePush = gateTokenMatches(env);
 
   if (ref === "refs/heads/main" || ref === "refs/heads/master") {
-    if (!isGate) {
+    if (!isAuthorizedGatePush) {
       return {
         ok: false,
         message:
@@ -100,8 +113,6 @@ export function evaluateReceiveUpdate(
     }
     return { ok: true };
   }
-
-  if (isGate) return { ok: true };
 
   return {
     ok: false,

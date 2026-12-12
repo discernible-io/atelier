@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "start:dev": "tsx src/index.ts",
     "mcp": "tsx src/mcp/server.ts",
-    "breakglass": "tsx src/cli/breakglass.ts",
+    "hash-api-key": "tsx src/cli/hash-api-key.ts",
     "smoke": "node scripts/smoke.mjs",
     "deploy:api-suite": "node scripts/deploy-api-suite.mjs",
     "typecheck": "tsc --noEmit",

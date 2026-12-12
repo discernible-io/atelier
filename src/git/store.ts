@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { parseMembers } from "../docs/links.js";
 import { parsePiece } from "../docs/parse.js";
 import { logger } from "../logging/logger.js";
 import { type Frontmatter, GateError } from "../types.js";
@@ -16,6 +18,9 @@ import type {
   HistoryEntry,
   RepoStore,
 } from "./types.js";
+
+/** Bare-repo marker authorizing a single gate push to main (token contents). */
+export const GATE_ALLOW_FILE = "atelier-gate.allow";
 
 export type GitStoreConfig = {
   bareDir: string;
@@ -64,6 +69,7 @@ export class GitStore implements RepoStore {
   initIfNeeded(): void {
     fs.mkdirSync(this.cfg.bareDir, { recursive: true });
     fs.mkdirSync(path.dirname(this.cfg.workTree), { recursive: true });
+    this.clearStaleGateAllow();
     if (!fs.existsSync(path.join(this.cfg.bareDir, "HEAD"))) {
       runGit(["init", "--bare", this.cfg.bareDir], {});
       // default branch main
@@ -115,17 +121,48 @@ export class GitStore implements RepoStore {
     }
   }
 
-  private gitEnv(actor: string, _gate = false): NodeJS.ProcessEnv {
+  private gitEnv(
+    actor: string,
+    opts?: { gatePushToken?: string },
+  ): NodeJS.ProcessEnv {
     const name = this.cfg.authorName || "atelier-gate";
     const email = this.cfg.authorEmail || "atelier@local";
-    // Gate authority is atelier-gate.allow (withGateAllow), not ATELIER_GATE env.
-    return {
+    // Gate authority is token-bound atelier-gate.allow + ATELIER_GATE_PUSH_TOKEN.
+    const env: NodeJS.ProcessEnv = {
       GIT_AUTHOR_NAME: name,
       GIT_AUTHOR_EMAIL: email,
       GIT_COMMITTER_NAME: name,
       GIT_COMMITTER_EMAIL: email,
       ATELIER_ACTOR: actor,
     };
+    if (opts?.gatePushToken) {
+      env.ATELIER_GATE_PUSH_TOKEN = opts.gatePushToken;
+    }
+    return env;
+  }
+
+  /** Remove leftover atelier-gate.allow (crash / failed unlink). Safe at boot. */
+  clearStaleGateAllow(): void {
+    const allow = path.join(this.cfg.bareDir, GATE_ALLOW_FILE);
+    try {
+      if (fs.existsSync(allow)) {
+        fs.unlinkSync(allow);
+        logger.info("cleared stale atelier-gate.allow", {
+          component: "git",
+          operation: "store.clearStaleGateAllow",
+          sourceId: "git/store",
+          result: "success",
+        });
+      }
+    } catch (e) {
+      logger.warn("failed to clear stale atelier-gate.allow", {
+        component: "git",
+        operation: "store.clearStaleGateAllow",
+        sourceId: "git/store",
+        result: "failure",
+        resultText: e instanceof Error ? e.message : String(e),
+      });
+    }
   }
 
   tipSha(): string {
@@ -520,7 +557,7 @@ export class GitStore implements RepoStore {
       // resetting to it would resurrect deleted docs).
       runGit(["reset", "--hard", "HEAD"], {
         cwd: this.cfg.workTree,
-        env: this.gitEnv("atelier", true),
+        env: this.gitEnv("atelier"),
       });
       runGit(["clean", "-fd"], { cwd: this.cfg.workTree });
       reset = true;
@@ -626,7 +663,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
       ["merge", "--no-ff", "-m", `${message}\n\nActor: ${actor}`, proposalSha],
       {
         cwd: this.cfg.workTree,
-        env: this.gitEnv(actor, true),
+        env: this.gitEnv(actor),
       },
     );
     this.assertPromotedDocs(actor, tipBeforeMerge);
@@ -710,18 +747,21 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
           `promoted ${p} failed parse: ${msg}`,
         );
       }
+      let baseRaw: string | null = null;
       let baseFm: Frontmatter | null = null;
       if (baseSha) {
         try {
-          const baseRaw = runGit(["show", `${baseSha}:${p}`], {
+          baseRaw = runGit(["show", `${baseSha}:${p}`], {
             cwd: this.cfg.workTree,
           });
           baseFm = parsePiece(p, baseRaw).frontmatter;
         } catch {
+          baseRaw = null;
           baseFm = null;
         }
       }
       assertFrontmatterProvenance(actor, fm, baseFm);
+      assertPromotedBody(actor, p, raw, baseRaw);
     }
 
     const byId = new Map<string, string>();
@@ -746,9 +786,9 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     }
   }
 
-  private withGateAllow<T>(fn: () => T): T {
-    const allow = path.join(this.cfg.bareDir, "atelier-gate.allow");
-    fs.writeFileSync(allow, `${Date.now()}\n`, "utf8");
+  private withGateAllow<T>(token: string, fn: () => T): T {
+    const allow = path.join(this.cfg.bareDir, GATE_ALLOW_FILE);
+    fs.writeFileSync(allow, `${token}\n`, "utf8");
     try {
       return fn();
     } finally {
@@ -761,10 +801,11 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
   }
 
   private pushMain(actor: string): void {
-    this.withGateAllow(() => {
+    const token = randomBytes(32).toString("hex");
+    this.withGateAllow(token, () => {
       runGit(["push", "-u", "origin", "HEAD:main"], {
         cwd: this.cfg.workTree,
-        env: this.gitEnv(actor, true),
+        env: this.gitEnv(actor, { gatePushToken: token }),
       });
     });
   }
@@ -779,7 +820,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     const msg = `${message}\n\nActor: ${actor}${trailer ? `\n${trailer}` : ""}`;
     runGit(["commit", "-m", msg], {
       cwd: this.cfg.workTree,
-      env: this.gitEnv(actor, true),
+      env: this.gitEnv(actor),
     });
     runGit(["branch", "-M", "main"], { cwd: this.cfg.workTree });
     this.pushMain(actor);
@@ -808,6 +849,76 @@ export function createLocalStore(cfg: GitStoreConfig): GitStore {
 
 function eventKey(e: { at: string; by: string; type: string }): string {
   return `${e.at}|${e.by}|${e.type}`;
+}
+
+/**
+ * Promoted markdown bodies must not rewrite another principal's content.
+ * Teams: only adding `- member: <promoter>` is allowed without owning the team.
+ * Work (and other team body edits): promoter must own the pre-merge piece.
+ */
+export function assertPromotedBody(
+  actor: string,
+  relPath: string,
+  raw: string,
+  baseRaw: string | null,
+): void {
+  if (baseRaw === null) {
+    // New file in the proposal — frontmatter provenance already constrains owner.
+    return;
+  }
+  const next = parsePiece(relPath, raw);
+  const base = parsePiece(relPath, baseRaw);
+  const bodyChanged =
+    next.body.summary !== base.body.summary ||
+    next.body.successCriteria !== base.body.successCriteria ||
+    next.body.notes !== base.body.notes ||
+    next.body.links !== base.body.links;
+  if (!bodyChanged) return;
+
+  if (relPath.startsWith("teams/")) {
+    const baseMembers = new Set(parseMembers(base.body.links));
+    const nextMembers = parseMembers(next.body.links);
+    const added = nextMembers.filter((m) => !baseMembers.has(m));
+    const removed = [...baseMembers].filter((m) => !nextMembers.includes(m));
+    const nonMemberBodyChanged =
+      next.body.summary !== base.body.summary ||
+      next.body.successCriteria !== base.body.successCriteria ||
+      next.body.notes !== base.body.notes;
+    // Strip member lines and compare remaining Links (inspired/etc.).
+    const stripMembers = (links: string) =>
+      links
+        .split(/\r?\n/)
+        .map((l) => l.trimEnd())
+        .filter((l) => l.trim() && !/^-\s*member\s*:/i.test(l.trim()))
+        .join("\n");
+    const otherLinksChanged =
+      stripMembers(next.body.links) !== stripMembers(base.body.links);
+
+    const selfJoinOnly =
+      removed.length === 0 &&
+      added.length === 1 &&
+      added[0] === actor &&
+      !nonMemberBodyChanged &&
+      !otherLinksChanged;
+    if (selfJoinOnly) return;
+
+    const owner = base.frontmatter.owner;
+    if (owner && owner === actor) return;
+    throw new GateError(
+      "forbidden",
+      `promoted ${relPath}: body/membership changes must be a self-join (- member: ${actor}) or owned by the promoter`,
+      403,
+    );
+  }
+
+  const owner = base.frontmatter.owner;
+  if (owner && owner === actor) return;
+  if (!owner && next.frontmatter.owner === actor) return;
+  throw new GateError(
+    "forbidden",
+    `promoted ${relPath}: cannot rewrite body of a piece not owned by ${actor}`,
+    403,
+  );
 }
 
 /** Promoted frontmatter must be attributable to the promoting actor. */

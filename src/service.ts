@@ -304,6 +304,17 @@ export class AtelierService {
   }
 
   /**
+   * Cross-piece Links writes (inspired / duplicated_by) require edit rights on
+   * the target piece — not only the caller's piece (CC-0005).
+   */
+  private assertCanWriteReciprocal(
+    actor: string,
+    target: AtelierPiece,
+  ): void {
+    assertCanAct(actor, target, "edit");
+  }
+
+  /**
    * Multi-replica readiness: if this process's worktree lags the shared SoT
    * (bare HEAD / origin), sync once then rebuild. Warm path is one tip compare.
    */
@@ -910,7 +921,7 @@ export class AtelierService {
               : f.approved_by
             : fm.approved_by;
         if (f.approved_by !== undefined) {
-          assertApprovedByActor(actor, nextApproved, false);
+          assertApprovedByActor(actor, nextApproved);
           if (nextApproved) this.assertActors(nextApproved);
         }
         const nextOwner = f.owner !== undefined ? f.owner : fm.owner;
@@ -1053,6 +1064,7 @@ export class AtelierService {
             );
           }
           const target = this.get(step.duplicate_of);
+          this.assertCanWriteReciprocal(actor, target);
           fm.status = "Closed";
           fm.close_reason = "Duplicated";
           fm.duplicate_of = step.duplicate_of;
@@ -1766,6 +1778,7 @@ export class AtelierService {
 
     if (fm.inspired_by) {
       const parent = this.get(fm.inspired_by);
+      this.assertCanWriteReciprocal(actor, parent);
       changes.push({
         path: parent.path,
         content: appendReciprocalLink(parent, "inspired", id),
@@ -1978,7 +1991,6 @@ export class AtelierService {
   patch(
     actor: string,
     input: PatchWorkInput,
-    breakglass = false,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const idemRequest = idempotencyFingerprint(input);
     const cached = this.idempotencyReplay<ReturnType<AtelierService["patch"]>>(
@@ -1990,7 +2002,7 @@ export class AtelierService {
 
     const base_sha = this.requireBaseSha(input.base_sha);
     this.store.syncAndCheck(base_sha);
-    if (!breakglass) this.assertActors(actor);
+    this.assertActors(actor);
     // Nickname `beneficiary` is not allowlisted; owner may be actor or team id.
     this.assertOwnerPrincipal(input.owner);
     if (input.links !== undefined && typeof input.links !== "string") {
@@ -2016,7 +2028,7 @@ export class AtelierService {
       );
     }
 
-    if (!breakglass) {
+    {
       const onlyOwnerAndDue =
         input.owner === actor &&
         input.due_date &&
@@ -2126,7 +2138,6 @@ export class AtelierService {
     // become an empty-content write. Whole-field emptying of non-empty
     // content requires confirm_empty.
     if (
-      !breakglass &&
       input.confirm_empty !== true &&
       ((input.notes === "" && doc.body.notes) ||
         (input.summary === "" && doc.body.summary))
@@ -2145,7 +2156,7 @@ export class AtelierService {
           : input.approved_by
         : doc.frontmatter.approved_by;
     if (input.approved_by !== undefined) {
-      assertApprovedByActor(actor, nextApprovedBy, breakglass);
+      assertApprovedByActor(actor, nextApprovedBy);
       if (nextApprovedBy) this.assertActors(nextApprovedBy);
     }
     const nextOwner =
@@ -2191,7 +2202,7 @@ export class AtelierService {
       { fm: doc.frontmatter, body: doc.body },
     );
 
-    if (!breakglass && !doc.frontmatter.owner) {
+    if (!doc.frontmatter.owner) {
       if (input.owner && input.owner !== actor) {
         throw new GateError("not_owner", "can only claim to self", 403);
       }
@@ -2203,7 +2214,6 @@ export class AtelierService {
     // Owner takeover via patch: the incoming owner must be a team member
     // (same rule as claim; team-id owners and the system team exempt).
     if (
-      !breakglass &&
       fm.owner &&
       fm.owner !== doc.frontmatter.owner &&
       !this.findTeam(fm.owner)
@@ -2257,16 +2267,19 @@ export class AtelierService {
       if (oldInspired) {
         try {
           const oldParent = this.get(oldInspired);
+          this.assertCanWriteReciprocal(actor, oldParent);
           changes.push({
             path: oldParent.path,
             content: removeReciprocalLink(oldParent, "inspired", fm.id),
           });
-        } catch {
+        } catch (e) {
+          if (e instanceof GateError && e.code === "not_owner") throw e;
           /* parent may be gone */
         }
       }
       if (newInspired) {
         const parent = this.get(newInspired);
+        this.assertCanWriteReciprocal(actor, parent);
         changes.push({
           path: parent.path,
           content: appendReciprocalLink(parent, "inspired", fm.id),
@@ -2329,7 +2342,6 @@ export class AtelierService {
     type: string,
     base_sha: string,
     duplicate_of?: string,
-    breakglass = false,
     idempotency_key?: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
     if_match?: string,
@@ -2353,7 +2365,7 @@ export class AtelierService {
 
     const shaIn = this.requireBaseSha(base_sha);
     this.store.syncAndCheck(shaIn);
-    if (!breakglass) this.assertActors(actor);
+    this.assertActors(actor);
 
     const doc = this.get(id);
     this.checkContentFreshness(doc, if_match);
@@ -2366,15 +2378,13 @@ export class AtelierService {
         doc.frontmatter.beneficiary,
         this.opts.auth,
       );
-      if (!breakglass) {
-        assertCanAct(
-          actor,
-          doc,
-          "event_unsatisfactory",
-          beneficiaryActor ? [beneficiaryActor] : [],
-        );
-      }
-    } else if (!breakglass) {
+      assertCanAct(
+        actor,
+        doc,
+        "event_unsatisfactory",
+        beneficiaryActor ? [beneficiaryActor] : [],
+      );
+    } else {
       assertCanAct(actor, doc, "event_owner");
     }
     assertWorkEventTransition(eventType, doc.frontmatter);
@@ -2415,6 +2425,7 @@ export class AtelierService {
         ev.duplicate_of = duplicate_of;
         {
           const target = this.get(duplicate_of);
+          this.assertCanWriteReciprocal(actor, target);
           changes.push({
             path: target.path,
             content: appendReciprocalLink(target, "duplicated_by", fm.id),
@@ -2467,35 +2478,6 @@ export class AtelierService {
     return result;
   }
 
-  /** Break-glass: clear or transfer owner without being the owner. */
-  breakglassPatch(input: {
-    id: string;
-    owner?: string;
-    due_date?: string | null;
-    base_sha: string;
-    clear_owner?: boolean;
-    /** N5: allowlisted actor to attribute the release to (events[].by). */
-    acting_actor?: string;
-  }): { doc: AtelierPiece; sha: string; warnings: string[] } {
-    const patch: PatchWorkInput = {
-      id: input.id,
-      base_sha: input.base_sha,
-      owner: input.clear_owner ? "" : input.owner,
-      due_date: input.due_date,
-    };
-    if (input.clear_owner) {
-      patch.due_date = input.due_date !== undefined ? input.due_date : null;
-    }
-    // Attribute the release to the acting actor when provided (allowlisted);
-    // recorded in the piece's events[] so ownership releases are auditable.
-    let actor = "breakglass";
-    if (input.acting_actor) {
-      this.assertActors(input.acting_actor);
-      actor = input.acting_actor;
-    }
-    return this.patch(actor, patch, true);
-  }
-
   promoteProposal(
     actor: string,
     ref: string,
@@ -2526,7 +2508,7 @@ export class AtelierService {
   /** Boot-seeded scratch team — probes land here, not on live docs. */
   static readonly SANDBOX_TEAM_ID = "sandbox";
 
-  /** Teams and WORKFLOW are normative pieces (Closed/Authoritative). */
+  /** WORKFLOW (and freshly seeded teams) are Closed/Authoritative. */
   private static isAuthoritativeClosed(fm: Frontmatter): boolean {
     return fm.status === "Closed" && fm.close_reason === "Authoritative";
   }
@@ -2681,8 +2663,9 @@ export class AtelierService {
       );
     }
 
-    // 3. Normative team repair (own commit): teams Closed/Authoritative;
-    //    orphaned owners → gate.
+    // 3. Team repair (own commit): orphaned owners → gate; fill due_date when
+    //    already Authoritative. Do NOT re-seal Open/Success/Abandoned teams —
+    //    unsatisfactory reopen is intentional and survives boot.
     const repairChanges: { path: string; content: string }[] = [];
     const repairReasons: string[] = [];
     for (const doc of this.listAll()) {
@@ -2695,16 +2678,16 @@ export class AtelierService {
         continue; // fresh system team queued above
       }
       const orphan = this.repairOrphanedTeamOwner(doc.frontmatter);
-      const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
-        orphan.fm,
-      );
       const needsDue =
         AtelierService.isAuthoritativeClosed(orphan.fm) && !orphan.fm.due_date;
-      if (!orphan.repaired && !needsAuthoritative && !needsDue) continue;
-      const fm = AtelierService.asAuthoritativeClosed({
+      if (!orphan.repaired && !needsDue) continue;
+      const fm: Frontmatter = {
         ...orphan.fm,
         rodit_id: this.stableRoditId(orphan.fm),
-      });
+        ...(needsDue
+          ? { due_date: orphan.fm.due_date || AUTHORITATIVE_DUE_DATE }
+          : {}),
+      };
       repairChanges.push({
         path: doc.path,
         content: renderPiece(fm, doc.body),
@@ -2713,9 +2696,6 @@ export class AtelierService {
         repairReasons.push(
           `reassign orphaned team ${doc.frontmatter.id} owner to ${AtelierService.SYSTEM_TEAM_ID}`,
         );
-      }
-      if (needsAuthoritative) {
-        repairReasons.push(`close team ${doc.frontmatter.id} as Authoritative`);
       }
       if (needsDue) {
         repairReasons.push(

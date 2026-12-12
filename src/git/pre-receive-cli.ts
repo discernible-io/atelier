@@ -14,11 +14,14 @@ function gitDir(): string {
   return process.env.GIT_DIR || process.cwd();
 }
 
-function gateAllowFilePresent(): boolean {
+/** Read one-time token from atelier-gate.allow (empty if missing). */
+function readGateAllowToken(): string {
   try {
-    return fs.existsSync(path.join(gitDir(), "atelier-gate.allow"));
+    const p = path.join(gitDir(), "atelier-gate.allow");
+    if (!fs.existsSync(p)) return "";
+    return fs.readFileSync(p, "utf8").trim();
   } catch {
-    return false;
+    return "";
   }
 }
 
@@ -45,7 +48,8 @@ const updates = parsePreReceiveStdin(input);
 const verdict = evaluateReceiveBatch(updates, {
   ATELIER_ACTOR: process.env.ATELIER_ACTOR,
   ATELIER_USERS: loadUsersAllowlist(),
-  gateAllowFile: gateAllowFilePresent(),
+  ATELIER_GATE_PUSH_TOKEN: process.env.ATELIER_GATE_PUSH_TOKEN,
+  gateAllowToken: readGateAllowToken(),
 });
 
 if (!verdict.ok) {

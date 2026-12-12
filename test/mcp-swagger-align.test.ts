@@ -74,7 +74,6 @@ test("skill markdown lists every MCP tool", () => {
   for (const name of mcpToolNames()) {
     assert.match(md, new RegExp(`\`${name}\``));
   }
-  assert.match(md, /break-glass/i);
   assert.match(md, /filter\/sort/i);
   assert.match(md, /due_before/);
   assert.match(md, /`list` accepts the same query fields/);

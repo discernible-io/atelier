@@ -139,14 +139,12 @@ export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (!fm.team) throw new GateError("invalid_piece", "team is required");
 }
 
-/** Owner may set approved_by only to their own actor id (or clear). Break-glass may set any. */
+/** Owner may set approved_by only to their own actor id (or clear). */
 export function assertApprovedByActor(
   actor: string,
   approved_by: string | null,
-  breakglass = false,
 ): void {
   if (approved_by === null) return;
-  if (breakglass) return;
   if (approved_by !== actor) {
     throw new GateError(
       "forbidden",

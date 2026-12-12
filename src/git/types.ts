@@ -26,6 +26,8 @@ export type CommitLogEntry = {
 export interface RepoStore {
   readonly bareDir: string;
   initIfNeeded(): void;
+  /** Remove leftover atelier-gate.allow from a crashed gate push. */
+  clearStaleGateAllow(): void;
   tipSha(): string;
   /**
    * Shared SoT tip for multi-replica readiness: bare HEAD (local) or

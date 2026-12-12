@@ -446,7 +446,7 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
   // Watch PUTs are full-replacement: keep the team watch across updates.
   const pushCfg = {
     teams: ["atelier"],
-    push: { endpoint: `http://127.0.0.1:${port}/hook` },
+    push: { webhook_url: `http://127.0.0.1:${port}/hook` },
   };
 
   // Bob configures push without a secret → tail must never send unsigned.
@@ -563,7 +563,7 @@ test("push tail: federated actors use deliverRodit, not Standard Webhooks HMAC",
 
   const pushCfg = {
     teams: ["atelier"],
-    push: { endpoint: "https://openclaw.example/hooks/agent" },
+    push: { webhook_url: "https://openclaw.example/hooks/agent" },
   };
   const peerAuth = { authorization: "Bearer peer-key" };
   const w = await api("PUT", "/v1/feed/watches", pushCfg, peerAuth);
@@ -627,7 +627,7 @@ test("real-time push: onCommit delivers within the interval, not at it", async (
       "/v1/feed/watches",
       {
         teams: ["atelier"],
-        push: { endpoint: `http://127.0.0.1:${port}/rt` },
+        push: { webhook_url: `http://127.0.0.1:${port}/rt` },
         rotate_push_secret: true,
       },
       bobAuth,

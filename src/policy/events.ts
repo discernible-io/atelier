@@ -15,17 +15,18 @@ export function docStateLabel(fm: Frontmatter): string {
 }
 
 /**
- * State-machine guard for work-piece status events (HTTP + transact).
+ * State-machine guard for work/team status events (HTTP + transact).
+ * WORKFLOW stays normative-only (boot-sealed); agents do not fire events on it.
  * Messages state the rule and the piece's current state.
  */
 export function assertWorkEventTransition(
   eventType: FireableEventType,
   fm: Frontmatter,
 ): void {
-  if (fm.kind !== "work") {
+  if (fm.kind !== "work" && fm.kind !== "team") {
     throw new GateError(
       "invalid_event",
-      "status events apply only to kind:work pieces (use team/work create paths for other kinds)",
+      "status events apply only to kind:work or kind:team pieces (WORKFLOW is gate-sealed)",
       400,
     );
   }

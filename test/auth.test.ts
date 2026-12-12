@@ -78,15 +78,12 @@ test("scrypt hashes use unique salts", () => {
   assert.notEqual(a, b);
 });
 
-test("breakglass", () => {
+test("unknown bearer is rejected", () => {
   const cfg = authConfigFromParts({
     users: ["alice"],
     apiKeysRaw: "alice=a",
-    breakglassKey: "ops",
   });
-  const r = authenticate(cfg, "Bearer ops");
-  assert.equal(r.breakglass, true);
-  assert.equal(r.actor, "breakglass");
+  assert.throws(() => authenticate(cfg, "Bearer ops"), GateError);
 });
 
 test("actor allowlist", () => {
@@ -209,7 +206,7 @@ test("authenticateSync defers JWT to rodit when enabled", () => {
 });
 
 test("API key still wins over JWT-shaped token", () => {
-  // Unlikely in practice; documents order: breakglass → api key → rodit.
+  // Unlikely in practice; documents order: api key → rodit.
   const cfg = authConfigFromParts({
     users: ["alice"],
     apiKeysRaw: "alice=a.b.c",

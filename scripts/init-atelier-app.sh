@@ -18,10 +18,10 @@ Seeds the host runtime tree (default: <repo>/../atelier-app) expected by:
 
 Creates (without overwriting existing files unless --overwrite):
   - config/{development,main}.json + custom-environment-variables.json
-  - deploy.env (DOMAIN=… for local Podman health / Host)
+  - deploy.env (DOMAIN=… + backup knobs for backup-canonical-git.sh)
   - secrets/secrets.env (from docs/secrets.env.example)
   - certs/fullchain.pem / privkey.pem (placeholders — replace before TLS deploy)
-  - data/ logs/nginx/ nginx/ directories
+  - data/ backups/canonical/ logs/nginx/ nginx/ directories
 
 Prefer ./scripts/init.sh for first-time practitioner setup (.env + npm + this tree).
 EOF
@@ -99,7 +99,7 @@ write_file_if_missing_or_overwrite() {
 echo "==> APP_DIR: $APP_DIR"
 echo "==> Mode: dry-run=$DRY_RUN overwrite=$OVERWRITE"
 
-mkdir_p "${APP_DIR}/"{certs,config,data,logs,nginx,secrets}
+mkdir_p "${APP_DIR}/"{certs,config,data,backups/canonical,logs,nginx,secrets}
 
 # --- config/ (deployment tier defaults; bind-mounted to /app/config in the API container) ---
 for f in custom-environment-variables.json development.json main.json; do
@@ -132,13 +132,43 @@ write_file_if_missing_or_overwrite "$PRIVKEY_FILE" 0600 "" \
 mkdir_p "${APP_DIR}/data"
 mkdir_p "${APP_DIR}/logs/nginx"
 
-# --- deploy.env (host-only; sourced by deploy-local-podman.sh) ---
+# --- deploy.env (host-only; sourced by deploy-local-podman.sh + backup-canonical-git.sh) ---
 write_file_if_missing_or_overwrite "${APP_DIR}/deploy.env" 0600 "" "$(cat <<'EOF'
 # Host deploy knobs for ./scripts/deploy-local-podman.sh (sourced when present).
 # Not loaded into the API container — secrets stay in secrets/secrets.env.
 DOMAIN=domain-not-set.example.com
+
+# Canonical git backups (./scripts/backup-canonical-git.sh). Relative paths resolve
+# under this atelier-app tree. Uncomment to override defaults.
+# BACKUP_SOURCE=data/canonical.git
+# BACKUP_DIR=backups/canonical
+# BACKUP_KEEP=7
 EOF
 )"
+
+# If deploy.env already existed without backup knobs, append a commented block once.
+ensure_backup_knobs_in_deploy_env() {
+  local path="${APP_DIR}/deploy.env"
+  [[ -f "$path" ]] || return 0
+  if grep -q 'BACKUP_KEEP\|backup-canonical-git' "$path" 2>/dev/null; then
+    return 0
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] append backup knobs to $path"
+    return 0
+  fi
+  cat >>"$path" <<'EOF'
+
+# Canonical git backups (./scripts/backup-canonical-git.sh). Relative paths resolve
+# under this atelier-app tree. Uncomment to override defaults.
+# BACKUP_SOURCE=data/canonical.git
+# BACKUP_DIR=backups/canonical
+# BACKUP_KEEP=7
+EOF
+  echo "appended backup knobs: $path"
+}
+
+ensure_backup_knobs_in_deploy_env
 
 cat <<EOF
 ==> Initialized (placeholders created where missing).
@@ -152,5 +182,8 @@ To use this for deploy:
    (set SECURITY_OPTIONS_SESSION_SECRET when Rodit login is enabled)
 4) Then run:
    ./scripts/deploy-local-podman.sh
+
+Canonical git incident backups (host-local under ${APP_DIR}/backups/canonical):
+  ./scripts/backup-canonical-git.sh
 EOF
 

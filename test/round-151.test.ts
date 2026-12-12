@@ -22,7 +22,6 @@ async function setup() {
   const auth = authConfigFromParts({
     users,
     apiKeysRaw: users.map((u) => `${u}=${u}-dev-key`).join(","),
-    breakglassKey: "test-bg-key",
   });
   const service = new AtelierService(store, {
     requireBaseSha: true,
@@ -44,7 +43,7 @@ async function setup() {
     const res = await fetch(`${base}${p}`, {
       method,
       headers: {
-        authorization: `Bearer ${actor === "breakglass" ? "test-bg-key" : `${actor}-dev-key`}`,
+        authorization: `Bearer ${actor}-dev-key`,
         "content-type": "application/json",
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -314,18 +313,15 @@ test("N5: owner-clears record the acting actor", async () => {
   });
   service.claim("bob", work.doc.frontmatter.id, "2099-01-01", service.tip());
 
-  // Break-glass clear, attributed to the operator account.
-  // (1.6.0: the HTTP breakglass endpoint is removed — operator override
-  // runs on the host via the CLI/service; attribution still recorded.)
-  const bg = service.breakglassPatch({
+  service.patch("bob", {
     id: work.doc.frontmatter.id,
-    clear_owner: true,
-    acting_actor: "carol",
+    owner: "",
+    due_date: null,
     base_sha: service.tip(),
   });
   const after = service.get(work.doc.frontmatter.id);
   assert.equal(after.frontmatter.owner, "");
   const last = after.frontmatter.events[after.frontmatter.events.length - 1];
   assert.equal(last.type, "patch");
-  assert.equal(last.by, "carol");
+  assert.equal(last.by, "bob");
 });

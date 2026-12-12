@@ -22,7 +22,6 @@ function setup() {
   const auth = authConfigFromParts({
     users,
     apiKeysRaw: users.map((u) => `${u}=${u}-dev-key`).join(","),
-    breakglassKey: "bg-key",
   });
   const service = new AtelierService(store, {
     requireBaseSha: true,
@@ -424,7 +423,7 @@ test("1.7.2: the push outcomes ledger SURVIVES idle ticks (wipe regression)", as
     prefixes: [],
     actors: [],
     mutes: [],
-    push: { endpoint: `http://127.0.0.1:${port}/hook` }, // loopback exception
+    push: { webhook_url: `http://127.0.0.1:${port}/hook` }, // loopback exception
   });
   await watches.rotateSecret("alice");
 
@@ -589,17 +588,13 @@ test("1.7.4: former-owner auto-subscribe fires on operator handovers (PATCH path
   const id = w.doc.frontmatter.id;
   service.claim("alice", id, "2099-01-01", service.tip());
 
-  // Operator override hands the piece to bob (breakglass handover path).
-  service.patch(
-    "breakglass",
-    {
-      id,
-      base_sha: service.tip(),
-      owner: "bob",
-      due_date: "2099-02-02",
-    },
-    true,
-  );
+  // Owner handover to bob (PATCH owner transfer).
+  service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    owner: "bob",
+    due_date: "2099-02-02",
+  });
 
   // The subscription is fire-and-forget (the write path never blocks on
   // watches) — give the async mutate a beat, then check.

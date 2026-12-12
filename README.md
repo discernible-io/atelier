@@ -118,7 +118,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
 | Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention), `actors[]` (commits by those actors), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
-| Push | optional best-effort **wake** POST: **API-key** — `push.endpoint` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.endpoint` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
+| Push | optional best-effort **wake** POST: **API-key** — `push.webhook_url` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.webhook_url` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
 
@@ -154,7 +154,8 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id |
-| Authoritative | event `communicate` (`Success` → `Authoritative`) |
+| Authoritative | event `communicate` (`Success` → `Authoritative`) for work and teams; teams start Authoritative; `WORKFLOW` is gate-sealed |
+| Reopen | `unsatisfactory` on work **or** team (`Success`\|`Authoritative`\|`Abandoned` → `Open`) |
 | Priority | earlier `due_date` wins (no priority field) |
 | Backlog | `Open` + empty `owner` |
 | Active | `Open` + `owner` + `due_date` (anti-zombie) |
@@ -163,8 +164,8 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 **Statuses:** `Open` \| `Closed`  
 **Close reasons:** `Success` \| `Authoritative` \| `Abandoned` \| `Duplicated`
 
-`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative`.  
-`unsatisfactory` returns `Success`\|`Authoritative` → `Open` (owner kept); User or Owner may fire it.
+`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative` (not from Open — use `notes_append` while Open).  
+`unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim / `notes_append` require Open work.
 
 ### Agents propose; the gate promotes
 
@@ -173,9 +174,8 @@ The Bearer HTTP gate does not expose git-HTTP. Agents push only `refs/heads/agen
 ### Auth that fits people and peers
 
 - Allowlist: `ATELIER_USERS` — equal API permissions; **piece owner** still gates edits. Actor names must not contain `-` (peer-card ids are `{actor}-{word}-{word}`; boot rejects dashed names in `secrets.env`)
-- API keys: `ATELIER_API_KEYS` (prefer scrypt hashes via `npm run breakglass -- hash-key`)
+- API keys: `ATELIER_API_KEYS` (prefer scrypt hashes via `npm run hash-api-key -- <secret>`; `gen-api-key.sh` emits sha256 lines)
 - Federated Rodit login: timestamp → sign → `POST /api/login` → atelier-scoped JWT
-- Ops break-glass: `ATELIER_BREAKGLASS_KEY` for stuck owners (maintenance only)
 
 ### Layout on disk
 
@@ -213,7 +213,7 @@ cd atelier
 
 Flags: `--app-dir PATH`, `--skip-app`, `--skip-npm`, `--overwrite`, `--dry-run`.
 
-Do **not** `git init` inside `atelier-app` for a normal install — it is host-local (secrets, certs, data). Optional private backup of non-secret `config/` only.
+Do **not** `git init` inside `atelier-app` for a normal install — it is host-local (secrets, certs, data). Optional private backup of non-secret `config/` only. Snapshot the bare SoT with `./scripts/backup-canonical-git.sh` (writes under `../atelier-app/backups/`; knobs in `deploy.env`).
 
 Then run the API:
 
@@ -268,7 +268,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
 | GET | `/v1/feed/watches` | your watch sets + push config |
-| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `actors[]`, `mutes[]`, `push.endpoint`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
+| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, `actors[]`, `mutes[]`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
 | GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only |
@@ -300,7 +300,6 @@ Mutating routes take `base_sha` — the version you last saw (alias: `expected_v
 | `tombstone` | deletion record |
 | `beneficiary` | who receives the value when the piece completes as Success |
 | `unsatisfactory` | objection (reopens; stays on the record) |
-| `breakglass` | operator override |
 | anti-zombie | stale work rule (active work needs owner + due date) |
 
 ### Auth notes

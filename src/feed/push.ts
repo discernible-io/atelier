@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommitLogEntry, RepoStore } from "../git/types.js";
 import { logger } from "../logging/logger.js";
-import type { WatchStore } from "../store/watches.js";
+import { type WatchStore, pushWebhookUrl } from "../store/watches.js";
 import type { AtelierPiece } from "../types.js";
 /**
  * Best-effort push delivery for the change feed.
@@ -29,6 +29,7 @@ import type { AtelierPiece } from "../types.js";
  */
 import {
   actorsWithOpenPeerCard,
+  assertPushUrlResolvesPublic,
   isAllowedPushUrl,
   peerCardWebhookUrl,
 } from "./peer-card.js";
@@ -148,7 +149,7 @@ export class FeedPusher {
   ) {}
 
   /**
-   * Resolve push URL: watches.endpoint → peer-card `- webhook:` → passport.
+   * Resolve user webhook URL: watches.push.webhook_url → peer-card `- webhook:` → passport.
    * Returns undefined when nothing resolvable / URL fails https policy.
    */
   async resolvePushEndpoint(
@@ -157,7 +158,7 @@ export class FeedPusher {
   ): Promise<string | undefined> {
     const rec = this.deps.watches.get(actor);
     const candidates: (string | undefined)[] = [
-      rec.push.endpoint,
+      pushWebhookUrl(rec.push),
       peerCardWebhookUrl(pieces, actor),
     ];
     if (this.deps.lookupPassportWebhook) {
@@ -396,7 +397,13 @@ export class FeedPusher {
   /** F2: delivery mode resolution — watch-level override wins; default = secret ? webhooks : rodit. */
   private deliveryMode(
     actor: string,
-    rec: { push: { mode?: "rodit" | "standard-webhooks"; endpoint?: string } },
+    rec: {
+      push: {
+        mode?: "rodit" | "standard-webhooks";
+        webhook_url?: string;
+        endpoint?: string;
+      };
+    },
     secret: string | undefined,
   ): "standard-webhooks" | "rodit" | null {
     if (rec.push.mode) return rec.push.mode;
@@ -530,6 +537,18 @@ export class FeedPusher {
     let lastError = "";
     let lastCause: PushOutcome["causeCode"] = "network";
     let lastPeer: string | undefined;
+    try {
+      await assertPushUrlResolvesPublic(endpoint);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return {
+        actor,
+        endpoint,
+        ...sentCount(0),
+        error: msg,
+        causeCode: "network",
+      };
+    }
     // Bounded retry with backoff (1s/4s): transient failures (network /
     // timeout / 5xx) get up to 3 attempts; 4xx never retries.
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -537,12 +556,35 @@ export class FeedPusher {
         await new Promise((r) => setTimeout(r, attempt === 1 ? 1000 : 4000));
       }
       try {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers,
-          body,
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+        let current = endpoint;
+        let res: Response | undefined;
+        for (let hop = 0; hop < 3; hop++) {
+          res = await fetch(current, {
+            method: "POST",
+            headers,
+            body,
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (res.status >= 300 && res.status < 400) {
+            const loc = res.headers.get("location");
+            if (!loc) {
+              lastError = `redirect without location (${res.status})`;
+              lastCause = "http_4xx";
+              break;
+            }
+            const next = new URL(loc, current).href;
+            await assertPushUrlResolvesPublic(next);
+            current = next;
+            continue;
+          }
+          break;
+        }
+        if (!res) {
+          lastCause = "network";
+          lastError = lastError || "no response";
+          continue;
+        }
         if (res.ok) {
           logger.info("Feed push sent", {
             component: "feed",

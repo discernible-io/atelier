@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import { isActorPrefixedId } from "../ids/words.js";
 /**
  * Peer-card helpers: `{actor}-{word}-{word}` pieces that document live peer
@@ -98,17 +99,98 @@ export function normalizePassportWebhookUrl(
   }
 }
 
-/** https-only (loopback http excepted) — same policy as watches.push.endpoint. */
+/** Loopback hosts allowed for http:// (operator/dev receivers). */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "127.0.0.1" || h === "localhost" || h === "::1";
+}
+
+/**
+ * True when an IPv4/IPv6 literal is non-global (RFC1918, link-local, ULA,
+ * loopback, multicast, unspecified, CGNAT).
+ */
+export function isNonGlobalIp(ip: string): boolean {
+  const v = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (v === "::" || v === "::1") return true;
+  if (v.includes(":")) {
+    // IPv6: fc00::/7 ULA, fe80::/10 link-local, ff00::/8 multicast, ::ffff:mapped
+    if (v.startsWith("fc") || v.startsWith("fd")) return true;
+    if (v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb"))
+      return true;
+    if (v.startsWith("ff")) return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+    if (mapped) return isNonGlobalIp(mapped[1]);
+    return false;
+  }
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(v);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+const BLOCKED_PUSH_HOSTS = new Set([
+  "metadata.google.internal",
+  "metadata.google",
+  "instance-data",
+]);
+
+/**
+ * https-only (loopback http excepted). Rejects literal private/link-local IPs
+ * and known metadata hostnames. DNS→private is re-checked at deliver time.
+ */
 export function isAllowedPushUrl(endpoint: string): boolean {
   if (!/^https?:\/\//i.test(endpoint)) return false;
-  let host = "";
+  let u: URL;
   try {
-    host = new URL(endpoint).hostname;
+    u = new URL(endpoint);
   } catch {
     return false;
   }
-  const loopback =
-    host === "127.0.0.1" || host === "localhost" || host === "::1";
+  const host = u.hostname;
+  const loopback = isLoopbackHost(host);
   if (!/^https:\/\//i.test(endpoint) && !loopback) return false;
+  if (BLOCKED_PUSH_HOSTS.has(host.toLowerCase())) return false;
+  // Literal IP in the URL — block non-global (except explicit loopback exception).
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) {
+    if (loopback) return true;
+    if (isNonGlobalIp(host)) return false;
+  }
   return true;
+}
+
+/**
+ * Resolve hostname and reject if any address is non-global (unless loopback
+ * exception for http receivers). Call at deliver time to close DNS rebinding.
+ */
+export async function assertPushUrlResolvesPublic(
+  endpoint: string,
+): Promise<void> {
+  if (!isAllowedPushUrl(endpoint)) {
+    throw new Error(`push URL rejected by policy: ${endpoint}`);
+  }
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    throw new Error(`invalid push URL: ${endpoint}`);
+  }
+  if (isLoopbackHost(u.hostname)) return;
+  const results = await dns.lookup(u.hostname, { all: true, verbatim: true });
+  if (!results.length) {
+    throw new Error(`push URL host did not resolve: ${u.hostname}`);
+  }
+  for (const r of results) {
+    if (isNonGlobalIp(r.address)) {
+      throw new Error(
+        `push URL resolves to non-public address ${r.address} (${u.hostname})`,
+      );
+    }
+  }
 }

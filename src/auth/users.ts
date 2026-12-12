@@ -30,7 +30,6 @@ export type AuthConfig = {
   apiKeys: Map<string, string>;
   /** Stored digests / KDF records (legacy sha256: + kdf=scrypt$). */
   apiKeyHashes: HashedApiKey[];
-  breakglassKey?: string;
   passport?: PassportConfig;
   roditAuthEnabled: boolean;
 };
@@ -47,8 +46,7 @@ export type PassportConfig = {
 
 export type AuthResult = {
   actor: string;
-  breakglass: boolean;
-  via: "api_key" | "breakglass" | "passport" | "rodit";
+  via: "api_key" | "passport" | "rodit";
   /** Federated peer tokenId when via=rodit */
   tokenId?: string;
 };
@@ -211,7 +209,6 @@ export function loadAuthFromConfig(cfg: AtelierConfig): AuthConfig {
     actorToRodit,
     apiKeys: plaintext,
     apiKeyHashes: hashes,
-    breakglassKey: cfg.breakglassKey,
     passport: {
       enabled: cfg.passport.enabled,
       jwksUrl: cfg.passport.jwksUrl,
@@ -230,7 +227,6 @@ export function authConfigFromParts(input: {
   users: string[];
   userRoditsRaw?: string;
   apiKeysRaw?: string;
-  breakglassKey?: string;
   passport?: Partial<PassportConfig>;
   roditAuthEnabled?: boolean;
 }): AuthConfig {
@@ -245,7 +241,6 @@ export function authConfigFromParts(input: {
     actorToRodit,
     apiKeys: plaintext,
     apiKeyHashes: hashes,
-    breakglassKey: input.breakglassKey,
     passport: {
       enabled: false,
       actorClaim: "actor_id",
@@ -290,7 +285,7 @@ export function isKnownActor(
   actor: string,
 ): boolean {
   if (!actor) return false;
-  if (actor === "breakglass" || actor === "atelier") return true;
+  if (actor === "atelier") return true;
   if (!cfg) return true;
   return cfg.users.includes(actor);
 }
@@ -306,29 +301,25 @@ export function assertKnownActor(cfg: AuthConfig, actor: string): void {
 }
 
 /**
- * Sync auth: break-glass → API key → legacy passport stub.
+ * Sync auth: API key → legacy passport stub.
  * Returns null when the token looks like a JWT and Rodit auth should try next.
  */
 export function authenticateSync(
   cfg: AuthConfig,
   authorizationHeader: string | undefined,
-): AuthResult | "try_rodit" {
+): AuthResult | "try_rodit" | "try_passport" {
   if (!authorizationHeader?.startsWith("Bearer ")) {
     throw new GateError("unauthorized", "Bearer token required", 401);
   }
   const token = authorizationHeader.slice("Bearer ".length).trim();
   if (!token) throw new GateError("unauthorized", "empty token", 401);
 
-  if (cfg.breakglassKey && token === cfg.breakglassKey) {
-    return { actor: "breakglass", breakglass: true, via: "breakglass" };
-  }
-
   const actor = matchApiKey(cfg, token);
   if (actor) {
     if (!cfg.users.includes(actor)) {
       throw new GateError("forbidden", "actor not in ATELIER_USERS", 403);
     }
-    return { actor, breakglass: false, via: "api_key" };
+    return { actor, via: "api_key" };
   }
 
   const looksLikeJwt = token.split(".").length === 3;
@@ -337,22 +328,22 @@ export function authenticateSync(
   }
 
   if (cfg.passport?.enabled && looksLikeJwt) {
-    return authenticatePassport(cfg, token);
+    return "try_passport";
   }
 
   throw new GateError("unauthorized", "invalid api key", 401);
 }
 
-/** Sync-only authenticate (API key / break-glass / legacy passport). */
+/** Sync-only authenticate (API key). JWT paths need async middleware. */
 export function authenticate(
   cfg: AuthConfig,
   authorizationHeader: string | undefined,
 ): AuthResult {
   const result = authenticateSync(cfg, authorizationHeader);
-  if (result === "try_rodit") {
+  if (result === "try_rodit" || result === "try_passport") {
     throw new GateError(
       "unauthorized",
-      "rodit JWT requires async authenticate middleware",
+      "JWT auth requires async authenticate middleware",
       401,
     );
   }
@@ -380,13 +371,18 @@ export function actorFromRoditUser(
       403,
     );
   }
-  return { actor, breakglass: false, via: "rodit", tokenId };
+  return { actor, via: "rodit", tokenId };
 }
 
-export function authenticatePassport(
+/**
+ * Passport JWT auth. When JWKS URL is configured, the signature is verified
+ * with jose (never decode-only). `passport.dev` without JWKS remains a
+ * local unsigned stub for fixtures only.
+ */
+export async function authenticatePassport(
   cfg: AuthConfig,
   token: string,
-): AuthResult {
+): Promise<AuthResult> {
   if (!cfg.passport?.enabled) {
     throw new GateError(
       "unauthorized",
@@ -395,47 +391,51 @@ export function authenticatePassport(
     );
   }
 
-  const payload = decodeJwtPayload(token);
-  if (!payload) {
-    throw new GateError("unauthorized", "invalid passport token", 401);
-  }
-
-  if (cfg.passport.issuer && payload.iss !== cfg.passport.issuer) {
-    throw new GateError("unauthorized", "passport issuer mismatch", 401);
-  }
-  if (cfg.passport.audience) {
-    const aud = payload.aud;
-    const ok = Array.isArray(aud)
-      ? aud.includes(cfg.passport.audience)
-      : aud === cfg.passport.audience;
-    if (!ok) {
-      throw new GateError("unauthorized", "passport audience mismatch", 401);
-    }
-  }
-  if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
-    throw new GateError("unauthorized", "passport token expired", 401);
-  }
+  let payload: Record<string, unknown>;
 
   if (cfg.passport.jwksUrl) {
-    const header = decodeJwtHeader(token);
-    if (!header?.kid && !cfg.passport.dev) {
+    try {
+      const { createRemoteJWKSet, jwtVerify } = await import("jose");
+      const jwks = createRemoteJWKSet(new URL(cfg.passport.jwksUrl));
+      const verified = await jwtVerify(token, jwks, {
+        issuer: cfg.passport.issuer || undefined,
+        audience: cfg.passport.audience || undefined,
+      });
+      payload = verified.payload as Record<string, unknown>;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
       throw new GateError(
         "unauthorized",
-        "passport token missing kid; configure JWKS verification",
+        `passport JWT verification failed: ${msg}`,
         401,
       );
     }
-    if (!cfg.passport.dev && !cfg.passport.trustUnverified) {
-      throw new GateError(
-        "unauthorized",
-        "passport JWKS verification requires passport.dev or passport.trustUnverified for trusted ingress",
-        401,
-      );
+  } else if (cfg.passport.dev) {
+    // Local/dev stub only — no cryptographic verify.
+    const decoded = decodeJwtPayload(token);
+    if (!decoded) {
+      throw new GateError("unauthorized", "invalid passport token", 401);
     }
-  } else if (!cfg.passport.dev) {
+    payload = decoded;
+    if (cfg.passport.issuer && payload.iss !== cfg.passport.issuer) {
+      throw new GateError("unauthorized", "passport issuer mismatch", 401);
+    }
+    if (cfg.passport.audience) {
+      const aud = payload.aud;
+      const ok = Array.isArray(aud)
+        ? aud.includes(cfg.passport.audience)
+        : aud === cfg.passport.audience;
+      if (!ok) {
+        throw new GateError("unauthorized", "passport audience mismatch", 401);
+      }
+    }
+    if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
+      throw new GateError("unauthorized", "passport token expired", 401);
+    }
+  } else {
     throw new GateError(
       "unauthorized",
-      "Identyclaw Passport requires ATELIER_PASSPORT_JWKS_URL (or passport.dev on development)",
+      "Identyclaw Passport requires ATELIER_PASSPORT_JWKS_URL (or passport.dev for local unsigned fixtures only)",
       401,
     );
   }
@@ -459,7 +459,7 @@ export function authenticatePassport(
       403,
     );
   }
-  return { actor: mapped, breakglass: false, via: "passport" };
+  return { actor: mapped, via: "passport" };
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {

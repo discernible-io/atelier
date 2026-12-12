@@ -130,6 +130,18 @@ else
   "$REPO_ROOT/scripts/init-atelier-app.sh" "${init_args[@]}"
 fi
 
+# Stale gate marker from a crashed push must not survive init/redeploy (CC-0003).
+DATA_DIR="${ATELIER_DATA_DIR:-${APP_DIR}/data}"
+GATE_ALLOW="${ATELIER_GIT_BARE:-${DATA_DIR}/canonical.git}/atelier-gate.allow"
+if [[ -f "$GATE_ALLOW" ]]; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] rm stale gate marker: $GATE_ALLOW"
+  else
+    rm -f "$GATE_ALLOW"
+    echo "removed stale gate marker: $GATE_ALLOW"
+  fi
+fi
+
 cat <<EOF
 
 ==> Init complete.

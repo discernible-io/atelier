@@ -32,7 +32,6 @@ before(async () => {
   const auth = authConfigFromParts({
     users: ["alice", "bob"],
     apiKeysRaw: `alice=${key},bob=bob-dev-key`,
-    breakglassKey: "ops-secret",
   });
   service = new AtelierService(store, {
     requireBaseSha: true,
@@ -522,7 +521,6 @@ test("health and openapi", async () => {
   assert.equal(spec.openapi, "3.0.3");
   assert.equal(spec.paths["/health"].get["x-access-level"], "public");
   assert.equal(spec.paths["/v1/tip"].get["x-access-level"], "authenticated");
-  // 1.6.0: breakglass HTTP endpoint removed — operator override is host CLI.
   // Privileged OpenAPI scope scheme removed; only BearerAuth remains.
   assert.equal(spec.paths["/v1/ops/breakglass"], undefined);
   assert.equal(spec.paths["/v1/views/{name}"], undefined);

@@ -38,7 +38,6 @@ export type AtelierConfig = {
   userRodits: string;
   apiKeys: string;
   apiKeysFile?: string;
-  breakglassKey?: string;
   github: {
     token?: string;
     repo?: string;
@@ -87,7 +86,7 @@ export type AtelierConfig = {
 type RawBag = Record<string, unknown>;
 
 const SENSITIVE_RE =
-  /password|secret|token|private|basic_auth|credential|api_key|privkey|authorization|api_keys|breakglass/i;
+  /password|secret|token|private|basic_auth|credential|api_key|privkey|authorization|api_keys/i;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -280,8 +279,6 @@ export function loadConfig(
     userRodits: asString(reader.get("ATELIER_USER_RODITS", "")),
     apiKeys: asString(reader.get("ATELIER_API_KEYS", "")),
     apiKeysFile: asString(reader.get("ATELIER_API_KEYS_FILE", "")) || undefined,
-    breakglassKey:
-      asString(reader.get("ATELIER_BREAKGLASS_KEY", "")) || undefined,
     github: {
       token: asString(reader.get("ATELIER_GITHUB_TOKEN", "")) || undefined,
       repo: asString(reader.get("ATELIER_GITHUB_REPO", "")) || undefined,
