@@ -15,7 +15,7 @@ export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
     "Release (PATCH owner→empty) clears `beneficiary` only when it names the former owner (`alice` / `Nickname (alice)`); third-party Success recipients are preserved. Same-PATCH `beneficiary` still wins.",
   ],
   "1.9.2": [
-    "Release (PATCH owner→empty) preserves `beneficiary` — no longer auto-cleared. Clear explicitly with `beneficiary: \"\"` (owner while releasing, or team beneficiary-only PATCH on unowned Open).",
+    'Release (PATCH owner→empty) preserves `beneficiary` — no longer auto-cleared. Clear explicitly with `beneficiary: ""` (owner while releasing, or team beneficiary-only PATCH on unowned Open).',
   ],
   "1.9.1": [
     "Filesign F2/F3 (sweat-foyer-value): before tweetnacl verify, gate validates `filesign.agentSig` (64 bytes) and `filesign.publicKey` (32 bytes) as base64url/base64 — `INVALID_SIGNATURE` names the failing field and expected encoding/length (no more opaque `bad signature size`).",
