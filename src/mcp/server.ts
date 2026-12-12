@@ -172,7 +172,7 @@ async function main() {
         .enum(["Success", "Authoritative", "Abandoned", "Duplicated", ""])
         .optional(),
       team: z.string().optional(),
-      user: z.string().optional(),
+      beneficiary: z.string().optional(),
       rodit_id: z.string().optional(),
       approved_by: z.string().optional(),
       due_date: z.string().optional(),
@@ -300,7 +300,7 @@ async function main() {
     desc("create_team", "Create team"),
     {
       name: z.string(),
-      user: z.string(),
+      beneficiary: z.string(),
       summary: z.string(),
       success_criteria: z.string(),
       base_sha: z.string(),
@@ -311,7 +311,7 @@ async function main() {
       try {
         const out = service.createTeam(actor, {
           name: input.name,
-          user: input.user,
+          beneficiary: input.beneficiary,
           summary: input.summary,
           successCriteria: input.success_criteria,
           base_sha: input.base_sha,
@@ -346,7 +346,7 @@ async function main() {
     "create_work",
     desc("create_work", "Create work"),
     {
-      user: z.string(),
+      beneficiary: z.string(),
       team: z.string(),
       summary: z.string(),
       success_criteria: z.string(),
@@ -365,7 +365,7 @@ async function main() {
     async (input) => {
       try {
         const out = service.createWork(actor, {
-          user: input.user,
+          beneficiary: input.beneficiary,
           team: input.team,
           summary: input.summary,
           successCriteria: input.success_criteria,
@@ -433,7 +433,7 @@ async function main() {
       id: z.string(),
       base_sha: z.string(),
       owner: z.string().optional(),
-      user: z.string().optional(),
+      beneficiary: z.string().optional(),
       team: z.string().optional(),
       due_date: z.string().nullable().optional(),
       time: z.string().nullable().optional(),
@@ -452,7 +452,7 @@ async function main() {
           id: input.id,
           base_sha: input.base_sha,
           owner: input.owner,
-          user: input.user,
+          beneficiary: input.beneficiary,
           team: input.team,
           due_date: input.due_date,
           time: input.time,
@@ -598,7 +598,7 @@ async function main() {
           duplicate_of: z.string().optional(),
           text: z.string().optional(),
           // Flat op-level keys (HTTP parity); nested fields wins on conflict.
-          user: z.string().optional(),
+          beneficiary: z.string().optional(),
           team: z.string().optional(),
           summary: z.string().optional(),
           success_criteria: z.string().optional(),
@@ -625,7 +625,7 @@ async function main() {
               ? {
                   fields: {
                     owner: f.owner as string | undefined,
-                    user: f.user as string | undefined,
+                    beneficiary: f.beneficiary as string | undefined,
                     team: f.team as string | undefined,
                     due_date: f.due_date as string | null | undefined,
                     time: f.time as string | null | undefined,
@@ -649,7 +649,9 @@ async function main() {
             duplicate_of: o.duplicate_of,
             text: o.text,
             // Flat keys pass through for batchOpFields (HTTP parity).
-            ...(o.user !== undefined ? { user: o.user } : {}),
+            ...(o.beneficiary !== undefined
+              ? { beneficiary: o.beneficiary }
+              : {}),
             ...(o.team !== undefined ? { team: o.team } : {}),
             ...(o.summary !== undefined ? { summary: o.summary } : {}),
             ...(o.success_criteria !== undefined

@@ -148,7 +148,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
-| Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Nickname / baton | `user` (freeform; not allowlisted). Required while owned; release clears it unless set in the same PATCH; team may baton-only PATCH on unowned Open |
+| Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it unless set in the same PATCH; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
 | Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
 | Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
@@ -266,14 +266,14 @@ Mutating routes take `base_sha` — the version you last saw (alias: `expected_v
 | `transact` / `batch` | several changes, one commit |
 | `filesign` / `attestations` | signature / signed-by record |
 | `tombstone` | deletion record |
-| `user` (baton) | responsibility — who is responsible next |
+| `beneficiary` | who receives the value when the piece completes as Success |
 | `unsatisfactory` | objection (reopens; stays on the record) |
 | `breakglass` | operator override |
 | anti-zombie | stale work rule (active work needs owner + due date) |
 
 ### Auth notes
 
-- Document `user` is a **freeform nickname** and optional **results baton** (who should get outcomes); trailing `(actorId)` or an exact allowlisted id resolves the holder for auto-watch on `complete`/`communicate`. ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
+- Document `beneficiary` is who receives Success outcomes (freeform nickname); trailing `(actorId)` or an exact allowlisted id resolves auto-subscribe on register (and again on `complete`/`communicate`). ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
 - Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
 - Claim → set yourself as `owner` **and** a `due_date` (takeover allowed; **team members only** — self-join first; system team `atelier` exempt; edit stays owner-gated). `POST /v1/work` `team` is optional — defaults to `atelier` (zero-ceremony simple work).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`

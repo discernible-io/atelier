@@ -107,11 +107,13 @@ export function assertAntiZombie(fm: Frontmatter): void {
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (fm.kind !== "work") return;
-  // `user` (results baton) is required while owned. Unowned Open backlog may
-  // have an empty baton — release clears it so the UI cannot show a stale
-  // assignee (stays-crib-skirt).
-  if (fm.owner && !fm.user) {
-    throw new GateError("invalid_piece", "user is required when owner is set");
+  // Beneficiary is required while owned. Unowned Open backlog may have an
+  // empty beneficiary — release clears it (stays-crib-skirt).
+  if (fm.owner && !fm.beneficiary) {
+    throw new GateError(
+      "invalid_piece",
+      "beneficiary is required when owner is set",
+    );
   }
   if (!fm.team) throw new GateError("invalid_piece", "team is required");
 }
@@ -139,17 +141,17 @@ export type AuthzAction =
   | "event_owner"
   | "event_unsatisfactory"
   | "notes_append"
-  | "edit_baton_unowned";
+  | "edit_beneficiary_unowned";
 
 /**
  * Owner-gated edits with carve-outs:
  * - claim_self: any allowlisted actor may take ownership of work
  * - owner == actor: edit / owner events
  * - empty owner (non-claim): reject — claim first
- * - unsatisfactory: owner, user, or an id in `allow` (the service passes the
- *   baton holder resolved from the freeform `user` — "Nickname (actorId)")
- * - edit_baton_unowned: owner or team members may set/clear `user` on unowned
- *   Open pieces (stays-crib-skirt — release left the baton locked)
+ * - unsatisfactory: owner, beneficiary, or an id in `allow` (resolved from
+ *   freeform beneficiary — "Nickname (actorId)")
+ * - edit_beneficiary_unowned: team members may set/clear `beneficiary` on
+ *   unowned Open pieces (stays-crib-skirt)
  */
 export function assertCanAct(
   actor: string,
@@ -157,30 +159,31 @@ export function assertCanAct(
   action: AuthzAction,
   allow: string[] = [],
 ): void {
-  const { owner, user } = doc.frontmatter;
+  const { owner, beneficiary } = doc.frontmatter;
 
   if (action === "claim_self") {
     return;
   }
 
   if (action === "event_unsatisfactory") {
-    if (actor === owner || actor === user || allow.includes(actor)) return;
+    if (actor === owner || actor === beneficiary || allow.includes(actor))
+      return;
     throw new GateError(
       "not_owner",
-      "only owner, user (or the baton holder resolved from user) may fire unsatisfactory",
+      "only owner, beneficiary (or the actor resolved from beneficiary) may fire unsatisfactory",
       403,
     );
   }
 
-  if (action === "notes_append" || action === "edit_baton_unowned") {
-    // Team-member carve-out: append notes, or set/clear the results baton on
+  if (action === "notes_append" || action === "edit_beneficiary_unowned") {
+    // Team-member carve-out: append notes, or set/clear beneficiary on
     // unowned Open pieces (content edits stay owner-gated).
     if (actor === owner || allow.includes(actor)) return;
     throw new GateError(
       "not_owner",
       action === "notes_append"
         ? "notes_append: only the owner or team members may append to an Open piece (join the team first; system team atelier is exempt)"
-        : "user on unowned Open pieces: only team members may set or clear the baton (join the team first; system team atelier is exempt)",
+        : "beneficiary on unowned Open pieces: only team members may set or clear it (join the team first; system team atelier is exempt)",
       403,
     );
   }

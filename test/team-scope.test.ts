@@ -44,7 +44,7 @@ test("T1: work without team defaults to the membership-exempt system team", () =
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     summary: "zero ceremony",
     successCriteria: "sc",
     base_sha: service.tip(),
@@ -67,14 +67,14 @@ test("T1: non-member claim rejected; join (self-service) then claim works", () =
   service.ensureWorkflowMirror("atelier", "");
   const team = service.createTeam("alice", {
     name: "Scoped team",
-    user: "alice",
+    beneficiary: "alice",
     summary: "s",
     successCriteria: "sc",
     base_sha: service.tip(),
   });
   const teamId = team.doc.frontmatter.id;
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: teamId,
     summary: "team work",
     successCriteria: "sc",

@@ -127,7 +127,7 @@ test("parseWebhookLink", () => {
 
 test("create peer_card: id prefix, owner self, webhook line, one Open", async () => {
   const created = await api("POST", "/v1/work", {
-    user: "Alice",
+    beneficiary: "Alice",
     summary: "[peer] Alice live config",
     success_criteria: "Documents live bases/ports; webhook for wake",
     peer_card: true,
@@ -149,7 +149,7 @@ test("create peer_card: id prefix, owner self, webhook line, one Open", async ()
   assert.match(piece.links, /webhook:/i);
 
   const dup = await api("POST", "/v1/work", {
-    user: "Alice",
+    beneficiary: "Alice",
     summary: "[peer] again",
     success_criteria: "no",
     peer_card: true,
@@ -164,7 +164,7 @@ test("push resolve: watches override → card → passport", async () => {
     "POST",
     "/v1/work",
     {
-      user: "Bob",
+      beneficiary: "Bob",
       summary: "[peer] Bob",
       success_criteria: "sc",
       peer_card: true,

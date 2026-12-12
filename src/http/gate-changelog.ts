@@ -11,6 +11,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.0": [
+    "BREAKING: piece field `user` renamed to `beneficiary` (who receives Success outcomes). Create/PATCH/batch/MCP/list filter+sort use `beneficiary`; sending `user` → 400 INVALID_FIELD with teaching text. YAML dual-read: legacy `user` still parses; writes emit only `beneficiary`.",
+    "Beneficiary auto-subscribe on register (create/PATCH when resolvable via allowlisted id or Nickname (actorId)); previous resolved actor is unwatched on clear/change. complete/communicate subscribe remains. Docs drop “baton”.",
+    "Release still clears beneficiary unless set in the same PATCH; team may beneficiary-only PATCH on unowned Open (stays-crib-skirt).",
+  ],
   "1.8.2": [
     "stays-crib-skirt: releasing ownership (PATCH owner→empty) clears `user` (results baton) unless the same PATCH sets `user` explicitly — stops stale/retired actors showing as assignees on unowned Open pieces. Empty `user` allowed when unowned; still required when owned. Team members may baton-only PATCH `{ user }` on unowned Open pieces (clear or retarget without claim).",
   ],

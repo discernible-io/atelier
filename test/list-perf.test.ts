@@ -49,7 +49,7 @@ test("listPage paginates with total/truncated; omit limit returns all", () => {
   let tip = service.tip();
   for (let i = 0; i < 3; i++) {
     const out = service.createWork("alice", {
-      user: "alice",
+      beneficiary: "alice",
       summary: `perf piece ${i}`,
       successCriteria: "done",
       base_sha: tip,
@@ -92,7 +92,7 @@ test("inventory reused across listAll/memberIndex/listBroken for same tip", () =
 test("pieceWarnings stale_claim from events without git history", () => {
   const tip = service.tip();
   const created = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     owner: "alice",
     due_date: "2099-01-01",
     summary: "stale claim specimen",
@@ -112,7 +112,7 @@ test("pieceWarnings stale_claim from events without git history", () => {
 test("get is O(1) via byId; revOfPath caches", () => {
   const tip = service.tip();
   const created = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     summary: "rev cache specimen",
     successCriteria: "done",
     base_sha: tip,
@@ -132,7 +132,7 @@ test("sync-if-behind: second worktree sees sibling writes", () => {
   const before = twin.service.listAll().map((d) => d.frontmatter.id);
   const tip = service.tip();
   const created = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     summary: "replica visible piece",
     successCriteria: "done",
     base_sha: tip,

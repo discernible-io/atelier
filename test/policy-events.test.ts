@@ -13,7 +13,7 @@ function fm(
     close_reason: null,
     rodit_id: "alice",
     owner: "alice",
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     due_date: "2099-01-01",
     time: null,

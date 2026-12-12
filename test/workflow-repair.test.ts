@@ -44,7 +44,7 @@ kind: workflow
 status: Open
 close_reason: null
 owner: atelier
-user: atelier
+beneficiary: atelier
 team: atelier
 due_date: null
 approved_by: null
@@ -116,7 +116,7 @@ test("ensureWorkflowMirror closes Open teams as Authoritative", () => {
   service.ensureWorkflowMirror("atelier", service.tip());
   const created = service.createTeam("alice", {
     name: "open-squad",
-    user: "alice",
+    beneficiary: "alice",
     summary: "Squad",
     successCriteria: "ship",
     base_sha: service.tip(),
@@ -132,7 +132,7 @@ status: Open
 close_reason: null
 rodit_id: alice
 owner: alice
-user: alice
+beneficiary: alice
 team: LEGACYTEAM
 due_date: null
 approved_by: null
@@ -176,7 +176,7 @@ status: Closed
 close_reason: Authoritative
 rodit_id: retired-not-in-users
 owner: retired-not-in-users
-user: retired-not-in-users
+beneficiary: retired-not-in-users
 team: ORPHTEAM
 due_date: null
 approved_by: null

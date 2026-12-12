@@ -143,7 +143,12 @@ export function normalizeFrontmatter(
           : (close as CloseReason),
     rodit_id,
     owner,
-    user: asString(data.user),
+    // 1.9.0: beneficiary replaces user; dual-read legacy YAML `user`.
+    beneficiary: asString(
+      data.beneficiary !== undefined && data.beneficiary !== null
+        ? data.beneficiary
+        : data.user,
+    ),
     team: asString(data.team),
     due_date: asNullableString(data.due_date),
     time: asNullableString(data.time),
@@ -175,7 +180,7 @@ export function renderPiece(frontmatter: Frontmatter, body: PieceBody): string {
     close_reason: frontmatter.close_reason ?? null,
     rodit_id: frontmatter.rodit_id ?? "",
     owner: frontmatter.owner ?? "",
-    user: frontmatter.user ?? "",
+    beneficiary: frontmatter.beneficiary ?? "",
     team: frontmatter.team ?? "",
     due_date: frontmatter.due_date ?? null,
     time: frontmatter.time ?? null,

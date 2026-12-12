@@ -85,7 +85,7 @@ test("batch: flat op-level keys accepted (fields wrapper optional)", async () =>
     ops: [
       {
         op: "create_work",
-        user: "alice",
+        beneficiary: "alice",
         summary: "flat shape",
         success_criteria: "no fields wrapper needed",
       },
@@ -107,7 +107,7 @@ test("#25: unknown fields named in ignored[], batch rejects them outright", asyn
 
   // Hard surface (1.6.0): unknown fields are rejected BY NAME.
   const r = await call("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     success_criteria: "sc",
@@ -125,7 +125,7 @@ test("#25: unknown fields named in ignored[], batch rejects them outright", asyn
     ops: [
       {
         op: "create_work",
-        user: "alice",
+        beneficiary: "alice",
         summary: "s",
         success_criteria: "sc",
         bogus: 1,
@@ -147,7 +147,7 @@ test("#25: watches PUT that would wipe everything requires confirm_wipe", async 
 
   // A piece that exists in THIS store to watch.
   const seeded = await call("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "watchable",
     success_criteria: "sc",
@@ -190,7 +190,7 @@ test("historical reads: ?at= reads as-of a commit; diff between commits", async 
   service.ensureWorkflowMirror("atelier", "");
   const tip = (await call("GET", "/v1/tip")).json.sha;
   const created = await call("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "version one",
     success_criteria: "sc",
@@ -238,13 +238,13 @@ test("N1: list rows flag team_gated for unclaimable work", async () => {
   service.ensureWorkflowMirror("atelier", "");
   const team = await call("POST", "/v1/teams", {
     name: "gated",
-    user: "alice",
+    beneficiary: "alice",
     summary: "s",
     success_criteria: "sc",
     base_sha: (await call("GET", "/v1/tip")).json.sha,
   });
   const work = await call("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: team.json.piece.id,
     summary: "team work",
     success_criteria: "sc",
@@ -281,7 +281,7 @@ test("N2: custody_only flags claims that ended without a patch", async () => {
   const { service } = await setup();
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -303,7 +303,7 @@ test("N5: owner-clears record the acting actor", async () => {
   cleanupFn = cleanup;
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",

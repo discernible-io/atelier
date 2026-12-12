@@ -43,11 +43,11 @@ function freshRoot() {
   if (!tmpRoot) tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "scs-root-"));
 }
 
-test("release clears user baton unless explicitly kept", () => {
+test("release clears beneficiary unless explicitly kept", () => {
   freshRoot();
   const { service } = setup();
   const created = service.createWork("alice", {
-    user: "Alice (alice)",
+    beneficiary: "Alice (alice)",
     team: "atelier",
     summary: "owned then released",
     successCriteria: "sc",
@@ -55,7 +55,7 @@ test("release clears user baton unless explicitly kept", () => {
     owner: "alice",
     due_date: "2099-01-01",
   });
-  assert.equal(created.doc.frontmatter.user, "Alice (alice)");
+  assert.equal(created.doc.frontmatter.beneficiary, "Alice (alice)");
 
   const released = service.patch("alice", {
     id: created.doc.frontmatter.id,
@@ -64,17 +64,17 @@ test("release clears user baton unless explicitly kept", () => {
     base_sha: service.tip(),
   });
   assert.equal(released.doc.frontmatter.owner, "");
-  assert.equal(released.doc.frontmatter.user, "");
+  assert.equal(released.doc.frontmatter.beneficiary, "");
   assert.equal(released.doc.frontmatter.due_date, null);
 });
 
-test("release can keep baton when user is set in the same PATCH", () => {
+test("release can keep beneficiary when beneficiary is set in the same PATCH", () => {
   freshRoot();
   const { service } = setup();
   const created = service.createWork("alice", {
-    user: "Alice (alice)",
+    beneficiary: "Alice (alice)",
     team: "atelier",
-    summary: "release with baton handoff",
+    summary: "release with beneficiary handoff",
     successCriteria: "sc",
     base_sha: service.tip(),
     owner: "alice",
@@ -84,36 +84,36 @@ test("release can keep baton when user is set in the same PATCH", () => {
     id: created.doc.frontmatter.id,
     owner: "",
     due_date: null,
-    user: "Bob (bob)",
+    beneficiary: "Bob (bob)",
     base_sha: service.tip(),
   });
   assert.equal(released.doc.frontmatter.owner, "");
-  assert.equal(released.doc.frontmatter.user, "Bob (bob)");
+  assert.equal(released.doc.frontmatter.beneficiary, "Bob (bob)");
 });
 
-test("team member may clear stale baton on unowned Open piece", () => {
+test("team member may clear stale beneficiary on unowned Open piece", () => {
   freshRoot();
   const { service } = setup();
   const created = service.createWork("alice", {
-    user: "stale-actor",
+    beneficiary: "stale-actor",
     team: "atelier",
-    summary: "already unowned with stale baton",
+    summary: "already unowned with stale beneficiary",
     successCriteria: "sc",
     base_sha: service.tip(),
   });
   assert.equal(created.doc.frontmatter.owner, "");
-  assert.equal(created.doc.frontmatter.user, "stale-actor");
+  assert.equal(created.doc.frontmatter.beneficiary, "stale-actor");
 
   const cleared = service.patch("bob", {
     id: created.doc.frontmatter.id,
-    user: "",
+    beneficiary: "",
     base_sha: service.tip(),
   });
   assert.equal(cleared.doc.frontmatter.owner, "");
-  assert.equal(cleared.doc.frontmatter.user, "");
+  assert.equal(cleared.doc.frontmatter.beneficiary, "");
 });
 
-test("unowned empty user allowed; owned empty user rejected", () => {
+test("unowned empty beneficiary allowed; owned empty beneficiary rejected", () => {
   const base: Frontmatter = {
     id: "x",
     kind: "work",
@@ -121,7 +121,7 @@ test("unowned empty user allowed; owned empty user rejected", () => {
     close_reason: null,
     rodit_id: "alice",
     owner: "",
-    user: "",
+    beneficiary: "",
     team: "atelier",
     due_date: null,
     time: null,
@@ -136,6 +136,6 @@ test("unowned empty user allowed; owned empty user rejected", () => {
     (e: unknown) =>
       e instanceof GateError &&
       e.code === "invalid_piece" &&
-      /user is required when owner is set/.test(e.message),
+      /beneficiary is required when owner is set/.test(e.message),
   );
 });

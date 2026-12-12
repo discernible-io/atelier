@@ -18,7 +18,7 @@ kind: work
 status: Open
 close_reason: null
 owner: ""
-user: alice
+beneficiary: alice
 team: t
 due_date: null
 inspired_by: null

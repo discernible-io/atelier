@@ -49,6 +49,7 @@ import {
   newActorPrefixedId,
   newDocId,
 } from "./ids/words.js";
+import { resolveBeneficiaryActor } from "./policy/beneficiary.js";
 import {
   duplicateCreateWarnings,
   normalizeSummaryForMatch,
@@ -76,7 +77,6 @@ import {
   sortByDueDateAsc,
   staleClaimWarning,
 } from "./policy/rules.js";
-import { resolveBatonActor } from "./policy/user-baton.js";
 import {
   checkWorkflowDrift,
   formatWorkflowMirrorNotes,
@@ -99,12 +99,12 @@ export type ServiceOptions = {
   allowMissingTeamBootstrap?: boolean;
   /** Durable idempotency directory on the data mount. */
   idempotencyDir?: string;
-  /** Optional feed watches — baton auto-subscribe on complete/communicate. */
+  /** Optional feed watches — beneficiary auto-subscribe on register / complete. */
   watches?: WatchStore;
 };
 
 export type CreateWorkInput = {
-  user: string;
+  beneficiary: string;
   /** Optional — defaults to the membership-exempt system team (id "atelier"). */
   team?: string;
   owner?: string;
@@ -143,7 +143,7 @@ export type BatchOp = {
   text?: string;
   fields?: Partial<PatchWorkInput> & Partial<CreateWorkInput>;
   /** Flat field shape (equivalent to fields; `fields` wins on conflict). */
-  user?: string;
+  beneficiary?: string;
   team?: string;
   summary?: string;
   success_criteria?: string;
@@ -164,7 +164,7 @@ const BATCH_OP_KEYS = new Set([
   "duplicate_of",
   "text",
   "fields",
-  "user",
+  "beneficiary",
   "team",
   "summary",
   "success_criteria",
@@ -197,7 +197,7 @@ function batchOpFields(
   op: BatchOp,
 ): Partial<PatchWorkInput> & Partial<CreateWorkInput> {
   const flat = {
-    ...(op.user !== undefined ? { user: op.user } : {}),
+    ...(op.beneficiary !== undefined ? { beneficiary: op.beneficiary } : {}),
     ...(op.team !== undefined ? { team: op.team } : {}),
     ...(op.summary !== undefined ? { summary: op.summary } : {}),
     ...(op.success_criteria !== undefined
@@ -227,7 +227,7 @@ export type PatchWorkInput = {
   /** Required confirmation when a whole-field write would EMPTY non-empty content. */
   confirm_empty?: boolean;
   owner?: string;
-  user?: string;
+  beneficiary?: string;
   team?: string;
   due_date?: string | null;
   /** Optional HH:MM (24h); meaning is caller-defined. */
@@ -595,7 +595,7 @@ export class AtelierService {
       const shaIn = this.requireBaseSha(base_sha);
       this.store.syncAndCheck(shaIn);
       const built = this.buildNewWork(actor, {
-        user: f.user ?? "",
+        beneficiary: f.beneficiary ?? "",
         team: f.team,
         owner: f.owner,
         due_date: f.due_date ?? null,
@@ -641,12 +641,17 @@ export class AtelierService {
         trailer,
       );
       const updated = parsePiece(start.path, this.readRequired(start.path));
+      this.syncBeneficiaryWatches(
+        updated.frontmatter.id,
+        "",
+        updated.frontmatter.beneficiary,
+      );
       if (
         applied.some((a) => a === "event:complete" || a === "event:communicate")
       ) {
-        this.autoSubscribeBatonHolder(
+        this.autoSubscribeBeneficiary(
           updated.frontmatter.id,
-          updated.frontmatter.user,
+          updated.frontmatter.beneficiary,
         );
       }
       return {
@@ -743,22 +748,27 @@ export class AtelierService {
       (updated.frontmatter.owner === actor ||
         updated.frontmatter.owner !== prevOwner)
     ) {
-      this.autoSubscribeBatonHolder(id, prevOwner);
+      this.autoSubscribeBeneficiary(id, prevOwner);
     }
     // I1 matrix: the claimer + the transfer recipient subscribe (idempotent).
     if (applied.some((a) => a === "claim")) {
-      this.autoSubscribeBatonHolder(id, actor);
+      this.autoSubscribeBeneficiary(id, actor);
     }
     const newOwner = updated.frontmatter.owner;
     if (newOwner && newOwner !== prevOwner && !this.findTeam(newOwner)) {
-      this.autoSubscribeBatonHolder(id, newOwner);
+      this.autoSubscribeBeneficiary(id, newOwner);
     }
+    this.syncBeneficiaryWatches(
+      updated.frontmatter.id,
+      start.frontmatter.beneficiary,
+      updated.frontmatter.beneficiary,
+    );
     if (
       applied.some((a) => a === "event:complete" || a === "event:communicate")
     ) {
-      this.autoSubscribeBatonHolder(
+      this.autoSubscribeBeneficiary(
         updated.frontmatter.id,
-        updated.frontmatter.user,
+        updated.frontmatter.beneficiary,
       );
     }
     return {
@@ -833,9 +843,9 @@ export class AtelierService {
             400,
           );
         }
-        const batonOnlyUnowned =
+        const beneficiaryOnlyUnowned =
           !fm.owner &&
-          f.user !== undefined &&
+          f.beneficiary !== undefined &&
           f.owner === undefined &&
           f.due_date === undefined &&
           f.time === undefined &&
@@ -846,11 +856,11 @@ export class AtelierService {
           f.successCriteria === undefined &&
           f.notes === undefined &&
           f.links === undefined;
-        if (batonOnlyUnowned) {
+        if (beneficiaryOnlyUnowned) {
           if (fm.status !== "Open") {
             throw new GateError(
               "invalid_piece",
-              `user baton on unowned pieces requires Open (current: Closed/${fm.close_reason})`,
+              `beneficiary on unowned pieces requires Open (current: Closed/${fm.close_reason})`,
               400,
             );
           }
@@ -860,7 +870,7 @@ export class AtelierService {
             fm.team === AtelierService.SYSTEM_TEAM_ID || members === undefined
               ? [actor]
               : members;
-          assertCanAct(actor, current, "edit_baton_unowned", allow);
+          assertCanAct(actor, current, "edit_beneficiary_unowned", allow);
         } else {
           assertCanAct(actor, current, "edit");
         }
@@ -876,16 +886,17 @@ export class AtelierService {
           if (nextApproved) this.assertActors(nextApproved);
         }
         const nextOwner = f.owner !== undefined ? f.owner : fm.owner;
-        let nextUser = f.user !== undefined ? f.user : fm.user;
-        if (f.user === undefined && fm.owner && !nextOwner) {
-          nextUser = "";
+        let nextBeneficiary =
+          f.beneficiary !== undefined ? f.beneficiary : fm.beneficiary;
+        if (f.beneficiary === undefined && fm.owner && !nextOwner) {
+          nextBeneficiary = "";
         }
         fm = this.recordEvent(
           {
             ...fm,
             rodit_id: this.stableRoditId(fm),
             owner: nextOwner,
-            user: nextUser,
+            beneficiary: nextBeneficiary,
             team: f.team !== undefined ? f.team : fm.team,
             due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
             time: f.time !== undefined ? f.time : fm.time,
@@ -966,12 +977,15 @@ export class AtelierService {
         const eventType = String(step.type || "");
         assertFireableEventType(eventType as FireableEventType);
         if (eventType === "unsatisfactory") {
-          const baton = resolveBatonActor(fm.user, this.opts.auth);
+          const beneficiaryActor = resolveBeneficiaryActor(
+            fm.beneficiary,
+            this.opts.auth,
+          );
           assertCanAct(
             actor,
             current,
             "event_unsatisfactory",
-            baton ? [baton] : [],
+            beneficiaryActor ? [beneficiaryActor] : [],
           );
         } else {
           assertCanAct(actor, current, "event_owner");
@@ -1232,13 +1246,34 @@ export class AtelierService {
     return { ...fm, events };
   }
 
-  /** On complete/communicate, add resolved baton holder to feed watches (unless muted). */
-  private autoSubscribeBatonHolder(pieceId: string, user: string): void {
+  /**
+   * Subscribe a resolvable actor id or beneficiary nickname to feed watches
+   * (unless muted). Also used for I1 owner/claimer auto-subscribe (exact ids).
+   */
+  private autoSubscribeBeneficiary(pieceId: string, text: string): void {
     const watches = this.opts.watches;
     if (!watches) return;
-    const baton = resolveBatonActor(user, this.opts.auth);
-    if (!baton) return;
-    void watches.addPieceWatch(baton, pieceId);
+    const beneficiaryActor = resolveBeneficiaryActor(text, this.opts.auth);
+    if (!beneficiaryActor) return;
+    watches.addPieceWatchSync(beneficiaryActor, pieceId);
+  }
+
+  /** On beneficiary register/change: subscribe next, unsubscribe previous. */
+  private syncBeneficiaryWatches(
+    pieceId: string,
+    prev: string,
+    next: string,
+  ): void {
+    const watches = this.opts.watches;
+    if (!watches) return;
+    const prevActor = resolveBeneficiaryActor(prev, this.opts.auth);
+    const nextActor = resolveBeneficiaryActor(next, this.opts.auth);
+    if (prevActor && prevActor !== nextActor) {
+      watches.removePieceWatchSync(prevActor, pieceId);
+    }
+    if (nextActor) {
+      watches.addPieceWatchSync(nextActor, pieceId);
+    }
   }
 
   /**
@@ -1411,7 +1446,7 @@ export class AtelierService {
         ...fm,
         owner: ownerLive ? fm.owner : fallback,
         rodit_id: roditLive ? fm.rodit_id : fallback,
-        user: fm.user || fallback,
+        beneficiary: fm.beneficiary || fallback,
       },
       repaired: true,
     };
@@ -1497,6 +1532,11 @@ export class AtelierService {
         norm: normalizeSummaryForMatch(built.body.summary),
       },
     };
+    this.syncBeneficiaryWatches(
+      doc.frontmatter.id,
+      "",
+      doc.frontmatter.beneficiary,
+    );
     this.idempotencySet(actor, input.idempotency_key, sha, result);
     return result;
   }
@@ -1511,7 +1551,8 @@ export class AtelierService {
     changes: { path: string; content: string }[];
     existing: AtelierPiece[];
   } {
-    const user = typeof input.user === "string" ? input.user.trim() : "";
+    const beneficiary =
+      typeof input.beneficiary === "string" ? input.beneficiary.trim() : "";
     // Zero-ceremony default: simple work needs no team setup — land on the
     // membership-exempt system team unless a concrete team is given.
     const team =
@@ -1524,9 +1565,9 @@ export class AtelierService {
       typeof input.successCriteria === "string"
         ? input.successCriteria.trim()
         : "";
-    if (!user || !summary || !successCriteria) {
+    if (!beneficiary || !summary || !successCriteria) {
       const missing = [
-        ...(user ? [] : ["user"]),
+        ...(beneficiary ? [] : ["beneficiary"]),
         ...(summary ? [] : ["summary"]),
         ...(successCriteria ? [] : ["success_criteria (or successCriteria)"]),
       ];
@@ -1537,7 +1578,7 @@ export class AtelierService {
       );
     }
 
-    // `user` is a freeform nickname — not an allowlisted actor.
+    // `beneficiary` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
     this.assertTeamExists(team);
 
@@ -1602,7 +1643,7 @@ export class AtelierService {
       close_reason: null,
       rodit_id: actor,
       owner,
-      user,
+      beneficiary,
       team,
       due_date: input.due_date ?? null,
       time: input.time ?? null,
@@ -1661,7 +1702,7 @@ export class AtelierService {
     input: {
       name: string;
       owner?: string;
-      user: string;
+      beneficiary: string;
       summary: string;
       successCriteria: string;
       base_sha: string;
@@ -1675,7 +1716,8 @@ export class AtelierService {
     if (cached) return cached.body as ReturnType<AtelierService["createTeam"]>;
 
     const name = typeof input.name === "string" ? input.name.trim() : "";
-    const user = typeof input.user === "string" ? input.user.trim() : "";
+    const beneficiary =
+      typeof input.beneficiary === "string" ? input.beneficiary.trim() : "";
     const summary =
       typeof input.summary === "string" ? input.summary.trim() : "";
     const successCriteria =
@@ -1685,8 +1727,8 @@ export class AtelierService {
     if (!name) {
       throw new GateError("invalid_piece", "name is required", 400);
     }
-    if (!user) {
-      throw new GateError("invalid_piece", "user is required", 400);
+    if (!beneficiary) {
+      throw new GateError("invalid_piece", "beneficiary is required", 400);
     }
     if (!successCriteria) {
       throw new GateError("invalid_piece", "success_criteria is required", 400);
@@ -1694,7 +1736,7 @@ export class AtelierService {
 
     const base_sha = this.requireBaseSha(input.base_sha);
     this.store.syncAndCheck(base_sha);
-    // `user` is a freeform nickname — not an allowlisted actor.
+    // `beneficiary` is a freeform nickname — not an allowlisted actor.
     this.assertActors(actor, input.owner);
 
     const id = newDocId(this.listAll().map((d) => d.frontmatter.id));
@@ -1707,7 +1749,7 @@ export class AtelierService {
       close_reason: "Authoritative",
       rodit_id: actor,
       owner,
-      user,
+      beneficiary,
       team: id,
       due_date: null,
       time: null,
@@ -1842,11 +1884,11 @@ export class AtelierService {
     // takeover notification is guaranteed, not accidental.
     const prevOwner = doc.frontmatter.owner;
     if (prevOwner && prevOwner !== actor && !this.findTeam(prevOwner)) {
-      this.autoSubscribeBatonHolder(id, prevOwner);
+      this.autoSubscribeBeneficiary(id, prevOwner);
     }
     // I1 matrix: "assigned to himself" — the claimer subscribes to the
     // piece they now own (the own-pieces watch).
-    this.autoSubscribeBatonHolder(id, actor);
+    this.autoSubscribeBeneficiary(id, actor);
     return result;
   }
 
@@ -1861,7 +1903,7 @@ export class AtelierService {
     const base_sha = this.requireBaseSha(input.base_sha);
     this.store.syncAndCheck(base_sha);
     if (!breakglass) this.assertActors(actor);
-    // Nickname `user` is not allowlisted; owner may be actor or team id.
+    // Nickname `beneficiary` is not allowlisted; owner may be actor or team id.
     this.assertOwnerPrincipal(input.owner);
 
     const doc = this.get(input.id);
@@ -1883,7 +1925,7 @@ export class AtelierService {
       const onlyOwnerAndDue =
         input.owner === actor &&
         input.due_date &&
-        input.user === undefined &&
+        input.beneficiary === undefined &&
         input.team === undefined &&
         input.approved_by === undefined &&
         input.inspired_by === undefined &&
@@ -1918,7 +1960,7 @@ export class AtelierService {
       const appendOnly =
         input.notes_append !== undefined &&
         input.owner === undefined &&
-        input.user === undefined &&
+        input.beneficiary === undefined &&
         input.team === undefined &&
         input.approved_by === undefined &&
         input.inspired_by === undefined &&
@@ -1926,11 +1968,11 @@ export class AtelierService {
         input.successCriteria === undefined &&
         input.notes === undefined &&
         input.links === undefined;
-      // stays-crib-skirt: team members may set/clear `user` on unowned Open
-      // pieces (baton-only PATCH — no other fields).
-      const batonOnlyUnowned =
+      // stays-crib-skirt: team members may set/clear `beneficiary` on unowned Open
+      // pieces (beneficiary-only PATCH — no other fields).
+      const beneficiaryOnlyUnowned =
         !doc.frontmatter.owner &&
-        input.user !== undefined &&
+        input.beneficiary !== undefined &&
         input.notes_append === undefined &&
         input.owner === undefined &&
         input.due_date === undefined &&
@@ -1958,11 +2000,11 @@ export class AtelierService {
             ? [actor]
             : members;
         assertCanAct(actor, doc, "notes_append", allow);
-      } else if (batonOnlyUnowned) {
+      } else if (beneficiaryOnlyUnowned) {
         if (doc.frontmatter.status !== "Open") {
           throw new GateError(
             "invalid_piece",
-            `user baton on unowned pieces requires Open (current: Closed/${doc.frontmatter.close_reason})`,
+            `beneficiary on unowned pieces requires Open (current: Closed/${doc.frontmatter.close_reason})`,
             400,
           );
         }
@@ -1973,7 +2015,7 @@ export class AtelierService {
           members === undefined
             ? [actor]
             : members;
-        assertCanAct(actor, doc, "edit_baton_unowned", allow);
+        assertCanAct(actor, doc, "edit_beneficiary_unowned", allow);
       } else if (input.notes_append !== undefined) {
         throw new GateError(
           "invalid_piece",
@@ -2014,17 +2056,24 @@ export class AtelierService {
     const nextOwner =
       input.owner !== undefined ? input.owner : doc.frontmatter.owner;
     // stays-crib-skirt: releasing custody (owned → unowned) clears the results
-    // baton unless the same PATCH explicitly sets `user` (keep or replace).
-    let nextUser = input.user !== undefined ? input.user : doc.frontmatter.user;
-    if (input.user === undefined && doc.frontmatter.owner && !nextOwner) {
-      nextUser = "";
+    // beneficiary unless the same PATCH explicitly sets `beneficiary` (keep or replace).
+    let nextBeneficiary =
+      input.beneficiary !== undefined
+        ? input.beneficiary
+        : doc.frontmatter.beneficiary;
+    if (
+      input.beneficiary === undefined &&
+      doc.frontmatter.owner &&
+      !nextOwner
+    ) {
+      nextBeneficiary = "";
     }
     const fm: Frontmatter = this.recordEvent(
       {
         ...doc.frontmatter,
         rodit_id,
         owner: nextOwner,
-        user: nextUser,
+        beneficiary: nextBeneficiary,
         team: input.team !== undefined ? input.team : doc.frontmatter.team,
         due_date:
           input.due_date !== undefined
@@ -2153,13 +2202,18 @@ export class AtelierService {
       !this.findTeam(prevOwner) &&
       fm.owner !== prevOwner
     ) {
-      this.autoSubscribeBatonHolder(input.id, prevOwner);
+      this.autoSubscribeBeneficiary(input.id, prevOwner);
     }
     // I1 matrix: assignment — the RECIPIENT of an owner-transfer subscribes
     // (they now hold the piece; they should hear about it).
     if (fm.owner && fm.owner !== prevOwner && !this.findTeam(fm.owner)) {
-      this.autoSubscribeBatonHolder(input.id, fm.owner);
+      this.autoSubscribeBeneficiary(input.id, fm.owner);
     }
+    this.syncBeneficiaryWatches(
+      input.id,
+      doc.frontmatter.beneficiary,
+      fm.beneficiary,
+    );
     const result = {
       doc: updated,
       sha,
@@ -2195,11 +2249,19 @@ export class AtelierService {
 
     if (eventType === "unsatisfactory") {
       // Baton holder: the allowlisted actor resolved from the freeform
-      // `user` nickname ("Nickname (actorId)") — they hold responsibility
+      // `beneficiary` ("Nickname (actorId)") — they receive Success outcomes
       // for the outcome even when the owner has moved on.
-      const baton = resolveBatonActor(doc.frontmatter.user, this.opts.auth);
+      const beneficiaryActor = resolveBeneficiaryActor(
+        doc.frontmatter.beneficiary,
+        this.opts.auth,
+      );
       if (!breakglass) {
-        assertCanAct(actor, doc, "event_unsatisfactory", baton ? [baton] : []);
+        assertCanAct(
+          actor,
+          doc,
+          "event_unsatisfactory",
+          beneficiaryActor ? [beneficiaryActor] : [],
+        );
       }
     } else if (!breakglass) {
       assertCanAct(actor, doc, "event_owner");
@@ -2279,9 +2341,9 @@ export class AtelierService {
     );
     const updated = parsePiece(doc.path, this.readRequired(doc.path));
     if (eventType === "complete" || eventType === "communicate") {
-      this.autoSubscribeBatonHolder(
+      this.autoSubscribeBeneficiary(
         updated.frontmatter.id,
-        updated.frontmatter.user,
+        updated.frontmatter.beneficiary,
       );
     }
     const result = {
@@ -2381,7 +2443,7 @@ export class AtelierService {
           close_reason: "Authoritative",
           rodit_id: "atelier",
           owner: "atelier",
-          user: "atelier",
+          beneficiary: "atelier",
           team: AtelierService.SYSTEM_TEAM_ID,
           due_date: null,
           time: null,
@@ -2419,7 +2481,7 @@ export class AtelierService {
           owner: doc.frontmatter.owner || "atelier",
         }),
         owner: doc.frontmatter.owner || "atelier",
-        user: doc.frontmatter.user || "atelier",
+        beneficiary: doc.frontmatter.beneficiary || "atelier",
         team: doc.frontmatter.team || AtelierService.SYSTEM_TEAM_ID,
         approved_by: doc.frontmatter.approved_by ?? null,
       });
@@ -2559,7 +2621,7 @@ export class AtelierService {
       close_reason: "Authoritative",
       rodit_id: "atelier",
       owner: "atelier",
-      user: "atelier",
+      beneficiary: "atelier",
       team: AtelierService.SYSTEM_TEAM_ID,
       due_date: null,
       time: null,
@@ -2629,7 +2691,7 @@ export class AtelierService {
       close_reason: "Authoritative",
       rodit_id: "atelier",
       owner: "atelier",
-      user: "atelier",
+      beneficiary: "atelier",
       team: id,
       due_date: null,
       time: null,

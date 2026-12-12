@@ -31,7 +31,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, user, rodit_id, approved_by, due_date, due_before, due_after, time, time_before, time_after, time_set, event, sort, order, limit 1..500, offset; response includes total + truncated)",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, time, time_before, time_after, time_set, event, sort, order, limit 1..500, offset; response includes total + truncated)",
   },
   {
     name: "read",
@@ -81,7 +81,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
     description:
-      "Patch work fields (owner-gated; owner may be actor or team id)",
+      "Patch work fields (owner-gated; release clears beneficiary unless set; team may beneficiary-only PATCH on unowned Open)",
   },
   {
     name: "event",

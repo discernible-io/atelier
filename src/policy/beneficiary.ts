@@ -2,15 +2,15 @@ import type { AuthConfig } from "../auth/users.js";
 import { isKnownActor } from "../auth/users.js";
 
 /**
- * Resolve the allowlisted actor who holds the results baton from freeform `user`.
+ * Resolve the allowlisted actor named as beneficiary from freeform text.
  * Convention: trailing `(actorId)` in the nickname, or exact match to ATELIER_USERS.
  */
-export function resolveBatonActor(
-  user: string | undefined | null,
+export function resolveBeneficiaryActor(
+  beneficiary: string | undefined | null,
   auth: AuthConfig | undefined,
 ): string | undefined {
-  if (!user || !auth) return undefined;
-  const trimmed = user.trim();
+  if (!beneficiary || !auth) return undefined;
+  const trimmed = beneficiary.trim();
   if (!trimmed) return undefined;
   const paren = /\(([A-Za-z0-9._-]+)\)\s*$/.exec(trimmed);
   if (paren) {

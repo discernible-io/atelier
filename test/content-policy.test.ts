@@ -25,7 +25,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     close_reason: null,
     rodit_id: "alice",
     owner: "alice",
-    user: "alice",
+    beneficiary: "alice",
     team: "t",
     due_date: "2099-01-01",
     time: null,
@@ -63,7 +63,7 @@ test("frontmatter provenance allows self-owned new doc", () => {
       fm({
         rodit_id: "bob",
         owner: "bob",
-        user: "bob",
+        beneficiary: "bob",
         events: [{ at: "2020-01-01T00:00:00.000Z", by: "bob", type: "create" }],
       }),
       null,

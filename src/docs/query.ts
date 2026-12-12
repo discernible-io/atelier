@@ -14,7 +14,7 @@ export const LIST_SORT_FIELDS = [
   "status",
   "close_reason",
   "team",
-  "user",
+  "beneficiary",
   "rodit_id",
   "id",
   "event",
@@ -38,7 +38,7 @@ export type ListPiecesQuery = {
   /** Exact close_reason; empty string matches null. */
   close_reason?: string;
   team?: string;
-  user?: string;
+  beneficiary?: string;
   /** Exact immutable rodit_id. */
   rodit_id?: string;
   /** Exact approved_by; empty string matches null. */
@@ -159,8 +159,8 @@ export function parseListPiecesQuery(
   const team = firstString(raw.team);
   if (team !== undefined) q.team = team;
 
-  const user = firstString(raw.user);
-  if (user !== undefined) q.user = user;
+  const beneficiary = firstString(raw.beneficiary);
+  if (beneficiary !== undefined) q.beneficiary = beneficiary;
 
   const rodit_id = firstString(raw.rodit_id);
   if (rodit_id !== undefined) q.rodit_id = rodit_id;
@@ -269,7 +269,8 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
     if (fm.close_reason !== want) return false;
   }
   if (q.team !== undefined && fm.team !== q.team) return false;
-  if (q.user !== undefined && fm.user !== q.user) return false;
+  if (q.beneficiary !== undefined && fm.beneficiary !== q.beneficiary)
+    return false;
   if (q.rodit_id !== undefined && fm.rodit_id !== q.rodit_id) return false;
   if (q.approved_by !== undefined) {
     const want = q.approved_by === "" ? null : q.approved_by;
@@ -319,8 +320,8 @@ function sortKey(doc: AtelierPiece, field: ListSortField): string {
       return fm.close_reason ?? "";
     case "team":
       return fm.team;
-    case "user":
-      return fm.user;
+    case "beneficiary":
+      return fm.beneficiary;
     case "rodit_id":
       return fm.rodit_id;
     case "id":

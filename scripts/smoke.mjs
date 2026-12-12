@@ -31,7 +31,7 @@ console.log("tip", tip0.sha);
 
 const team = await api("POST", "/v1/teams", {
   name: "platform",
-  user: "alice",
+  beneficiary: "alice",
   summary: "Platform team",
   success_criteria: "Ship reliable atelier instances",
   base_sha: tip0.sha,
@@ -39,7 +39,7 @@ const team = await api("POST", "/v1/teams", {
 console.log("team", team.piece.id);
 
 const work = await api("POST", "/v1/work", {
-  user: "alice",
+  beneficiary: "alice",
   team: team.piece.id,
   summary: "First work item",
   success_criteria: "Smoke test passes and item can be completed",

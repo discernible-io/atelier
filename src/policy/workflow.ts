@@ -83,14 +83,14 @@ export function checkWorkflowDrift(notesAndCriteria: string): DriftFinding[] {
   }
 
   // Error-severity (boot repairs the mirror, so deployed mirrors pick up
-  // rule changes): the baton holder resolved from `user` may fire
+  // rule changes): the actor resolved from `beneficiary` may fire
   // unsatisfactory even when not the owner.
-  const batonPhrase =
-    "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user";
-  if (!text.includes(batonPhrase)) {
+  const beneficiaryPhrase =
+    "unsatisfactory may be fired by the owner, the beneficiary, or the actor resolved from beneficiary";
+  if (!text.includes(beneficiaryPhrase)) {
     findings.push({
       severity: "error",
-      message: "workflow mirror missing unsatisfactory baton-holder rule",
+      message: "workflow mirror missing unsatisfactory beneficiary rule",
     });
   }
   const handoverPhrase =
@@ -126,7 +126,7 @@ export function formatWorkflowMirrorNotes(): string {
     ...WORKFLOW_SPEC.transitions.map((t) => `Transition: ${t}`),
     "Transition: claim → Open (records owner + due_date; appended to events[])",
     "Transition: patch → any status (owner-gated content/field edit; appended to events[])",
-    "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user",
+    "unsatisfactory may be fired by the owner, the beneficiary, or the actor resolved from beneficiary",
     "an event that changes the owner is recorded as handover (from the previous owner to the new one) — visible in events[] and the feed",
     "Active = Open + owner + due_date; Backlog = Open + empty owner; Priority = earlier due_date",
     "approved_by = optional actor id attestation (owner may set only their own id; persists across owner transfer)",

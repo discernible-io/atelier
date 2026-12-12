@@ -223,22 +223,48 @@ export class WatchStore {
     return this.read().actors[actor]?.hmacSecret;
   }
 
-  /** Add a piece id to watches unless muted (idempotent). */
+  /**
+   * Add a piece id to watches unless muted (idempotent).
+   * Runs synchronously so create/PATCH can observe the subscription immediately;
+   * still returns a Promise for callers that await.
+   */
   addPieceWatch(actor: string, pieceId: string): Promise<FeedWatches> {
-    return this.mutate(() => {
-      const data = this.read();
-      const rec = data.actors[actor] ?? { watches: emptyWatches() };
-      const w = rec.watches ?? emptyWatches();
-      if (w.mutes.includes(pieceId)) return w;
-      const pieces = sanitizeStringArray(w.pieces);
-      if (!pieces.includes(pieceId)) pieces.push(pieceId);
-      const clean: FeedWatches = { ...w, pieces };
-      data.actors[actor] = {
-        watches: clean,
-        ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
-      };
-      this.writeAtomic(data);
-      return clean;
-    });
+    return Promise.resolve(this.addPieceWatchSync(actor, pieceId));
+  }
+
+  addPieceWatchSync(actor: string, pieceId: string): FeedWatches {
+    const data = this.read();
+    const rec = data.actors[actor] ?? { watches: emptyWatches() };
+    const w = rec.watches ?? emptyWatches();
+    if (w.mutes.includes(pieceId)) return w;
+    const pieces = sanitizeStringArray(w.pieces);
+    if (!pieces.includes(pieceId)) pieces.push(pieceId);
+    const clean: FeedWatches = { ...w, pieces };
+    data.actors[actor] = {
+      watches: clean,
+      ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
+    };
+    this.writeAtomic(data);
+    return clean;
+  }
+
+  /** Remove a piece id from explicit watches (idempotent; does not touch mutes). */
+  removePieceWatch(actor: string, pieceId: string): Promise<FeedWatches> {
+    return Promise.resolve(this.removePieceWatchSync(actor, pieceId));
+  }
+
+  removePieceWatchSync(actor: string, pieceId: string): FeedWatches {
+    const data = this.read();
+    const rec = data.actors[actor];
+    if (!rec?.watches) return emptyWatches();
+    const w = rec.watches;
+    const pieces = sanitizeStringArray(w.pieces).filter((p) => p !== pieceId);
+    const clean: FeedWatches = { ...w, pieces };
+    data.actors[actor] = {
+      watches: clean,
+      ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
+    };
+    this.writeAtomic(data);
+    return clean;
   }
 }

@@ -46,14 +46,14 @@ function freshRoot() {
   if (!tmpRoot) tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "b139-root-"));
 }
 
-test("B1: baton holder may fire unsatisfactory without being the owner", () => {
+test("B1: beneficiary may fire unsatisfactory without being the owner", () => {
   freshRoot();
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
 
-  // alice creates with baton-suffixed nickname; bob claims ownership.
+  // alice creates with beneficiary-suffixed nickname; bob claims ownership.
   const work = service.createWork("alice", {
-    user: "Alice (alice)",
+    beneficiary: "Alice (alice)",
     team: "atelier",
     summary: "results belong to alice",
     successCriteria: "sc",
@@ -61,12 +61,12 @@ test("B1: baton holder may fire unsatisfactory without being the owner", () => {
   });
   service.claim("bob", work.doc.frontmatter.id, "2099-01-01", service.tip());
 
-  // bob claims (owner=bob), completes the work; alice — the baton holder,
+  // bob claims (owner=bob), completes the work; alice — the beneficiary,
   // not the owner — objects via unsatisfactory (reopens).
   service.event("bob", work.doc.frontmatter.id, "complete", service.tip());
 
-  // alice is not the owner and the user field is not her actor id — the
-  // baton resolution is what authorizes her unsatisfactory.
+  // alice is not the owner and the beneficiary field is not her actor id — the
+  // beneficiary resolution is what authorizes her unsatisfactory.
   const out = service.event(
     "alice",
     work.doc.frontmatter.id,
@@ -95,7 +95,7 @@ test("B2a: fresh-state mutation — foreign patch rejected, owner's patch merges
   service.ensureWorkflowMirror("atelier", "");
 
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "original",
     successCriteria: "sc",
@@ -136,7 +136,7 @@ test("B2b: claims/patches are recorded in events[] and capped (create kept)", ()
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -175,7 +175,7 @@ test("B2c: if_match rejects writes against a stale piece revision", () => {
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -216,7 +216,7 @@ test("B3: /v1/history path entries carry the commit actor", () => {
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -241,7 +241,7 @@ status: Closed
 close_reason: Authoritative
 rodit_id: atelier
 owner: atelier
-user: atelier
+beneficiary: atelier
 team: atelier
 due_date: null
 approved_by: null
@@ -286,16 +286,16 @@ ${seedGateChangelogNotes("9.9.9")}
   );
 });
 
-test("mirror: boot repairs workflow mirrors missing the baton-holder rule", () => {
+test("mirror: boot repairs workflow mirrors missing the beneficiary rule", () => {
   freshRoot();
   const { service, store } = setup();
   service.ensureWorkflowMirror("atelier", "");
-  // Simulate an OLD deployed mirror: strip the baton phrase.
+  // Simulate an OLD deployed mirror: strip the beneficiary phrase.
   const raw = store.readFile("meta/workflow.md");
   assert.ok(raw);
   const stale = raw
     .split("\n")
-    .filter((l) => !l.includes("baton holder resolved from user"))
+    .filter((l) => !l.includes("actor resolved from beneficiary"))
     .join("\n");
   store.writeFiles(
     [{ path: "meta/workflow.md", content: stale }],
@@ -304,7 +304,7 @@ test("mirror: boot repairs workflow mirrors missing the baton-holder rule", () =
     service.tip(),
   );
   assert.ok(
-    service.checkWorkflowDrift().some((f) => f.message.includes("baton")),
+    service.checkWorkflowDrift().some((f) => f.message.includes("beneficiary")),
   );
   service.ensureWorkflowMirror("atelier", service.tip());
   assert.deepEqual(service.checkWorkflowDrift(), []);

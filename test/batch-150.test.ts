@@ -52,7 +52,7 @@ test("batch without id: create_work first op, later ops apply to the created pie
         {
           op: "create_work",
           fields: {
-            user: "alice",
+            beneficiary: "alice",
             summary: "one commit suite",
             successCriteria: "created+claimed+completed in ONE commit",
           } as never,
@@ -81,7 +81,7 @@ test("expected_version is accepted as a plain-English alias for base_sha", () =>
   // service-level: pass through base_sha — here we assert the alias maps via
   // the HTTP-layer contract by checking the plain-English conflict message).
   const work = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -132,7 +132,7 @@ test("HTTP /v1/batch: snake_case fields, expected_version alias, stale if_match"
         {
           op: "create_work",
           fields: {
-            user: "alice",
+            beneficiary: "alice",
             summary: "http batch smoke",
             success_criteria: "one call lands one commit",
           },
@@ -178,7 +178,7 @@ test("batch op with base_sha inside ops[] teaches top-level placement", () => {
         ops: [
           {
             op: "create_work",
-            user: "alice",
+            beneficiary: "alice",
             summary: "misplaced cas",
             success_criteria: "sc",
             // @ts-expect-error intentional misuse — base_sha belongs on the body
@@ -225,7 +225,7 @@ test("HTTP /v1/batch rejects top-level create fields with teaching error", async
     const tip = (await call("GET", "/v1/tip")).json.sha as string;
     const r = await call("POST", "/v1/batch", {
       // Misplaced: create fields belong inside ops[], not the batch body.
-      user: "alice",
+      beneficiary: "alice",
       summary: "top-level trap",
       success_criteria: "sc",
       ops: [{ op: "create_work" }],
@@ -246,7 +246,7 @@ test("list presets: owner_set / due_date_set filters (view folding)", () => {
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
   const a = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "unowned no due",
     successCriteria: "sc",

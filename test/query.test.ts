@@ -16,7 +16,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     close_reason: null,
     rodit_id: partial.rodit_id ?? partial.owner ?? "alice",
     owner: "",
-    user: "alice",
+    beneficiary: "alice",
     team: "t",
     due_date: null,
     time: null,

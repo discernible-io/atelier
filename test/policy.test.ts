@@ -27,7 +27,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     close_reason: null,
     rodit_id: partial.rodit_id ?? partial.owner ?? "alice",
     owner: "",
-    user: "alice",
+    beneficiary: "alice",
     team: "t",
     due_date: null,
     time: null,
@@ -173,7 +173,7 @@ test("workflow drift detects missing statuses", () => {
       ...WORKFLOW_SPEC.transitions.map((t) => `Transition: ${t}`),
       "Active = Open + owner + due_date",
       "Backlog = Open + empty owner",
-      "unsatisfactory may be fired by the owner, the user, or the baton holder resolved from user",
+      "unsatisfactory may be fired by the owner, the beneficiary, or the actor resolved from beneficiary",
       "an event that changes the owner is recorded as handover",
     ].join("\n"),
   );

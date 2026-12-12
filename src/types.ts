@@ -37,8 +37,12 @@ export type Frontmatter = {
   rodit_id: string;
   /** Allowlisted ACL principal; transferable. Often equals rodit_id at create. */
   owner: string;
-  /** Freeform nickname; not validated against ATELIER_USERS. */
-  user: string;
+  /**
+   * Beneficiary: who receives the value when the piece completes as Success.
+   * Freeform nickname; optional trailing `(actorId)` or exact allowlisted id
+   * resolves auto-subscribe. Not ACL (UNKNOWN_ACTOR does not apply).
+   */
+  beneficiary: string;
   team: string;
   due_date: string | null;
   /**

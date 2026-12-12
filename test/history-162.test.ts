@@ -44,7 +44,7 @@ test("history commits are timeline-ready: type + changed_fields + actor per comm
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "history demo",
     successCriteria: "sc",
@@ -82,7 +82,7 @@ test("history pages back with ?before (exclusive cursor)", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "paged demo",
     successCriteria: "sc",

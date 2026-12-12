@@ -80,7 +80,7 @@ test("CAS required and error envelope", async () => {
   const tip = await api("GET", "/v1/tip");
   const missing = await api("POST", "/v1/teams", {
     name: "t",
-    user: "alice",
+    beneficiary: "alice",
     summary: "s",
     success_criteria: "sc",
     base_sha: "",
@@ -105,7 +105,7 @@ test("CAS required and error envelope", async () => {
 
   const team = await api("POST", "/v1/teams", {
     name: "platform",
-    user: "alice",
+    beneficiary: "alice",
     summary: "Platform",
     success_criteria: "ok",
     base_sha: tip.json.sha,
@@ -115,7 +115,7 @@ test("CAS required and error envelope", async () => {
   assert.equal(team.json.piece.close_reason, "Authoritative");
 
   const badTeam = await api("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: "does-not-exist",
     summary: "x",
     success_criteria: "y",
@@ -128,7 +128,7 @@ test("CAS required and error envelope", async () => {
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: team.json.piece.id,
       summary: "First",
       success_criteria: "done",
@@ -142,7 +142,7 @@ test("CAS required and error envelope", async () => {
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: team.json.piece.id,
       summary: "First",
       success_criteria: "done",
@@ -154,18 +154,18 @@ test("CAS required and error envelope", async () => {
   assert.equal(again.json.piece.id, work.json.piece.id);
 
   const nickWork = await api("POST", "/v1/work", {
-    user: "mateo",
+    beneficiary: "mateo",
     team: team.json.piece.id,
     summary: "nickname ok",
     success_criteria: "x",
     base_sha: work.json.tip,
   });
   assert.equal(nickWork.status, 201);
-  assert.equal(nickWork.json.piece.user, "mateo");
+  assert.equal(nickWork.json.piece.beneficiary, "mateo");
   assert.equal(nickWork.json.piece.rodit_id, "alice");
 
   const unknownOwner = await api("POST", "/v1/work", {
-    user: "mateo",
+    beneficiary: "mateo",
     owner: "eve",
     team: team.json.piece.id,
     summary: "bad owner",
@@ -257,7 +257,7 @@ test("list docs filter and sort", async () => {
   const tip = await api("GET", "/v1/tip");
   const team = await api("POST", "/v1/teams", {
     name: "query-team",
-    user: "alice",
+    beneficiary: "alice",
     summary: "Query team",
     success_criteria: "ok",
     base_sha: tip.json.sha,
@@ -265,7 +265,7 @@ test("list docs filter and sort", async () => {
   assert.equal(team.status, 201);
 
   const w1 = await api("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: team.json.piece.id,
     summary: "Later due",
     success_criteria: "done",
@@ -282,7 +282,7 @@ test("list docs filter and sort", async () => {
     "POST",
     "/v1/work",
     {
-      user: "bob",
+      beneficiary: "bob",
       team: team.json.piece.id,
       summary: "Earlier due",
       success_criteria: "done",
@@ -368,7 +368,7 @@ test("workflow repair seeds system team and clears drift", async () => {
   assert.equal(workflow.json.piece.close_reason, "Authoritative");
 
   const work = await api("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "Uses system team",
     success_criteria: "linked",
@@ -413,7 +413,7 @@ test("team-scoped claim takeover and owner-gated edit", async () => {
   const tip = await api("GET", "/v1/tip");
   const team = await api("POST", "/v1/teams", {
     name: "squad",
-    user: "alice",
+    beneficiary: "alice",
     summary: "Squad",
     success_criteria: "ship",
     base_sha: tip.json.sha,
@@ -422,7 +422,7 @@ test("team-scoped claim takeover and owner-gated edit", async () => {
   assert.match(team.json.piece.links || "", /- member: alice/);
 
   const work = await api("POST", "/v1/work", {
-    user: "alice",
+    beneficiary: "alice",
     team: team.json.piece.id,
     summary: "team queue",
     success_criteria: "claimed",

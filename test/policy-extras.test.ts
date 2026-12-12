@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authConfigFromParts } from "../src/auth/users.js";
+import { resolveBeneficiaryActor } from "../src/policy/beneficiary.js";
 import { duplicateCreateWarnings } from "../src/policy/duplicates.js";
 import { isPlannedOverdue, staleClaimWarning } from "../src/policy/rules.js";
-import { resolveBatonActor } from "../src/policy/user-baton.js";
 import type { AtelierPiece, Frontmatter } from "../src/types.js";
 
 function fm(partial: Partial<Frontmatter>): Frontmatter {
@@ -14,7 +14,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     close_reason: null,
     rodit_id: "alice",
     owner: "",
-    user: "alice",
+    beneficiary: "alice",
     team: "t",
     due_date: null,
     time: null,
@@ -47,11 +47,11 @@ test("duplicateCreateWarnings matches same normalized summary on team", () => {
   assert.deepEqual(w, ["possible_duplicate_open:dup-1"]);
 });
 
-test("resolveBatonActor from parenthetical suffix", () => {
+test("resolveBeneficiaryActor from parenthetical suffix", () => {
   const auth = authConfigFromParts({ users: ["alice", "bob"] });
-  assert.equal(resolveBatonActor("Hermes (alice)", auth), "alice");
-  assert.equal(resolveBatonActor("bob", auth), "bob");
-  assert.equal(resolveBatonActor("Random Name", auth), undefined);
+  assert.equal(resolveBeneficiaryActor("Hermes (alice)", auth), "alice");
+  assert.equal(resolveBeneficiaryActor("bob", auth), "bob");
+  assert.equal(resolveBeneficiaryActor("Random Name", auth), undefined);
 });
 
 test("isPlannedOverdue is unowned open with past due", () => {

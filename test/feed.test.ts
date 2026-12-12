@@ -170,7 +170,7 @@ test("feed projects create/claim/patch with types, changed_fields, tip; resumabl
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "[infra] feed fixture",
       success_criteria: "feed shows it",
@@ -229,7 +229,7 @@ test("feed is scoped per actor: bob sees alice's doc only after touching it", as
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "[infra] alice-only doc",
       success_criteria: "sc",
@@ -253,7 +253,7 @@ test("deletions surface as typed tombstone events (A4)", async () => {
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "[infra] doomed doc",
       success_criteria: "sc",
@@ -303,7 +303,7 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "untagged future work",
       success_criteria: "sc",
@@ -317,7 +317,7 @@ test("team watches catch future docs; prefixes catch cross-team topics; mutes un
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "[infra] cross-check doc",
       success_criteria: "sc",
@@ -381,7 +381,7 @@ test("due_passed derived events surface stale due dates without cron (A11)", asy
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       owner: "alice",
       due_date: "2020-01-01",
@@ -493,7 +493,7 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
       "POST",
       "/v1/work",
       {
-        user: "alice",
+        beneficiary: "alice",
         team: "atelier",
         summary: "push bait",
         success_criteria: "sc",
@@ -577,7 +577,7 @@ test("push tail: federated actors use deliverRodit, not Standard Webhooks HMAC",
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "rodit push bait",
       success_criteria: "sc",
@@ -641,7 +641,7 @@ test("real-time push: onCommit delivers within the interval, not at it", async (
       "POST",
       "/v1/work",
       {
-        user: "alice",
+        beneficiary: "alice",
         team: "atelier",
         summary: "real-time push bait",
         success_criteria: "sc",
@@ -689,7 +689,7 @@ test("scope=watched: poll-side filter over watches (docs, minus mutes)", async (
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "watched target X",
       success_criteria: "sc",
@@ -702,7 +702,7 @@ test("scope=watched: poll-side filter over watches (docs, minus mutes)", async (
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "unwatched doc Y",
       success_criteria: "sc",
@@ -746,7 +746,7 @@ test("1.6.0: actors[]/mutes[] removed from watches (400); auto-subscribe covers 
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "alice-only visibility",
       success_criteria: "sc",
@@ -795,7 +795,7 @@ test("content that would brick a doc is rejected BEFORE commit (W73B regression)
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "clean doc",
       success_criteria: "sc",
@@ -894,7 +894,7 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "race casualty",
       success_criteria: "sc",
@@ -946,7 +946,7 @@ test("restore after deletion surfaces as restored, not create", async () => {
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "phoenix doc",
       success_criteria: "sc",
@@ -991,7 +991,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "reopen candidate",
       success_criteria: "sc",
@@ -1035,7 +1035,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "duplicate survivor",
       success_criteria: "sc",
@@ -1071,7 +1071,7 @@ test("reopen: unsatisfactory revives Abandoned docs; Duplicated never reopens", 
 test("filesign: signed mutation embeds a verifiable Filesign trailer", async () => {
   const t = await tip();
   const body = {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "signed doc",
     success_criteria: "sc",
@@ -1114,7 +1114,7 @@ test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", a
   // Tampered: sign for one content, send different fields → hash mismatch.
   const t = await tip();
   const body = {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "honest summary",
     success_criteria: "sc",
@@ -1141,7 +1141,7 @@ test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", a
     "POST",
     "/v1/work",
     {
-      user: "bob",
+      beneficiary: "bob",
       team: "atelier",
       summary: "claim target",
       success_criteria: "sc",
@@ -1173,7 +1173,7 @@ test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", a
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "unsigned is fine",
       success_criteria: "sc",
@@ -1190,7 +1190,7 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
   // on-chain RODiT record is the trust anchor, resolvable by any verifier.
   const t = await tip();
   const body = {
-    user: "peer",
+    beneficiary: "peer",
     team: "atelier",
     summary: "peer-signed doc",
     success_criteria: "sc",
@@ -1227,7 +1227,7 @@ test("filesign: federated peers need no pre-listing — actor id IS the token id
 test("filesign verify unsigned dry-run: returns canonical_request + hash without filesign", async () => {
   const t = await tip();
   const body = {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "unsigned dry-run",
     success_criteria: "sc",
@@ -1261,7 +1261,7 @@ test("filesign verify unsigned dry-run: returns canonical_request + hash without
 test("filesign verify endpoint: echoes the canonical form; agrees with the mutation path", async () => {
   const t = await tip();
   const body = {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "preflight doc",
     success_criteria: "sc",
@@ -1332,7 +1332,7 @@ test("batch (id): claim+patch+complete under ONE version check = ONE commit", as
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "transact demo",
       success_criteria: "sc",
@@ -1399,7 +1399,7 @@ test("batch (id): non-owner without claim rejected; claim-then-patch allowed in-
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "transact authz",
       success_criteria: "sc",
@@ -1447,7 +1447,7 @@ test("PATCH with only owner+due_date is a claim — and says so in warnings", as
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "delegation warning",
       success_criteria: "sc",
@@ -1479,7 +1479,7 @@ test("reconcile: out-of-band deletions become tombstones at read time; other dri
     "POST",
     "/v1/work",
     {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: "reconcile target",
       success_criteria: "sc",

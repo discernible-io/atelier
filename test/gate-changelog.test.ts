@@ -71,7 +71,7 @@ status: Closed
 close_reason: Authoritative
 rodit_id: atelier
 owner: atelier
-user: atelier
+beneficiary: atelier
 team: atelier
 due_date: null
 approved_by: null

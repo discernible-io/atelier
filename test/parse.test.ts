@@ -21,7 +21,7 @@ test("parse + render roundtrip", () => {
     status: "Open",
     close_reason: null,
     owner: "",
-    user: "alice",
+    beneficiary: "alice",
     team: "t1",
     due_date: null,
     time: null,
@@ -52,7 +52,7 @@ test("parse + render roundtrips optional time HH:MM", () => {
     status: "Open",
     close_reason: null,
     owner: "alice",
-    user: "alice",
+    beneficiary: "alice",
     team: "t1",
     due_date: "2026-06-01",
     time: "09:30",
@@ -78,7 +78,7 @@ test("defaults missing approved_by and accepts Authoritative", () => {
     status: "Closed",
     close_reason: "Authoritative",
     owner: "alice",
-    user: "alice",
+    beneficiary: "alice",
     team: "t",
   });
   assert.equal(fm.approved_by, null);
@@ -93,11 +93,11 @@ test("backfills rodit_id from owner when missing", () => {
     status: "Open",
     close_reason: null,
     owner: "bob",
-    user: "mateo",
+    beneficiary: "mateo",
     team: "t",
   });
   assert.equal(fm.rodit_id, "bob");
-  assert.equal(fm.user, "mateo");
+  assert.equal(fm.beneficiary, "mateo");
 });
 
 test("rejects unknown close_reason", () => {
@@ -109,7 +109,7 @@ test("rejects unknown close_reason", () => {
         status: "Closed",
         close_reason: "Nope",
         owner: "a",
-        user: "a",
+        beneficiary: "a",
         team: "t",
       }),
     /close_reason must be/,

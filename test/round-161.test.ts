@@ -46,14 +46,14 @@ test("S2 regression: duplicate warning points at the OTHER piece, never self", (
   freshRoot();
   const { service } = setup();
   const a = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "[GTM] contact doc",
     successCriteria: "sc",
     base_sha: service.tip(),
   });
   const b = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "[GTM] contact doc",
     successCriteria: "sc",
@@ -69,7 +69,7 @@ test("S3 regression: ## heading inside Notes is rejected pre-commit", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -93,7 +93,7 @@ test("S1 regression: claim op after complete in a bundle is rejected", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -125,7 +125,7 @@ test("bug-4 regression: STANDALONE claim on a Closed piece is rejected", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -145,7 +145,7 @@ test("Success rename: complete -> close_reason Success; legacy Completed normali
   freshRoot();
   const { store, service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -172,7 +172,7 @@ status: Closed
 close_reason: Completed
 rodit_id: alice
 owner: alice
-user: alice
+beneficiary: alice
 team: atelier
 due_date: null
 approved_by: null
@@ -210,7 +210,7 @@ test("notes_append: team member may append to a foreign OPEN piece; closed rejec
   // Team with roster: alice + carol (bob NOT a member).
   const team = service.createTeam("alice", {
     name: "appenders",
-    user: "alice",
+    beneficiary: "alice",
     summary: "s",
     successCriteria: "sc",
     base_sha: service.tip(),
@@ -218,7 +218,7 @@ test("notes_append: team member may append to a foreign OPEN piece; closed rejec
   const teamId = team.doc.frontmatter.id;
   service.joinTeam("carol", teamId, service.tip());
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: teamId,
     summary: "discussion target",
     successCriteria: "sc",
@@ -268,7 +268,7 @@ test("empty-read wipe guard: emptying non-empty Notes requires confirm_empty", (
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -311,7 +311,7 @@ test("N8: tail read with limit returns the newest RELEVANT events", async () => 
   // 5 creates by alice; bob has none of them.
   for (let i = 0; i < 5; i++) {
     service.createWork("alice", {
-      user: "alice",
+      beneficiary: "alice",
       team: "atelier",
       summary: `work item ${i}`,
       successCriteria: "sc",
@@ -364,7 +364,7 @@ test("S2 (root-caused): the BATCH create path warns too (route parity)", async (
       ops: [
         {
           op: "create_work",
-          user: "alice",
+          beneficiary: "alice",
           summary: "[GTM] batch dup probe",
           success_criteria: "sc",
         },
@@ -379,7 +379,7 @@ test("S2 (root-caused): the BATCH create path warns too (route parity)", async (
       ops: [
         {
           op: "create_work",
-          user: "alice",
+          beneficiary: "alice",
           summary: "[GTM] batch dup probe",
           success_criteria: "sc",
         },
@@ -430,7 +430,7 @@ test("1.7.2: the push outcomes ledger SURVIVES idle ticks (wipe regression)", as
 
   // Commit something watched → tick delivers → outcome recorded.
   service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "ledger survival probe",
     successCriteria: "sc",
@@ -457,7 +457,7 @@ test("1.7.2: handover events[] entries carry changed_fields", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -483,7 +483,7 @@ test("1.7.3: events[] and history AGREE on handover (bug 12)", () => {
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -515,7 +515,7 @@ test("1.7.3: self-transfer (owner hands to another actor) is a handover", () => 
   freshRoot();
   const { service } = setup();
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "s",
     successCriteria: "sc",
@@ -580,7 +580,7 @@ test("1.7.4: former-owner auto-subscribe fires on operator handovers (PATCH path
     watches;
 
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "handover probe",
     successCriteria: "sc",
@@ -625,7 +625,7 @@ test("1.7.5: recipient + claimer subscriptions; dup_scan diagnostic", async () =
 
   // claimer subscription: bob claims alice's piece -> bob watches it.
   const w = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "assignment probe",
     successCriteria: "sc",
@@ -655,7 +655,7 @@ test("1.7.5: recipient + claimer subscriptions; dup_scan diagnostic", async () =
       ops: [
         {
           op: "create_work",
-          user: "alice",
+          beneficiary: "alice",
           summary: "[S2] dup_scan probe",
           success_criteria: "sc",
         },
@@ -669,7 +669,7 @@ test("1.7.5: recipient + claimer subscriptions; dup_scan diagnostic", async () =
 
   // dup_scan on the work path.
   const w2 = service.createWork("alice", {
-    user: "alice",
+    beneficiary: "alice",
     team: "atelier",
     summary: "[S2] dup_scan probe",
     successCriteria: "sc",

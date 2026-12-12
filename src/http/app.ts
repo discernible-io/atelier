@@ -212,7 +212,7 @@ export function createApp(
     "expected_version",
     "if_match",
     "filesign",
-    "user",
+    "beneficiary",
     "team",
     "owner",
     "due_date",
@@ -251,9 +251,12 @@ export function createApp(
       (k) => !allowed.has(k) && !k.startsWith("x-"),
     );
     if (junk.length) {
+      const legacyUser = junk.includes("user")
+        ? " — piece field `user` was renamed to `beneficiary` in 1.9.0 (who receives Success outcomes)"
+        : "";
       throw new GateError(
         "invalid_field",
-        `unknown field(s): ${junk.join(", ")} — allowed: ${[...allowed].join(", ")}; resend without them (or use the documented alias)`,
+        `unknown field(s): ${junk.join(", ")} — allowed: ${[...allowed].join(", ")}; resend without them (or use the documented alias)${legacyUser}`,
         400,
       );
     }
@@ -604,7 +607,7 @@ export function createApp(
       const out = service.createTeam(actorOf(req), {
         name: req.body.name,
         owner: req.body.owner,
-        user: req.body.user,
+        beneficiary: req.body.beneficiary,
         summary: req.body.summary,
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
         base_sha: baseShaOf(req),
@@ -637,7 +640,7 @@ export function createApp(
     try {
       rejectJunkFields(req);
       const out = service.createWork(actorOf(req), {
-        user: req.body.user,
+        beneficiary: req.body.beneficiary,
         team: req.body.team,
         owner: req.body.owner,
         due_date: req.body.due_date ?? null,
@@ -708,7 +711,7 @@ export function createApp(
           confirm_empty: req.body.confirm_empty,
           rodit_id: req.body.rodit_id,
           owner: req.body.owner,
-          user: req.body.user,
+          beneficiary: req.body.beneficiary,
           team: req.body.team,
           due_date: req.body.due_date,
           time: req.body.time,
@@ -805,7 +808,7 @@ export function createApp(
       if (batchJunk.length) {
         throw new GateError(
           "invalid_field",
-          `unknown field(s): ${batchJunk.join(", ")} — batch body allows only: ${[...BATCH_BODY_FIELDS].join(", ")}; put create/patch fields inside ops[] (e.g. ops[].create_work user/team/summary) or ops[].fields`,
+          `unknown field(s): ${batchJunk.join(", ")} — batch body allows only: ${[...BATCH_BODY_FIELDS].join(", ")}; put create/patch fields inside ops[] (e.g. ops[].create_work beneficiary/team/summary) or ops[].fields`,
           400,
         );
       }

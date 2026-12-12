@@ -128,7 +128,7 @@ export function diffChangedFields(
     "status",
     "close_reason",
     "owner",
-    "user",
+    "beneficiary",
     "team",
     "due_date",
     "time",
