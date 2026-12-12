@@ -833,7 +833,37 @@ export class AtelierService {
             400,
           );
         }
-        assertCanAct(actor, current, "edit");
+        const batonOnlyUnowned =
+          !fm.owner &&
+          f.user !== undefined &&
+          f.owner === undefined &&
+          f.due_date === undefined &&
+          f.time === undefined &&
+          f.team === undefined &&
+          f.approved_by === undefined &&
+          f.inspired_by === undefined &&
+          f.summary === undefined &&
+          f.successCriteria === undefined &&
+          f.notes === undefined &&
+          f.links === undefined;
+        if (batonOnlyUnowned) {
+          if (fm.status !== "Open") {
+            throw new GateError(
+              "invalid_piece",
+              `user baton on unowned pieces requires Open (current: Closed/${fm.close_reason})`,
+              400,
+            );
+          }
+          const team = this.findTeam(fm.team);
+          const members = team ? parseMembers(team.body.links) : undefined;
+          const allow =
+            fm.team === AtelierService.SYSTEM_TEAM_ID || members === undefined
+              ? [actor]
+              : members;
+          assertCanAct(actor, current, "edit_baton_unowned", allow);
+        } else {
+          assertCanAct(actor, current, "edit");
+        }
         this.assertOwnerPrincipal(f.owner);
         const nextApproved =
           f.approved_by !== undefined
@@ -845,12 +875,17 @@ export class AtelierService {
           assertApprovedByActor(actor, nextApproved, false);
           if (nextApproved) this.assertActors(nextApproved);
         }
+        const nextOwner = f.owner !== undefined ? f.owner : fm.owner;
+        let nextUser = f.user !== undefined ? f.user : fm.user;
+        if (f.user === undefined && fm.owner && !nextOwner) {
+          nextUser = "";
+        }
         fm = this.recordEvent(
           {
             ...fm,
             rodit_id: this.stableRoditId(fm),
-            owner: f.owner !== undefined ? f.owner : fm.owner,
-            user: f.user !== undefined ? f.user : fm.user,
+            owner: nextOwner,
+            user: nextUser,
             team: f.team !== undefined ? f.team : fm.team,
             due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
             time: f.time !== undefined ? f.time : fm.time,
@@ -1891,6 +1926,22 @@ export class AtelierService {
         input.successCriteria === undefined &&
         input.notes === undefined &&
         input.links === undefined;
+      // stays-crib-skirt: team members may set/clear `user` on unowned Open
+      // pieces (baton-only PATCH — no other fields).
+      const batonOnlyUnowned =
+        !doc.frontmatter.owner &&
+        input.user !== undefined &&
+        input.notes_append === undefined &&
+        input.owner === undefined &&
+        input.due_date === undefined &&
+        input.time === undefined &&
+        input.team === undefined &&
+        input.approved_by === undefined &&
+        input.inspired_by === undefined &&
+        input.summary === undefined &&
+        input.successCriteria === undefined &&
+        input.notes === undefined &&
+        input.links === undefined;
       if (appendOnly) {
         if (doc.frontmatter.status !== "Open") {
           throw new GateError(
@@ -1907,6 +1958,22 @@ export class AtelierService {
             ? [actor]
             : members;
         assertCanAct(actor, doc, "notes_append", allow);
+      } else if (batonOnlyUnowned) {
+        if (doc.frontmatter.status !== "Open") {
+          throw new GateError(
+            "invalid_piece",
+            `user baton on unowned pieces requires Open (current: Closed/${doc.frontmatter.close_reason})`,
+            400,
+          );
+        }
+        const team = this.findTeam(doc.frontmatter.team);
+        const members = team ? parseMembers(team.body.links) : undefined;
+        const allow =
+          doc.frontmatter.team === AtelierService.SYSTEM_TEAM_ID ||
+          members === undefined
+            ? [actor]
+            : members;
+        assertCanAct(actor, doc, "edit_baton_unowned", allow);
       } else if (input.notes_append !== undefined) {
         throw new GateError(
           "invalid_piece",
@@ -1944,12 +2011,20 @@ export class AtelierService {
       assertApprovedByActor(actor, nextApprovedBy, breakglass);
       if (nextApprovedBy) this.assertActors(nextApprovedBy);
     }
+    const nextOwner =
+      input.owner !== undefined ? input.owner : doc.frontmatter.owner;
+    // stays-crib-skirt: releasing custody (owned → unowned) clears the results
+    // baton unless the same PATCH explicitly sets `user` (keep or replace).
+    let nextUser = input.user !== undefined ? input.user : doc.frontmatter.user;
+    if (input.user === undefined && doc.frontmatter.owner && !nextOwner) {
+      nextUser = "";
+    }
     const fm: Frontmatter = this.recordEvent(
       {
         ...doc.frontmatter,
         rodit_id,
-        owner: input.owner !== undefined ? input.owner : doc.frontmatter.owner,
-        user: input.user !== undefined ? input.user : doc.frontmatter.user,
+        owner: nextOwner,
+        user: nextUser,
         team: input.team !== undefined ? input.team : doc.frontmatter.team,
         due_date:
           input.due_date !== undefined

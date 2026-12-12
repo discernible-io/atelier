@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.8.2": [
+    "stays-crib-skirt: releasing ownership (PATCH owner→empty) clears `user` (results baton) unless the same PATCH sets `user` explicitly — stops stale/retired actors showing as assignees on unowned Open pieces. Empty `user` allowed when unowned; still required when owned. Team members may baton-only PATCH `{ user }` on unowned Open pieces (clear or retarget without claim).",
+  ],
   "1.8.1": [
     "Optional frontmatter `time` (`HH:MM` 24-hour, zero-padded) on pieces — present or absent; meaning is caller-defined (start-by, complete-by, etc.). Independent of `due_date`. Invalid format → `invalid_time`. List: `time` / `time_before` / `time_after` / `time_set`; sort by `time`. Create/PATCH/batch/MCP accept `time`.",
   ],

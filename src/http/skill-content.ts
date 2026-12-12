@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.8.1";
+export const SKILL_VERSION = "1.8.2";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -153,7 +153,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Duplicate rule | the create warning fires when an OPEN piece on the SAME team has a matching summary: normalized (strip the \`[topic]\` prefix, lowercase) EXACT match, or first-10-chars substring (normalized >= 10 chars); it names the OTHER piece's id |
 | Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha, if_match? }\` — **team members only**: be on the team's \`Links\` roster first (self-join; system team \`atelier\` is membership-exempt). This is how you unlock "orphans"; not PATCH. \`NOT_TEAM_MEMBER\` → join the team |
 | Seeding vs claiming | creating work into ANY team is allowed (seeding is cheap + open); claiming that team’s work requires membership — the asymmetry is intended (ruling 12-11) || Edit | \`PATCH /v1/work/{id}\` (must already be \`owner\`; send \`if_match\` = the piece's \`rev\` to guard against clobbering newer changes; WORKFLOW owner is \`atelier\` — agents cannot patch it) |
-| Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned pieces cannot be patched (claim only). |
+| Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog — also **clears \`user\`** (results baton) unless the same PATCH sets \`user\` explicitly. Clearing only \`owner\` leaves \`due_date\` → **planned** backlog (baton still cleared). Unowned pieces: claim, or team members may baton-only \`PATCH { user, base_sha }\` (incl. \`user: ""\` to clear a stale assignee). |
 | Events | \`POST /v1/work/{id}/events/{type}\` — \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit). **Open discussion** → \`notes_append\` (batch op or PATCH); \`communicate\` is Closed/Success → Authoritative only |
 | Reopen | \`unsatisfactory\` from \`Closed\`/\`Success\`, \`Closed\`/\`Authoritative\`, or \`Closed\`/\`Abandoned\` → \`Open\` (owner kept) — outstanding items are never entombed in a Closed piece. \`Duplicated\` never reopens (it points at the surviving piece) |
 | Git proposals | HTTP gate is Bearer-only; there is no anonymous git Basic auth. Push **your own** \`refs/heads/agent/<actor>/*\` (markdown under \`work/\` or \`teams/\` only) → \`POST /v1/proposals/promote\` (own refs only). \`GET /v1/proposals\` lists **your** refs by default. |
@@ -257,7 +257,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Schedule | \`due_date\` (\`YYYY-MM-DD\`); optional \`time\` (\`HH:MM\` 24h) — meaning is yours (start-by / complete-by / …); independent of due_date; list filters \`time\` / \`time_before\` / \`time_after\` / \`time_set\` |
 | Current edit rights | \`owner\` (edit gate; actor or team id; take via claim) |
 | Team roster | team \`Links\`: \`- member: <actor>\` (self-join; membership authorizes claiming a team's work — system team \`atelier\` exempt); teams + \`WORKFLOW\` are \`Closed\`/\`Authoritative\` |
-| Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`) |
+| Results baton | \`user\` (nickname; optional \`(actorId)\` suffix maps to allowlisted holder — auto-added to their feed watches on \`complete\` / \`communicate\`). Required while owned; may be empty on unowned Open. Release clears it unless \`user\` is set in the same PATCH. |
 | Done | success criteria → event \`complete\` (close reason \`Success\`) |
 | Discuss (broadcast) | \`notes_append\` — atomic gate-side append (batch op or PATCH \`{ notes_append }\`); team members may append to Open pieces they don’t own (no custody churn); conversation stays in chat, outcomes in pieces |
 | Handover | ownership transfer = \`handover\` (in \`events[]\` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |

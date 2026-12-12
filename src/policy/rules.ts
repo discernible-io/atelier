@@ -107,7 +107,12 @@ export function assertAntiZombie(fm: Frontmatter): void {
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {
   if (fm.kind !== "work") return;
-  if (!fm.user) throw new GateError("invalid_piece", "user is required");
+  // `user` (results baton) is required while owned. Unowned Open backlog may
+  // have an empty baton — release clears it so the UI cannot show a stale
+  // assignee (stays-crib-skirt).
+  if (fm.owner && !fm.user) {
+    throw new GateError("invalid_piece", "user is required when owner is set");
+  }
   if (!fm.team) throw new GateError("invalid_piece", "team is required");
 }
 
@@ -133,7 +138,8 @@ export type AuthzAction =
   | "edit"
   | "event_owner"
   | "event_unsatisfactory"
-  | "notes_append";
+  | "notes_append"
+  | "edit_baton_unowned";
 
 /**
  * Owner-gated edits with carve-outs:
@@ -142,6 +148,8 @@ export type AuthzAction =
  * - empty owner (non-claim): reject — claim first
  * - unsatisfactory: owner, user, or an id in `allow` (the service passes the
  *   baton holder resolved from the freeform `user` — "Nickname (actorId)")
+ * - edit_baton_unowned: owner or team members may set/clear `user` on unowned
+ *   Open pieces (stays-crib-skirt — release left the baton locked)
  */
 export function assertCanAct(
   actor: string,
@@ -164,13 +172,15 @@ export function assertCanAct(
     );
   }
 
-  if (action === "notes_append") {
-    // N6/#24 discussion carve-out: the owner and TEAM MEMBERS may append to
-    // an Open piece (appends only — content edits stay owner-gated).
+  if (action === "notes_append" || action === "edit_baton_unowned") {
+    // Team-member carve-out: append notes, or set/clear the results baton on
+    // unowned Open pieces (content edits stay owner-gated).
     if (actor === owner || allow.includes(actor)) return;
     throw new GateError(
       "not_owner",
-      "notes_append: only the owner or team members may append to an Open piece (join the team first; system team atelier is exempt)",
+      action === "notes_append"
+        ? "notes_append: only the owner or team members may append to an Open piece (join the team first; system team atelier is exempt)"
+        : "user on unowned Open pieces: only team members may set or clear the baton (join the team first; system team atelier is exempt)",
       403,
     );
   }
