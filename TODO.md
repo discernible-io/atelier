@@ -1,26 +1,8 @@
 # atelier TODO
 
-**Last reviewed:** 2026-12-11
+**Authoritative outstanding work:** atelier piece `flame-dowry-math`  
+`GET https://atelier.dihola.io:8787/v1/pieces/flame-dowry-math` · team `cheek-slept-rich`
 
-Open standards / product gaps only. Completed work lives in git history; do not treat README as the backlog.
+This file is a **pointer only**. Edit the atelier piece; do not duplicate backlog rows here.
 
-**Docs consumption:** reference-only `../docs/docs` at commit `7885717123e8f2aaab722fa316211de60afe3355` (also stated in README).
-
-## Open
-
-| # | Item | Standard | Notes |
-| --- | --- | --- | --- |
-| S10 | **Remote deploy secrets** | cicd | Actions SSH/GHCR secrets still needed for remote deploy |
-| S12 | **Docs submodule pin** | documentation | Optional upgrade from reference-only to pinned submodule |
-
-## Explicitly out of scope (for now)
-
-- Full forge UI / PR chrome
-- Soft prompt-only controls without hard gate
-- Separate priority / P-level fields
-- Data-driven workflow as sole authority (option B)
-- In-app user admin UI
-- Funnel / land-mint surfaces
-- Deployment-time RODiT test-constitution suite (N/A until dual-tier API deploy)
-- Trivy image scan gate (deferred)
-- Passport JWKS crypto (federated peers use Rodit `/api/login` instead)
+Decision: [../docs/docs/decisions/prefer-atelier-for-outstanding-work.md](../docs/docs/decisions/prefer-atelier-for-outstanding-work.md)
