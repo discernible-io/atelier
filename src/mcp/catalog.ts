@@ -117,7 +117,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watches",
     http: "GET /v1/feed/watches",
     description:
-      "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config",
+      "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)",
   },
   {
     name: "watch",

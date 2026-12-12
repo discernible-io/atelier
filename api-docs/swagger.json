@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "1.7.6",
+    "version": "1.7.7",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -98,7 +98,7 @@
       {
         "name": "watches",
         "http": "GET /v1/feed/watches",
-        "description": "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config"
+        "description": "Show your feed watches (pieces/teams/prefixes/actors/mutes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)"
       },
       {
         "name": "watch",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.7.6",
+      "version": "1.7.7",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -645,12 +645,57 @@
               },
               "push": {
                 "type": "object",
+                "description": "Optional wake-only push config + recent outcomes. Pull GET /v1/feed remains source of truth.",
                 "properties": {
                   "endpoint": {
                     "type": "string"
                   },
                   "has_push_secret": {
                     "type": "boolean"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": ["standard-webhooks", "rodit", null],
+                    "description": "Resolved push signing/delivery mode"
+                  },
+                  "recent": {
+                    "type": "array",
+                    "description": "Last ~10 push attempts visible to this watcher",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "ok": {
+                          "type": "boolean"
+                        },
+                        "sent": {
+                          "type": "integer",
+                          "description": "1 when the outbound push round-trip succeeded (HTTP 2xx / Rodit ok). Does NOT mean an agent session consumed the event."
+                        },
+                        "delivered": {
+                          "type": "integer",
+                          "description": "Deprecated 1.7.7 alias of sent (dual-emitted one release)"
+                        },
+                        "mode": {
+                          "type": "string",
+                          "nullable": true,
+                          "enum": ["standard-webhooks", "rodit", null]
+                        },
+                        "causeCode": {
+                          "type": "string"
+                        },
+                        "peerStatus": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }

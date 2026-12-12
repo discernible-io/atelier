@@ -118,7 +118,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
 | Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention), `mutes[]`; ownership/claim/patch auto-subscribe until muted |
-| Push | optional best-effort POST: **API-key** — `push.endpoint` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.endpoint` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. Not guaranteed delivery — pull the feed to recover; dedupe on `seq` |
+| Push | optional best-effort **wake** POST: **API-key** — `push.endpoint` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.endpoint` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
 

@@ -47,10 +47,17 @@ export type RoditWebhookSigner = (input: {
 export type PushOutcome = {
   actor: string;
   endpoint: string;
-  delivered: number;
+  /**
+   * Outbound push round-trip succeeded (HTTP 2xx / Rodit isValid).
+   * Wake-only: does NOT mean an agent session consumed the event.
+   * Pull `GET /v1/feed` remains source of truth.
+   */
+  sent: number;
+  /** @deprecated 1.7.7 — same value as {@link PushOutcome.sent}; dual-emitted one release. */
+  delivered?: number;
   skipped?: string;
   error?: string;
-  /** #23 observability: delivery classification for the watcher. */
+  /** #23 observability: push classification for the watcher. */
   at?: string;
   mode?: "standard-webhooks" | "rodit" | null;
   causeCode?:
@@ -69,11 +76,14 @@ type PushState = {
   outcomes?: Record<string, PushOutcomeRecord[]>;
 };
 
-/** #23: delivery record visible to the watcher (via GET /v1/feed/watches). */
+/** #23: push record visible to the watcher (via GET /v1/feed/watches). */
 export type PushOutcomeRecord = {
   at: string;
   ok: boolean;
-  delivered: number;
+  /** Outbound push round-trip OK — not agent-consumed. See {@link PushOutcome.sent}. */
+  sent: number;
+  /** @deprecated 1.7.7 — alias of {@link PushOutcomeRecord.sent}. */
+  delivered?: number;
   mode: "standard-webhooks" | "rodit" | null;
   causeCode:
     | "ok"
@@ -86,6 +96,23 @@ export type PushOutcomeRecord = {
   peerStatus?: string;
   error?: string;
 };
+
+/** Canonical `sent` + deprecated `delivered` twin for one-release dual-emit. */
+function sentCount(n: number): { sent: number; delivered: number } {
+  return { sent: n, delivered: n };
+}
+
+/** Normalize persisted rows that may only have legacy `delivered`. */
+export function normalizePushOutcomeRecord(
+  raw: PushOutcomeRecord & { delivered?: number; sent?: number },
+): PushOutcomeRecord {
+  const n = raw.sent ?? raw.delivered ?? 0;
+  return {
+    ...raw,
+    ...sentCount(n),
+    ok: raw.ok ?? n > 0,
+  };
+}
 
 const MAX_PUSH_COMMITS = 500;
 
@@ -218,7 +245,7 @@ export class FeedPusher {
           {
             at: new Date().toISOString(),
             ok: true,
-            delivered: 0,
+            ...sentCount(0),
             mode: this.deliveryMode(
               actor,
               watches.get(actor),
@@ -270,7 +297,7 @@ export class FeedPusher {
           {
             at: new Date().toISOString(),
             ok: true,
-            delivered: 0,
+            ...sentCount(0),
             mode: this.deliveryMode(actor, rec, secret),
             causeCode: "ok" as const,
             peerStatus: `matched=0 window=${window.length}`,
@@ -290,11 +317,10 @@ export class FeedPusher {
       );
       const record: PushOutcomeRecord = {
         at: new Date().toISOString(),
-        ok: outcome.delivered > 0,
-        delivered: outcome.delivered,
+        ok: outcome.sent > 0,
+        ...sentCount(outcome.sent),
         mode: outcome.mode ?? this.deliveryMode(actor, rec, secret),
-        causeCode:
-          outcome.causeCode ?? (outcome.delivered > 0 ? "ok" : "network"),
+        causeCode: outcome.causeCode ?? (outcome.sent > 0 ? "ok" : "network"),
         ...(outcome.peerStatus ? { peerStatus: outcome.peerStatus } : {}),
         ...(outcome.error ? { error: outcome.error } : {}),
       };
@@ -330,7 +356,7 @@ export class FeedPusher {
     const rec = this.deps.watches.get(actor);
     return {
       mode: this.deliveryMode(actor, rec, this.deps.watches.getSecret(actor)),
-      recent: state.outcomes?.[actor] ?? [],
+      recent: (state.outcomes?.[actor] ?? []).map(normalizePushOutcomeRecord),
     };
   }
 
@@ -362,7 +388,7 @@ export class FeedPusher {
     return {
       actor,
       endpoint,
-      delivered: 0,
+      ...sentCount(0),
       skipped:
         "no signer configured (rotate_push_secret for API-key HMAC, or federated rodit delivery)",
       mode: null,
@@ -381,14 +407,14 @@ export class FeedPusher {
         return {
           actor,
           endpoint,
-          delivered: 0,
+          ...sentCount(0),
           skipped: "rodit deliver unavailable",
           mode: "rodit",
           causeCode: "rodit_error",
         };
       }
       if (result.ok) {
-        logger.info("Feed push delivered", {
+        logger.info("Feed push sent", {
           component: "feed",
           operation: "push.deliver",
           sourceId: "feed/push",
@@ -400,12 +426,12 @@ export class FeedPusher {
         return {
           actor,
           endpoint,
-          delivered: 1,
+          ...sentCount(1),
           mode: "rodit",
           causeCode: "ok",
         };
       }
-      logger.warn("Feed push delivery failed", {
+      logger.warn("Feed push send failed", {
         component: "feed",
         operation: "push.deliver",
         sourceId: "feed/push",
@@ -418,7 +444,7 @@ export class FeedPusher {
       return {
         actor,
         endpoint,
-        delivered: 0,
+        ...sentCount(0),
         error: result.error ?? "rodit push failed",
         mode: "rodit",
         causeCode: "rodit_error",
@@ -428,7 +454,7 @@ export class FeedPusher {
       return {
         actor,
         endpoint,
-        delivered: 0,
+        ...sentCount(0),
         skipped: `rodit deliver unavailable: ${msg}`,
         mode: "rodit",
         causeCode: "rodit_error",
@@ -461,7 +487,7 @@ export class FeedPusher {
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (res.ok) {
-          logger.info("Feed push delivered", {
+          logger.info("Feed push sent", {
             component: "feed",
             operation: "push.deliver",
             sourceId: "feed/push",
@@ -472,7 +498,7 @@ export class FeedPusher {
           return {
             actor,
             endpoint,
-            delivered: 1,
+            ...sentCount(1),
             causeCode: "ok",
             peerStatus: String(res.status),
           };
@@ -486,7 +512,7 @@ export class FeedPusher {
         lastCause = /timeout/i.test(lastError) ? "timeout" : "network";
       }
     }
-    logger.warn("Feed push delivery failed", {
+    logger.warn("Feed push send failed", {
       component: "feed",
       operation: "push.deliver",
       sourceId: "feed/push",
@@ -498,7 +524,7 @@ export class FeedPusher {
     return {
       actor,
       endpoint,
-      delivered: 0,
+      ...sentCount(0),
       error: lastError,
       causeCode: lastCause,
       ...(lastPeer ? { peerStatus: lastPeer } : {}),

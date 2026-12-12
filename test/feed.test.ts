@@ -496,10 +496,11 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     const outcomes = await pusher.tick();
     const bobOutcome = outcomes.find((o) => o.actor === "bob");
     assert.ok(bobOutcome, "bob expected in push outcomes");
+    assert.equal(bobOutcome.sent, 1, `send failed: ${bobOutcome.error}`);
     assert.equal(
       bobOutcome.delivered,
       1,
-      `deliver failed: ${bobOutcome.error}`,
+      "deprecated delivered twin matches sent",
     );
     assert.equal(received.length, 1);
 
@@ -528,10 +529,10 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     assert.equal(payload.actor, "bob");
     assert.ok(payload.events.length > 0);
 
-    // No new commits → replay delivers nothing.
+    // No new commits → replay sends nothing.
     const replay = await pusher.tick();
-    const deliveredReplay = replay.filter((o) => o.delivered > 0);
-    assert.equal(deliveredReplay.length, 0);
+    const sentReplay = replay.filter((o) => o.sent > 0);
+    assert.equal(sentReplay.length, 0);
     assert.equal(received.length, 1);
   } finally {
     await new Promise<void>((resolve) => http.close(() => resolve()));

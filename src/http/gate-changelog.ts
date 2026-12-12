@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.7": [
+    "Push outcome vocabulary: watches push.recent (and internal PushOutcome) rename delivered → sent — meaning the outbound push round-trip succeeded (HTTP 2xx / Rodit isValid), NOT that an agent session consumed the event. Pull GET /v1/feed remains source of truth / recovery. Deprecated delivered is dual-emitted with the same value for one release.",
+  ],
   "1.7.6": [
     "READ PATH PERFORMANCE: GET /v1/pieces no longer runs git log per row for warnings (stale_claim uses frontmatter events[]). Tip-scoped in-memory inventory (docs/byId/broken/members) so list/get/memberIndex share one walk; path-rev cache for if_match.",
     "LIST PAGINATION: optional limit (1..500) + offset; response carries total + truncated (absent limit still returns the full filtered set).",
