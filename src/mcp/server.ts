@@ -16,6 +16,7 @@ import { canonicalRequest } from "../docs/filesign.js";
 import { LIST_SORT_FIELDS, parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
+import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { createRepoStore } from "../git/forge.js";
 import { openApiSpec } from "../http/openapi.js";
 import { buildAtelierSkillMarkdown } from "../http/skill-content.js";
@@ -351,6 +352,8 @@ async function main() {
       inspired_by: z.string().nullable().optional(),
       notes: z.string().optional(),
       links: z.string().optional(),
+      id: z.string().optional(),
+      peer_card: z.boolean().optional(),
       idempotency_key: z.string().optional(),
       filesign: z.string().optional(),
     },
@@ -367,6 +370,8 @@ async function main() {
           inspired_by: input.inspired_by,
           notes: input.notes,
           links: input.links,
+          id: input.id,
+          peer_card: input.peer_card === true,
           idempotency_key: input.idempotency_key,
           filesign: input.filesign,
           signingRequest: input.filesign
@@ -592,6 +597,8 @@ async function main() {
           links: z.string().optional(),
           owner: z.string().optional(),
           inspired_by: z.string().optional(),
+          id: z.string().optional(),
+          peer_card: z.boolean().optional(),
           fields: z.record(z.string(), z.unknown()).optional(),
         }),
       ),
@@ -619,6 +626,8 @@ async function main() {
                       f.successCriteria) as string | undefined,
                     notes: f.notes as string | undefined,
                     links: f.links as string | undefined,
+                    id: f.id as string | undefined,
+                    peer_card: f.peer_card as boolean | undefined,
                   },
                 }
               : {};
@@ -641,6 +650,8 @@ async function main() {
             ...(o.inspired_by !== undefined
               ? { inspired_by: o.inspired_by }
               : {}),
+            ...(o.id !== undefined ? { id: o.id } : {}),
+            ...(o.peer_card !== undefined ? { peer_card: o.peer_card } : {}),
             ...nestedFields,
           };
         });
@@ -748,7 +759,12 @@ async function main() {
         return ok({
           actor,
           watches: publicWatches(saved, watches.hasSecret(actor)),
-          ...(pushSecret ? { push_secret: pushSecret } : {}),
+          ...(pushSecret
+            ? {
+                push_secret: pushSecret,
+                push_secret_whsec: hexPushSecretToWhsec(pushSecret),
+              }
+            : {}),
         });
       } catch (e) {
         return toolError(e);

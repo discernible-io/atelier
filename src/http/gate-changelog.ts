@@ -11,6 +11,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.8.0": [
+    "Push secrets: rotate returns push_secret (hex) + push_secret_whsec (whsec_ + base64 of UTF-8 hex) for Standard Webhooks SDK verify; signing unchanged (hex-as-text HMAC key).",
+    "Watches: push.mode persists on WatchStore (rodit | standard-webhooks); public watches includes stored mode.",
+    "Peer-cards (#15): create with peer_card: true and/or id {actor}-{word}-{word}; self-owned so due_date required (meaning is yours — e.g. review); one Open card per actor; Links require - webhook: (URL may be empty). Federated push URL resolve: watches.endpoint → card webhook → passport metadata webhook_url. Creating a peer-card arms push (with passport/card URL).",
+    "Long-poll feed (#16): closed — push wake + pull GET /v1/feed recovery remain the model; no long-poll/SSE on roadmap.",
+  ],
   "1.7.8": [
     "Batch body honesty: POST /v1/batch allows only ops/id/base_sha|expected_version/if_match/filesign — top-level create fields (user/team/summary) are rejected with a teaching message pointing at ops[] (was: allowed then ignored → misleading 'user is required').",
     "Batch op teaching: base_sha/expected_version inside ops[] → INVALID_FIELD naming that they belong on the batch body top level.",

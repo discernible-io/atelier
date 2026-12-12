@@ -69,7 +69,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "create_work",
     http: "POST /v1/work",
     description:
-      "Create a work piece (team optional — defaults to the membership-exempt system team atelier; zero-ceremony)",
+      "Create a work piece (team optional — defaults to system team atelier). peer_card: true creates a self-owned {actor}-{word}-{word} card (due_date required; - webhook: in links); one Open peer-card per actor",
   },
   {
     name: "claim",
@@ -123,7 +123,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "watch",
     http: "PUT /v1/feed/watches",
     description:
-      "Set feed watches: pieces[] (piece ids), teams[] (current+future pieces), prefixes[] ([topic] summary convention); push.endpoint (+ rotate_push_secret for API-key Standard Webhooks, or federated Rodit delivery when no secret). actors[]/mutes[] removed 1.6.0 (ownership/claim auto-subscribe covers the actor dimension)",
+      "Set feed watches: pieces[]/teams[]/prefixes[]; push.endpoint (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0",
   },
   {
     name: "attestations",

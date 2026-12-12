@@ -478,6 +478,15 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     const secret = rot.json.push_secret as string;
     assert.ok(/^[0-9a-f]{64}$/.test(secret));
     assert.equal(rot.json.watches.push.has_push_secret, true);
+    const whsec = rot.json.push_secret_whsec as string;
+    assert.ok(
+      typeof whsec === "string" && whsec.startsWith("whsec_"),
+      "rotate returns push_secret_whsec for Standard Webhooks SDKs",
+    );
+    assert.equal(
+      whsec,
+      `whsec_${Buffer.from(secret, "utf8").toString("base64")}`,
+    );
 
     const before = await tip();
     await api(

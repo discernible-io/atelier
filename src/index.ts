@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { initRoditAuth } from "./auth/rodit.js";
 import { loadAuthFromConfig } from "./auth/users.js";
 import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
+import { createPassportWebhookLookup } from "./feed/passport-webhook.js";
 import { FeedPusher } from "./feed/push.js";
 import { createRoditFeedPushDeliver } from "./feed/rodit-push.js";
 import { createRepoStore } from "./git/forge.js";
@@ -142,6 +143,7 @@ async function main(): Promise<void> {
   const deliverRodit = rodit
     ? createRoditFeedPushDeliver({ client: rodit.client, auth })
     : undefined;
+  const lookupPassportWebhook = createPassportWebhookLookup({ auth });
   const feedPusher = new FeedPusher({
     store,
     watches,
@@ -150,6 +152,7 @@ async function main(): Promise<void> {
     intervalMs: cfg.feed.pushIntervalMs,
     timeoutMs: cfg.feed.pushTimeoutMs,
     deliverRodit,
+    lookupPassportWebhook,
   });
 
   const app = createApp(service, auth, {

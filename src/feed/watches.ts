@@ -179,6 +179,7 @@ export function publicWatches(watches: FeedWatches, hasSecret: boolean) {
     mutes: watches.mutes,
     push: {
       ...(watches.push.endpoint ? { endpoint: watches.push.endpoint } : {}),
+      ...(watches.push.mode ? { mode: watches.push.mode } : {}),
       has_push_secret: hasSecret,
     },
   };

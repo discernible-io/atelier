@@ -28,6 +28,11 @@ import {
   type ListPiecesQuery,
   listPiecesPage,
 } from "./docs/query.js";
+import {
+  isAllowedPushUrl,
+  isOpenPeerCardForActor,
+  parseWebhookLink,
+} from "./feed/peer-card.js";
 import { diffChangedFields, pieceCommitHistory } from "./feed/project.js";
 import type { FileChange, RepoStore } from "./git/types.js";
 import {
@@ -39,7 +44,11 @@ import {
   seedGateChangelogNotes,
 } from "./http/gate-changelog.js";
 import { SKILL_VERSION } from "./http/skill-content.js";
-import { newDocId } from "./ids/words.js";
+import {
+  isActorPrefixedId,
+  newActorPrefixedId,
+  newDocId,
+} from "./ids/words.js";
 import {
   duplicateCreateWarnings,
   normalizeSummaryForMatch,
@@ -107,6 +116,13 @@ export type CreateWorkInput = {
   links?: string;
   base_sha: string;
   idempotency_key?: string;
+  /**
+   * Optional explicit id. For peer-cards must be `{actor}-{word}-{word}`
+   * (session actor as first segment). Ordinary creates omit this (3-word id).
+   */
+  id?: string;
+  /** Create a peer-card (`{actor}-{word}-{word}`); arms federated push resolve. */
+  peer_card?: boolean;
   /** Optional identyclaw.filesign.v1 package (federated actors only). */
   filesign?: unknown;
   /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
@@ -133,6 +149,8 @@ export type BatchOp = {
   links?: string;
   owner?: string;
   inspired_by?: string;
+  id?: string;
+  peer_card?: boolean;
 };
 
 const BATCH_OP_KEYS = new Set([
@@ -150,6 +168,8 @@ const BATCH_OP_KEYS = new Set([
   "links",
   "owner",
   "inspired_by",
+  "id",
+  "peer_card",
 ]);
 
 /** Batch ops are strict: unknown keys are rejected by name (no silent-200). */
@@ -184,6 +204,8 @@ function batchOpFields(
     ...(op.owner !== undefined ? { owner: op.owner } : {}),
     ...(op.inspired_by !== undefined ? { inspired_by: op.inspired_by } : {}),
     ...(op.due_date !== undefined ? { due_date: op.due_date } : {}),
+    ...(op.id !== undefined ? { id: op.id } : {}),
+    ...(op.peer_card !== undefined ? { peer_card: op.peer_card } : {}),
   };
   return { ...flat, ...(op.fields ?? {}) };
 }
@@ -1474,10 +1496,51 @@ export class AtelierService {
     this.assertTeamExists(team);
 
     const existing = this.listAll();
-    const id = newDocId(existing.map((d) => d.frontmatter.id));
+    const taken = existing.map((d) => d.frontmatter.id);
+    const peerCard = input.peer_card === true || Boolean(input.id);
+    let id: string;
+    if (peerCard) {
+      const openCard = existing.find((d) => isOpenPeerCardForActor(d, actor));
+      if (openCard) {
+        throw new GateError(
+          "invalid_piece",
+          `you already have an Open peer-card (${openCard.frontmatter.id}) — PATCH it instead of creating another`,
+          409,
+        );
+      }
+      if (input.id) {
+        const want = input.id.trim();
+        if (!isActorPrefixedId(want, actor)) {
+          throw new GateError(
+            "invalid_field",
+            `peer-card id must be {actor}-{word}-{word} with actor=${actor} (got ${JSON.stringify(want)})`,
+            400,
+          );
+        }
+        if (taken.includes(want)) {
+          throw new GateError(
+            "invalid_piece",
+            `piece id ${want} already exists`,
+            409,
+          );
+        }
+        id = want;
+      } else {
+        id = newActorPrefixedId(actor, taken);
+      }
+    } else if (input.id) {
+      throw new GateError(
+        "invalid_field",
+        "explicit id is only allowed for peer-cards (set peer_card: true or use {actor}-{word}-{word})",
+        400,
+      );
+    } else {
+      id = newDocId(taken);
+    }
     // S2: `existing` is the PRE-WRITE list — createWork's duplicate warning
     // needs it (the fresh list contains the new piece itself).
-    const owner = input.owner ?? "";
+    // Peer-cards are self-owned (arms push resolve for this actor).
+    const owner = peerCard ? actor : (input.owner ?? "");
     if (owner && owner !== actor) {
       throw new GateError(
         "forbidden",
@@ -1505,11 +1568,27 @@ export class AtelierService {
     assertAntiZombie(fm);
     if (fm.inspired_by) this.get(fm.inspired_by);
 
+    let links = input.links ?? "";
+    if (peerCard) {
+      // Compulsory schema field; empty URL → passport webhook_url fallback.
+      if (!/(?:^|\n)-\s*webhook\s*:/im.test(links)) {
+        links = links.trim() ? `${links.trim()}\n- webhook:` : "- webhook:";
+      }
+      const webhook = parseWebhookLink(links);
+      if (webhook && !isAllowedPushUrl(webhook)) {
+        throw new GateError(
+          "invalid_piece",
+          "peer-card - webhook: must be an https URL (loopback http excepted)",
+          400,
+        );
+      }
+    }
+
     const body: PieceBody = {
       summary,
       successCriteria,
       notes: input.notes ?? "",
-      links: input.links ?? "",
+      links,
     };
     this.assertRenderable(fm, body);
 
@@ -1913,6 +1992,23 @@ export class AtelierService {
           : (input.notes ?? doc.body.notes),
       links: input.links ?? doc.body.links,
     };
+    if (fm.kind === "work" && fm.owner && isActorPrefixedId(fm.id, fm.owner)) {
+      if (!/(?:^|\n)-\s*webhook\s*:/im.test(body.links)) {
+        throw new GateError(
+          "invalid_piece",
+          "peer-card links must include a `- webhook:` line (URL may be empty for passport fallback)",
+          400,
+        );
+      }
+      const webhook = parseWebhookLink(body.links);
+      if (webhook && !isAllowedPushUrl(webhook)) {
+        throw new GateError(
+          "invalid_piece",
+          "peer-card - webhook: must be an https URL (loopback http excepted)",
+          400,
+        );
+      }
+    }
     this.assertRenderable(fm, body);
 
     const changes: { path: string; content: string }[] = [];

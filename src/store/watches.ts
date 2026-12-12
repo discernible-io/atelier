@@ -138,6 +138,9 @@ export class WatchStore {
       mutes: sanitizeStringArray(w.mutes),
       push: {
         ...(w.push?.endpoint ? { endpoint: w.push.endpoint } : {}),
+        ...(w.push?.mode === "rodit" || w.push?.mode === "standard-webhooks"
+          ? { mode: w.push.mode }
+          : {}),
       },
     };
   }
@@ -156,6 +159,10 @@ export class WatchStore {
         push: {
           ...(watches.push?.endpoint
             ? { endpoint: watches.push.endpoint }
+            : {}),
+          ...(watches.push?.mode === "rodit" ||
+          watches.push?.mode === "standard-webhooks"
+            ? { mode: watches.push.mode }
             : {}),
         },
       };
@@ -198,10 +205,17 @@ export class WatchStore {
     return Boolean(this.read().actors[actor]?.hmacSecret);
   }
 
-  /** Actors with a push endpoint configured — the push tail's worklist. */
+  /**
+   * Actors armed for push from watches alone: endpoint set, or mode=rodit
+   * (URL may resolve from peer-card / passport). Peer-card arming is merged
+   * in FeedPusher.
+   */
   actorsWithPush(): string[] {
     return Object.entries(this.read().actors)
-      .filter(([, rec]) => Boolean(rec.watches?.push?.endpoint))
+      .filter(([, rec]) => {
+        const push = rec.watches?.push;
+        return Boolean(push?.endpoint) || push?.mode === "rodit";
+      })
       .map(([actor]) => actor);
   }
 

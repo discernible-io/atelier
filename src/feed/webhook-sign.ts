@@ -6,7 +6,17 @@ import { createHmac, randomUUID } from "node:crypto";
  *
  * Signed payload: `${webhookId}.${timestamp}.${body}` with the same secret bytes
  * as legacy `X-Atelier-Signature` (utf-8 push secret from rotate_push_secret).
+ *
+ * The gate stores/signs with the 64-char hex string as UTF-8 key material (not
+ * decoded bytes). Official SDKs expect `whsec_` + base64(key bytes) — use
+ * {@link hexPushSecretToWhsec} so decode yields the same UTF-8 hex key.
  */
+
+/** `whsec_` + base64(UTF-8 bytes of the hex push secret) for Standard Webhooks SDKs. */
+export function hexPushSecretToWhsec(hexSecret: string): string {
+  return `whsec_${Buffer.from(hexSecret, "utf8").toString("base64")}`;
+}
+
 export function signStandardWebhooksPush(
   secret: string,
   body: string,

@@ -40,3 +40,33 @@ export function newDocId(taken: Iterable<string> = []): string {
   }
   throw new Error("id generation exhausted retries (id space exhausted?)");
 }
+
+/** Two trailing EFF words after a fixed actor/rodit prefix (peer-card ids). */
+const ACTOR_SUFFIX_RE = /^[a-z]{3,8}-[a-z]{3,8}$/;
+
+/**
+ * Peer-card id: `{actor}-{word}-{word}`. First segment is the session actor
+ * (Passport token id or API-key name); last two are dictionary words.
+ */
+export function isActorPrefixedId(id: string, actor: string): boolean {
+  const prefix = `${actor}-`;
+  if (!id.startsWith(prefix)) return false;
+  return ACTOR_SUFFIX_RE.test(id.slice(prefix.length));
+}
+
+/** Generate a unique `{actor}-{word}-{word}` id. */
+export function newActorPrefixedId(
+  actor: string,
+  taken: Iterable<string> = [],
+): string {
+  const trimmed = actor.trim();
+  if (!trimmed) {
+    throw new Error("actor required for peer-card id");
+  }
+  const takenSet = taken instanceof Set ? taken : new Set(taken);
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const id = `${trimmed}-${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}`;
+    if (!takenSet.has(id)) return id;
+  }
+  throw new Error("peer-card id generation exhausted retries");
+}

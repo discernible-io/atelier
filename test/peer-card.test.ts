@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { authConfigFromParts } from "../src/auth/users.js";
+import {
+  isAllowedPushUrl,
+  normalizePassportWebhookUrl,
+  parseWebhookLink,
+} from "../src/feed/peer-card.js";
+import { FeedPusher } from "../src/feed/push.js";
+import { GitStore } from "../src/git/store.js";
+import { createApp } from "../src/http/app.js";
+import { isActorPrefixedId, newActorPrefixedId } from "../src/ids/words.js";
+import { AtelierService } from "../src/service.js";
+import { WatchStore } from "../src/store/watches.js";
+
+let tmp: string;
+let service: AtelierService;
+let store: GitStore;
+let watches: WatchStore;
+let pushDir: string;
+let server: Server;
+let base: string;
+const aliceKey = "alice-dev-key";
+const bobKey = "bob-dev-key";
+let aliceAuth: Record<string, string>;
+let bobAuth: Record<string, string>;
+
+before(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atelier-peer-card-"));
+  const bareDir = path.join(tmp, "canonical.git");
+  const workTree = path.join(tmp, "worktree");
+  const idempotencyDir = path.join(tmp, "idempotency");
+  pushDir = path.join(tmp, "feed-push");
+  store = new GitStore({ bareDir, workTree });
+  store.initIfNeeded();
+  store.writeUsersAllowlist(["alice", "bob"]);
+
+  const auth = authConfigFromParts({
+    users: ["alice", "bob"],
+    apiKeysRaw: `alice=${aliceKey},bob=${bobKey}`,
+  });
+  service = new AtelierService(store, {
+    requireBaseSha: true,
+    auth,
+    idempotencyDir,
+  });
+  service.ensureWorkflowMirror("atelier", "");
+
+  watches = new WatchStore(path.join(tmp, "watches"));
+  const app = createApp(service, auth, { watches });
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = server.address() as AddressInfo;
+  base = `http://127.0.0.1:${addr.port}`;
+  aliceAuth = { authorization: `Bearer ${aliceKey}` };
+  bobAuth = { authorization: `Bearer ${bobKey}` };
+});
+
+after(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+async function api(
+  method: string,
+  urlPath: string,
+  body?: unknown,
+  headers: Record<string, string> = aliceAuth,
+) {
+  const res = await fetch(`${base}${urlPath}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, json };
+}
+
+async function tip(headers = aliceAuth): Promise<string> {
+  const r = await api("GET", "/v1/tip", undefined, headers);
+  return r.json.sha as string;
+}
+
+test("ids: actor-prefixed peer-card shape", () => {
+  const id = newActorPrefixedId("alice", []);
+  assert.ok(isActorPrefixedId(id, "alice"));
+  assert.ok(!isActorPrefixedId(id, "bob"));
+  assert.ok(!isActorPrefixedId("plum-ocean-hazel", "alice"));
+});
+
+test("normalizePassportWebhookUrl appends /hooks/agent when pathless", () => {
+  assert.equal(
+    normalizePassportWebhookUrl("hooks.example.com:7443"),
+    "https://hooks.example.com:7443/hooks/agent",
+  );
+  assert.equal(
+    normalizePassportWebhookUrl("https://hooks.example.com:7443/hooks/agent"),
+    "https://hooks.example.com:7443/hooks/agent",
+  );
+  const normalized = normalizePassportWebhookUrl("x.example:1");
+  assert.ok(normalized);
+  assert.ok(isAllowedPushUrl(normalized));
+});
+
+test("parseWebhookLink", () => {
+  assert.equal(parseWebhookLink("- webhook:\n- other: x"), undefined);
+  assert.equal(
+    parseWebhookLink("- webhook: https://ex.example/hooks/agent"),
+    "https://ex.example/hooks/agent",
+  );
+});
+
+test("create peer_card: id prefix, owner self, webhook line, one Open", async () => {
+  const created = await api("POST", "/v1/work", {
+    user: "Alice",
+    summary: "[peer] Alice live config",
+    success_criteria: "Documents live bases/ports; webhook for wake",
+    peer_card: true,
+    due_date: "2027-06-01",
+    links: "- webhook: https://alice.example:8443/hooks/agent",
+    notes: "api base + ports live here",
+    base_sha: await tip(),
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const piece = created.json.piece as {
+    id: string;
+    owner: string;
+    links: string;
+    due_date: string;
+  };
+  assert.ok(isActorPrefixedId(piece.id, "alice"), piece.id);
+  assert.equal(piece.owner, "alice");
+  assert.equal(piece.due_date, "2027-06-01");
+  assert.match(piece.links, /webhook:/i);
+
+  const dup = await api("POST", "/v1/work", {
+    user: "Alice",
+    summary: "[peer] again",
+    success_criteria: "no",
+    peer_card: true,
+    due_date: "2027-06-01",
+    base_sha: await tip(),
+  });
+  assert.equal(dup.status, 409, JSON.stringify(dup.json));
+});
+
+test("push resolve: watches override → card → passport", async () => {
+  const card = await api(
+    "POST",
+    "/v1/work",
+    {
+      user: "Bob",
+      summary: "[peer] Bob",
+      success_criteria: "sc",
+      peer_card: true,
+      due_date: "2027-01-15",
+      links: "- webhook: https://card.example/hooks/agent",
+      base_sha: await tip(bobAuth),
+    },
+    bobAuth,
+  );
+  assert.equal(card.status, 201, JSON.stringify(card.json));
+
+  const pusher = new FeedPusher({
+    store,
+    watches,
+    listPieces: () => service.listAll(),
+    stateDir: pushDir,
+    lookupPassportWebhook: async () =>
+      "https://passport.example:7443/hooks/agent",
+  });
+
+  const fromCard = await pusher.resolvePushEndpoint("bob", service.listAll());
+  assert.equal(fromCard, "https://card.example/hooks/agent");
+
+  await watches.set("bob", {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: { endpoint: "https://watches.example/hooks/agent" },
+  });
+  assert.equal(
+    await pusher.resolvePushEndpoint("bob", service.listAll()),
+    "https://watches.example/hooks/agent",
+  );
+
+  await watches.set("bob", {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: { mode: "rodit" },
+  });
+  const id = (card.json.piece as { id: string }).id;
+  const patched = await api(
+    "PATCH",
+    `/v1/work/${id}`,
+    {
+      links: "- webhook:",
+      base_sha: await tip(bobAuth),
+    },
+    bobAuth,
+  );
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  assert.equal(
+    await pusher.resolvePushEndpoint("bob", service.listAll()),
+    "https://passport.example:7443/hooks/agent",
+  );
+});
+
+test("push.mode persists on WatchStore", async () => {
+  await watches.set("alice", {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: { mode: "rodit", endpoint: "https://x.example/h" },
+  });
+  const got = watches.get("alice");
+  assert.equal(got.push.mode, "rodit");
+  assert.equal(got.push.endpoint, "https://x.example/h");
+  assert.ok(watches.actorsWithPush().includes("alice"));
+});

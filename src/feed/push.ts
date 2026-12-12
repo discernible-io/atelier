@@ -4,7 +4,6 @@ import type { CommitLogEntry, RepoStore } from "../git/types.js";
 import { logger } from "../logging/logger.js";
 import type { WatchStore } from "../store/watches.js";
 import type { AtelierPiece } from "../types.js";
-import { eventsFromWindow } from "./project.js";
 /**
  * Best-effort push delivery for the change feed.
  *
@@ -28,6 +27,12 @@ import { eventsFromWindow } from "./project.js";
  *   ambiguous timeout after the receiver processed the POST can still
  *   duplicate a batch; consumers dedupe on seq.
  */
+import {
+  actorsWithOpenPeerCard,
+  isAllowedPushUrl,
+  peerCardWebhookUrl,
+} from "./peer-card.js";
+import { eventsFromWindow } from "./project.js";
 import { signStandardWebhooksPush } from "./webhook-sign.js";
 
 /** Full delivery via `@rodit/rodit-auth-be` sendWebhookToEndpoint (passport path). */
@@ -67,6 +72,7 @@ export type PushOutcome = {
     | "http_4xx"
     | "network"
     | "no_signer"
+    | "no_endpoint"
     | "rodit_error";
   peerStatus?: string;
 };
@@ -92,6 +98,7 @@ export type PushOutcomeRecord = {
     | "http_4xx"
     | "network"
     | "no_signer"
+    | "no_endpoint"
     | "rodit_error";
   peerStatus?: string;
   error?: string;
@@ -132,8 +139,39 @@ export class FeedPusher {
       deliverRodit?: RoditPushDeliverer;
       /** @deprecated Use deliverRodit */
       roditSigner?: RoditWebhookSigner;
+      /**
+       * Federated fallback: passport metadata webhook_url → full https URL.
+       * Optional; skipped when unset or lookup fails.
+       */
+      lookupPassportWebhook?: (actor: string) => Promise<string | undefined>;
     },
   ) {}
+
+  /**
+   * Resolve push URL: watches.endpoint → peer-card `- webhook:` → passport.
+   * Returns undefined when nothing resolvable / URL fails https policy.
+   */
+  async resolvePushEndpoint(
+    actor: string,
+    pieces: AtelierPiece[],
+  ): Promise<string | undefined> {
+    const rec = this.deps.watches.get(actor);
+    const candidates: (string | undefined)[] = [
+      rec.push.endpoint,
+      peerCardWebhookUrl(pieces, actor),
+    ];
+    if (this.deps.lookupPassportWebhook) {
+      try {
+        candidates.push(await this.deps.lookupPassportWebhook(actor));
+      } catch {
+        /* passport miss is soft */
+      }
+    }
+    for (const c of candidates) {
+      if (c && isAllowedPushUrl(c)) return c;
+    }
+    return undefined;
+  }
 
   start(): void {
     if (this.timer) return;
@@ -224,7 +262,13 @@ export class FeedPusher {
 
   private async tickInner(): Promise<PushOutcome[]> {
     const { store, watches } = this.deps;
-    const actors = watches.actorsWithPush();
+    const docs = this.deps.listPieces();
+    const actors = [
+      ...new Set([
+        ...watches.actorsWithPush(),
+        ...actorsWithOpenPeerCard(docs),
+      ]),
+    ];
     const tip = store.tipSha();
     const state = this.loadState();
 
@@ -272,13 +316,26 @@ export class FeedPusher {
       return [];
     }
 
-    const docs = this.deps.listPieces();
     const outcomes: PushOutcome[] = [];
     const stateOutcomes = state.outcomes ?? {};
     for (const actor of actors) {
       const rec = watches.get(actor);
-      const endpoint = rec.push.endpoint;
-      if (!endpoint) continue;
+      const endpoint = await this.resolvePushEndpoint(actor, docs);
+      if (!endpoint) {
+        stateOutcomes[actor] = [
+          {
+            at: new Date().toISOString(),
+            ok: false,
+            ...sentCount(0),
+            mode: this.deliveryMode(actor, rec, watches.getSecret(actor)),
+            causeCode: "no_endpoint" as const,
+            peerStatus: "no resolvable push URL (watches/card/passport)",
+            error: "no_endpoint",
+          },
+          ...(stateOutcomes[actor] ?? []),
+        ].slice(0, 10);
+        continue;
+      }
       const secret = watches.getSecret(actor);
       const events = eventsFromWindow(
         store,

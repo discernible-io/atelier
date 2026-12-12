@@ -17,6 +17,7 @@ import { parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
+import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { logger } from "../logging/logger.js";
 import { type AtelierService, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
@@ -228,6 +229,7 @@ export function createApp(
     "duplicate_of",
     "acting_actor",
     "confirm_wipe",
+    "peer_card",
   ]);
   const WATCHES_FIELDS = new Set([
     "pieces",
@@ -562,16 +564,27 @@ export function createApp(
             ? await watches.rotateSecret(actor)
             : undefined;
           const pinfo = options.pushInfo?.(actor);
+          const pub = publicWatches(saved, watches.hasSecret(actor));
           res.json({
             actor,
             watches: {
-              ...publicWatches(saved, watches.hasSecret(actor)),
+              ...pub,
               push: {
-                ...publicWatches(saved, watches.hasSecret(actor)).push,
-                ...(pinfo ? { mode: pinfo.mode, recent: pinfo.recent } : {}),
+                ...pub.push,
+                ...(pinfo
+                  ? {
+                      mode: pinfo.mode ?? pub.push.mode,
+                      recent: pinfo.recent,
+                    }
+                  : {}),
               },
             },
-            ...(pushSecret ? { push_secret: pushSecret } : {}),
+            ...(pushSecret
+              ? {
+                  push_secret: pushSecret,
+                  push_secret_whsec: hexPushSecretToWhsec(pushSecret),
+                }
+              : {}),
           });
         })
         .catch(next);
@@ -632,6 +645,8 @@ export function createApp(
         successCriteria: req.body.success_criteria ?? req.body.successCriteria,
         notes: req.body.notes,
         links: req.body.links,
+        id: req.body.id,
+        peer_card: req.body.peer_card === true,
         base_sha: baseShaOf(req),
         idempotency_key: idemKey(req),
         filesign: req.body.filesign,
