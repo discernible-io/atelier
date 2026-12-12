@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -534,11 +534,11 @@
           },
           "agentSig": {
             "type": "string",
-            "description": "Ed25519 detached signature (base64url) over the JCS envelope bytes"
+            "description": "Ed25519 detached signature over the JCS envelope bytes — base64url (A-Za-z0-9-_), optional = padding; 64 bytes (~86 chars unpadded / 88 padded). Wrong length/alphabet → INVALID_SIGNATURE naming filesign.agentSig."
           },
           "publicKey": {
             "type": "string",
-            "description": "Signer Ed25519 public key (base64url, 32 bytes)"
+            "description": "Signer Ed25519 public key — base64url (A-Za-z0-9-_), optional = padding; 32 bytes (~43 chars unpadded / 44 padded). Wrong length/alphabet → INVALID_SIGNATURE naming filesign.publicKey."
           },
           "request": {
             "type": "string",

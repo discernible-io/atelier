@@ -171,6 +171,93 @@ export function whoOf(pkg: FilesignPackage): string | null {
   );
 }
 
+/** Ed25519 detached signature = 64 bytes; public key = 32 bytes. */
+const AGENT_SIG_BYTES = 64;
+const PUBLIC_KEY_BYTES = 32;
+
+/** base64url (preferred) or standard base64 alphabet, optional `=` padding. */
+const FILESIGN_B64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+
+/**
+ * Decode filesign key material before tweetnacl. Names the failing field and
+ * expected encoding/length so agents never see bare "bad signature size"
+ * (sweat-foyer-value F2/F3).
+ */
+export function assertFilesignKeyMaterial(
+  pkg: FilesignPackage,
+  details?: () => Record<string, unknown>,
+): void {
+  decodeNamedB64("agentSig", pkg.agentSig, AGENT_SIG_BYTES, details);
+  decodeNamedB64("publicKey", pkg.publicKey, PUBLIC_KEY_BYTES, details);
+}
+
+function decodeNamedB64(
+  field: "agentSig" | "publicKey",
+  raw: unknown,
+  expectedBytes: number,
+  details?: () => Record<string, unknown>,
+): Uint8Array {
+  const hint =
+    field === "agentSig"
+      ? "Ed25519 detached signature — 64 bytes → ~86 chars unpadded base64url (or 88 with = padding); use @rodit/sign-file output as-is"
+      : "Ed25519 public key — 32 bytes → ~43 chars unpadded base64url (or 44 with = padding); use @rodit/sign-file output as-is";
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new GateError(
+      "invalid_signature",
+      `filesign.${field} must be a non-empty base64url string (${hint})`,
+      400,
+      details?.(),
+    );
+  }
+  const text = raw.trim();
+  if (!FILESIGN_B64_RE.test(text)) {
+    throw new GateError(
+      "invalid_signature",
+      `filesign.${field} has invalid base64 alphabet (use base64url A-Za-z0-9-_ with optional = padding, or standard base64 +/; ${hint})`,
+      400,
+      details?.(),
+    );
+  }
+  const normalized = text.replace(/-/g, "+").replace(/_/g, "/");
+  const pad =
+    normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(Buffer.from(normalized + pad, "base64"));
+  } catch {
+    throw new GateError(
+      "invalid_signature",
+      `filesign.${field} is not valid base64url (${hint})`,
+      400,
+      details?.(),
+    );
+  }
+  if (bytes.length !== expectedBytes) {
+    throw new GateError(
+      "invalid_signature",
+      `filesign.${field} decoded to ${bytes.length} bytes, expected ${expectedBytes} (${hint})`,
+      400,
+      details?.(),
+    );
+  }
+  return bytes;
+}
+
+/** Rewrite opaque tweetnacl / verify-signature reasons into field-named text. */
+function teachFilesignReasons(reasons: string[] | undefined): string {
+  const parts = (reasons || []).map((r) => {
+    const s = String(r);
+    if (/bad signature size/i.test(s)) {
+      return "filesign.agentSig wrong size — need 64-byte Ed25519 detached signature as base64url (~86 chars unpadded); use @rodit/sign-file";
+    }
+    if (/bad public key size/i.test(s)) {
+      return "filesign.publicKey wrong size — need 32-byte Ed25519 public key as base64url (~43 chars unpadded); use @rodit/sign-file";
+    }
+    return s;
+  });
+  return parts.join("; ") || "unknown";
+}
+
 /**
  * Verify a trailer package pulled from history: the signature must hold
  * over the JCS envelope and the stored request must hash to envelope.hash.
@@ -185,6 +272,14 @@ export function verifyStoredPackage(
       verified: false,
       reasons: ["no signed request in trailer"],
     };
+  }
+  try {
+    assertFilesignKeyMaterial(pkg);
+  } catch (e) {
+    if (e instanceof GateError) {
+      return { ok: false, verified: false, reasons: [e.message] };
+    }
+    throw e;
   }
   return filesignModule().verifyPackage({
     package: {
@@ -244,6 +339,8 @@ export function verifyActorFilesign(args: {
       details(),
     );
   }
+  // F2/F3: name field + alphabet/length before tweetnacl's opaque errors.
+  assertFilesignKeyMaterial(pkg, details);
   const report = filesignModule().verifyPackage({
     package: pkg,
     hash: sha256Hex(req),
@@ -252,7 +349,7 @@ export function verifyActorFilesign(args: {
   if (!report.ok || !report.verified) {
     throw new GateError(
       "invalid_signature",
-      `filesign verification failed: ${(report.reasons || []).join("; ") || "unknown"}`,
+      `filesign verification failed: ${teachFilesignReasons(report.reasons)}`,
       400,
       details(),
     );

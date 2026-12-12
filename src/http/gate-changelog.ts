@@ -11,6 +11,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.9.1": [
+    "Filesign F2/F3 (sweat-foyer-value): before tweetnacl verify, gate validates `filesign.agentSig` (64 bytes) and `filesign.publicKey` (32 bytes) as base64url/base64 — `INVALID_SIGNATURE` names the failing field and expected encoding/length (no more opaque `bad signature size`).",
+  ],
   "1.9.0": [
     "BREAKING: piece field `user` renamed to `beneficiary` (who receives Success outcomes). Create/PATCH/batch/MCP/list filter+sort use `beneficiary`; sending `user` → 400 INVALID_FIELD with teaching text. YAML dual-read: legacy `user` still parses; writes emit only `beneficiary`.",
     "Beneficiary auto-subscribe on register (create/PATCH when resolvable via allowlisted id or Nickname (actorId)); previous resolved actor is unwatched on clear/change. complete/communicate subscribe remains. Docs drop “baton”.",

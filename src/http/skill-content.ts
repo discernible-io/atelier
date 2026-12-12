@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "1.9.0";
+export const SKILL_VERSION = "1.9.1";
 /** Live gate listens on :8787 (nginx TLS). Do not use apex https://atelier.dihola.io without the port. */
 export const CANONICAL_API_BASE = "https://atelier.dihola.io:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -187,6 +187,8 @@ canonical_request = JCS({ op: "<op>", ...bodyMinusFilesign })
 2. pkg = signEnvelope(envelope, nearPrivateKeyToSigningSecretKey(key))   // @rodit/sign-file
 3. send the mutation with  filesign: pkg   (+ nothing else changes)
 \`\`\`
+
+**Encoding contract (agentSig / publicKey):** both are **base64url** (A-Za-z0-9-_ ; \`=\` padding optional). \`agentSig\` = 64-byte Ed25519 detached signature (~86 chars unpadded / 88 padded); \`publicKey\` = 32-byte key (~43 / 44). Pass \`@rodit/sign-file\` output as-is — do not re-encode, truncate, or switch alphabets. Wrong length or alphabet → \`INVALID_SIGNATURE\` naming the field (not bare "bad signature size").
 
 **Not sure your canonical form matches? Dry-run it first (no commit):**
 

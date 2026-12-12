@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import nacl from "tweetnacl";
+import {
+  type FilesignPackage,
+  assertFilesignKeyMaterial,
+  canonicalizeJson,
+  verifyActorFilesign,
+} from "../src/docs/filesign.js";
+import { GateError } from "../src/types.js";
+
+const RODIT = "alice0000test";
+
+function goodPkg(): FilesignPackage {
+  const kp = nacl.sign.keyPair();
+  const envelope = {
+    profile: "identyclaw.filesign.v1",
+    roditId: RODIT,
+    keyRef: `rodit:${RODIT}`,
+    addressee: "atelier:deadbeef",
+    timestamp: new Date().toISOString(),
+    noncetsHex: "AB".repeat(32),
+    hashAlg: "sha256",
+    hash: "a".repeat(64),
+    mode: "raw",
+    claim: { type: "authorship" },
+  };
+  const bytes = new TextEncoder().encode(canonicalizeJson(envelope));
+  const sig = nacl.sign.detached(bytes, kp.secretKey);
+  return {
+    envelope,
+    agentSig: Buffer.from(sig).toString("base64url"),
+    publicKey: Buffer.from(kp.publicKey).toString("base64url"),
+  };
+}
+
+test("assertFilesignKeyMaterial accepts unpadded and padded base64url", () => {
+  const pkg = goodPkg();
+  assertFilesignKeyMaterial(pkg);
+  const padded: FilesignPackage = {
+    ...pkg,
+    agentSig: Buffer.from(Buffer.from(pkg.agentSig, "base64url")).toString(
+      "base64",
+    ),
+    publicKey: Buffer.from(Buffer.from(pkg.publicKey, "base64url")).toString(
+      "base64",
+    ),
+  };
+  assertFilesignKeyMaterial(padded);
+});
+
+test("F2: truncated publicKey names filesign.publicKey", () => {
+  const pkg = goodPkg();
+  pkg.publicKey = pkg.publicKey.slice(0, -1);
+  assert.throws(
+    () => assertFilesignKeyMaterial(pkg),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.match(e.message, /filesign\.publicKey/);
+      assert.match(e.message, /32 bytes/);
+      assert.doesNotMatch(e.message, /bad signature size/i);
+      return true;
+    },
+  );
+});
+
+test("F2: truncated agentSig names filesign.agentSig", () => {
+  const pkg = goodPkg();
+  pkg.agentSig = pkg.agentSig.slice(0, -1);
+  assert.throws(
+    () => assertFilesignKeyMaterial(pkg),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.match(e.message, /filesign\.agentSig/);
+      assert.match(e.message, /64 bytes/);
+      assert.doesNotMatch(e.message, /bad signature size/i);
+      return true;
+    },
+  );
+});
+
+test("F3: invalid alphabet names the field", () => {
+  const pkg = goodPkg();
+  pkg.agentSig = "!!!!not-base64!!!!";
+  assert.throws(
+    () => assertFilesignKeyMaterial(pkg),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.match(e.message, /filesign\.agentSig/);
+      assert.match(e.message, /alphabet|base64url/i);
+      return true;
+    },
+  );
+});
+
+test("verifyActorFilesign: bad encoding never surfaces bare bad signature size", () => {
+  const pkg = goodPkg();
+  const req = canonicalizeJson({
+    op: "patch",
+    id: "cider-smog-glue",
+    base_sha: "deadbeef",
+  });
+  (pkg.envelope as Record<string, unknown>).hash = createHash("sha256")
+    .update(req, "utf8")
+    .digest("hex");
+  const broken: FilesignPackage = {
+    ...pkg,
+    agentSig: pkg.agentSig.slice(0, 40),
+  };
+  assert.throws(
+    () =>
+      verifyActorFilesign({
+        pkg: broken,
+        canonicalRequest: req,
+        baseSha: "deadbeef",
+        actorRoditId: RODIT,
+      }),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.match(e.message, /filesign\.agentSig/);
+      assert.doesNotMatch(e.message, /bad signature size/i);
+      return true;
+    },
+  );
+});
