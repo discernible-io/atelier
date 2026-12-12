@@ -23,9 +23,13 @@ import {
   removeReciprocalLink,
 } from "./docs/links.js";
 import { parsePiece, pathFor, renderPiece } from "./docs/parse.js";
-import { type ListPiecesQuery, filterAndSortPieces } from "./docs/query.js";
+import {
+  type ListPiecesPage,
+  type ListPiecesQuery,
+  listPiecesPage,
+} from "./docs/query.js";
 import { diffChangedFields, pieceCommitHistory } from "./feed/project.js";
-import type { RepoStore } from "./git/types.js";
+import type { FileChange, RepoStore } from "./git/types.js";
 import {
   GATE_CHANGELOG_ID,
   GATE_CHANGELOG_PATH,
@@ -210,8 +214,20 @@ export type PatchWorkInput = {
   signingRoditId?: string;
 };
 
+type PieceInventory = {
+  tip: string;
+  docs: AtelierPiece[];
+  byId: Map<string, AtelierPiece>;
+  broken: { path: string; error: string }[];
+  members: Map<string, string[]>;
+};
+
 export class AtelierService {
   private idempotency: IdempotencyStore;
+  /** Tip-scoped parsed workshop; rebuilt on tip change or after sync-if-behind. */
+  private inventory: PieceInventory | null = null;
+  /** Last commit sha touching a path; survives unrelated tip advances. */
+  private pathRev = new Map<string, string>();
 
   constructor(
     private readonly store: RepoStore,
@@ -224,6 +240,84 @@ export class AtelierService {
 
   tip(): string {
     return this.store.tipSha();
+  }
+
+  /**
+   * Multi-replica readiness: if this process's worktree lags the shared SoT
+   * (bare HEAD / origin), sync once then rebuild. Warm path is one tip compare.
+   */
+  private ensureInventory(): PieceInventory {
+    const upstream = this.store.upstreamTipSha();
+    if (this.inventory?.tip === upstream) return this.inventory;
+
+    const wtTip = this.store.tipSha();
+    if (wtTip !== upstream) {
+      this.store.syncFromBare();
+      this.pathRev.clear();
+      this.inventory = null;
+    }
+
+    const tip = this.store.tipSha();
+    if (this.inventory?.tip === tip) return this.inventory;
+
+    const docs: AtelierPiece[] = [];
+    const byId = new Map<string, AtelierPiece>();
+    const broken: { path: string; error: string }[] = [];
+    const members = new Map<string, string[]>();
+
+    for (const p of this.store.listMarkdownFiles()) {
+      const raw = this.store.readFile(p);
+      if (!raw) continue;
+      try {
+        const doc = parsePiece(p, raw);
+        docs.push(doc);
+        byId.set(doc.frontmatter.id, doc);
+        if (doc.frontmatter.kind === "team") {
+          members.set(doc.frontmatter.id, parseMembers(doc.body.links));
+        }
+      } catch (e) {
+        broken.push({
+          path: p,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+
+    this.inventory = { tip, docs, byId, broken, members };
+    return this.inventory;
+  }
+
+  private invalidateInventory(): void {
+    this.inventory = null;
+  }
+
+  /** Local write: drop inventory and record path revs for changed files. */
+  private noteWrite(sha: string, paths: string[]): void {
+    this.invalidateInventory();
+    for (const p of paths) {
+      this.pathRev.set(p, sha);
+    }
+  }
+
+  private commitChanges(
+    changes: FileChange[],
+    message: string,
+    actor: string,
+    baseSha: string,
+    trailer?: string,
+  ): string {
+    const sha = this.store.writeFiles(
+      changes,
+      message,
+      actor,
+      baseSha,
+      trailer,
+    );
+    this.noteWrite(
+      sha,
+      changes.map((c) => c.path),
+    );
+    return sha;
   }
 
   /** Repo access for read-path projections (feed); the gate stays sole writer. */
@@ -499,7 +593,7 @@ export class AtelierService {
         signing?.signingRoditId,
       );
       // ONE commit for the whole suite: create + all ops.
-      const sha = this.store.writeFiles(
+      const sha = this.commitChanges(
         [
           ...built.changes,
           ...extraChanges,
@@ -596,7 +690,7 @@ export class AtelierService {
       ...extraChanges,
       { path: start.path, content: renderPiece(fm, body) },
     ];
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       changes,
       `transact ${applied.join("+")} ${id}`,
       actor,
@@ -878,26 +972,21 @@ export class AtelierService {
   }
 
   listAll(): AtelierPiece[] {
-    const docs: AtelierPiece[] = [];
-    for (const p of this.store.listMarkdownFiles()) {
-      const raw = this.store.readFile(p);
-      if (!raw) continue;
-      try {
-        docs.push(parsePiece(p, raw));
-      } catch {
-        /* skip invalid during list */
-      }
-    }
-    return docs;
+    return this.ensureInventory().docs;
   }
 
-  /** List with optional filters and sort (default: due_date asc). */
+  /** List with optional filters, sort, and limit/offset (default: due_date asc). */
   list(query: ListPiecesQuery = {}): AtelierPiece[] {
-    return filterAndSortPieces(this.listAll(), query);
+    return this.listPage(query).pieces;
+  }
+
+  /** Filtered page with total/truncated for catalog growth. */
+  listPage(query: ListPiecesQuery = {}): ListPiecesPage {
+    return listPiecesPage(this.ensureInventory().docs, query);
   }
 
   get(id: string): AtelierPiece {
-    const doc = this.listAll().find((d) => d.frontmatter.id === id);
+    const doc = this.ensureInventory().byId.get(id);
     if (!doc) throw new GateError("not_found", `piece ${id} not found`, 404);
     return doc;
   }
@@ -957,15 +1046,9 @@ export class AtelierService {
     return !roster.includes(actor);
   }
 
-  /** team id -> member roster (compute once per request). */
+  /** team id -> member roster (from tip inventory). */
   memberIndex(): Map<string, string[]> {
-    const map = new Map<string, string[]>();
-    for (const d of this.listAll()) {
-      if (d.frontmatter.kind === "team") {
-        map.set(d.frontmatter.id, parseMembers(d.body.links));
-      }
-    }
-    return map;
+    return this.ensureInventory().members;
   }
 
   /**
@@ -983,16 +1066,15 @@ export class AtelierService {
     return !lastPatch || lastPatch.at < lastClaim.at;
   }
 
+  /**
+   * Piece warnings for list/get. `stale_claim` uses frontmatter events only
+   * (no per-row git log) so concurrent list traffic stays memory-bound.
+   */
   pieceWarnings(doc: AtelierPiece): string[] {
-    const commits = this.store.pathHistory(doc.path, 50);
-    const history = commits.map((c) => ({
-      at: c.at,
-      actor: c.actor,
-    }));
     return [
       ...closedEditWarning(doc.frontmatter),
       ...overdueWarning(doc.frontmatter),
-      ...staleClaimWarning(doc.frontmatter, history),
+      ...staleClaimWarning(doc.frontmatter, []),
     ];
   }
 
@@ -1001,13 +1083,24 @@ export class AtelierService {
    * it as `if_match` on mutations for strict compare-and-set on content.
    */
   rev(idOrPath: string): string | null {
-    let doc: AtelierPiece | undefined;
-    try {
-      doc = this.get(idOrPath);
-    } catch {
-      return null;
+    let path = idOrPath;
+    if (!idOrPath.includes("/") && !idOrPath.endsWith(".md")) {
+      try {
+        path = this.get(idOrPath).path;
+      } catch {
+        return null;
+      }
     }
-    return this.store.pathHistory(doc.path, 1)[0]?.sha ?? null;
+    return this.revOfPath(path);
+  }
+
+  /** Content revision for a known path (avoids re-resolving id). */
+  revOfPath(relPath: string): string | null {
+    const cached = this.pathRev.get(relPath);
+    if (cached) return cached;
+    const sha = this.store.pathHistory(relPath, 1)[0]?.sha ?? null;
+    if (sha) this.pathRev.set(relPath, sha);
+    return sha;
   }
 
   /**
@@ -1020,7 +1113,7 @@ export class AtelierService {
     if_match: string | undefined,
   ): void {
     if (!if_match) return;
-    const rev = this.store.pathHistory(doc.path, 1)[0]?.sha ?? "";
+    const rev = this.revOfPath(doc.path) ?? "";
     if (rev !== if_match) {
       throw new GateError(
         "stale_content",
@@ -1099,20 +1192,7 @@ export class AtelierService {
 
   /** Docs present on disk but failing to parse — visible for repair, never silent. */
   listBroken(): { path: string; error: string }[] {
-    const broken: { path: string; error: string }[] = [];
-    for (const p of this.store.listMarkdownFiles()) {
-      const raw = this.store.readFile(p);
-      if (!raw) continue;
-      try {
-        parsePiece(p, raw);
-      } catch (e) {
-        broken.push({
-          path: p,
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
-    }
-    return broken;
+    return this.ensureInventory().broken;
   }
 
   history(
@@ -1178,14 +1258,7 @@ export class AtelierService {
         );
       case "stale-claims":
         return sortByDueDateAsc(
-          work.filter((d) => {
-            const commits = this.store.pathHistory(d.path, 50);
-            const history = commits.map((c) => ({
-              at: c.at,
-              actor: c.actor,
-            }));
-            return staleClaimWarning(d.frontmatter, history).length > 0;
-          }),
+          work.filter((d) => staleClaimWarning(d.frontmatter, []).length > 0),
         );
       case "by-owner": {
         const grouped: Record<string, AtelierPiece[]> = {};
@@ -1316,7 +1389,7 @@ export class AtelierService {
       base_sha,
       input.signingRoditId,
     );
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       built.changes,
       `create work ${built.fm.id}`,
       actor,
@@ -1528,7 +1601,7 @@ export class AtelierService {
       base_sha,
       input.signingRoditId,
     );
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       [{ path, content: raw }],
       `create team ${id}`,
       actor,
@@ -1559,7 +1632,7 @@ export class AtelierService {
       return { doc, sha: this.tip() };
     }
     const raw = appendMember(doc, actor);
-    const nextSha = this.store.writeFiles(
+    const nextSha = this.commitChanges(
       [{ path: doc.path, content: raw }],
       `join team ${id} as ${actor}`,
       actor,
@@ -1873,7 +1946,7 @@ export class AtelierService {
       input.signingRoditId,
     );
     changes.push({ path, content: rendered });
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       changes,
       `patch ${fm.id}`,
       actor,
@@ -2008,7 +2081,7 @@ export class AtelierService {
       signing?.signingRoditId,
     );
     changes.push({ path: doc.path, content: renderPiece(fm, doc.body) });
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       changes,
       `event ${eventType} ${id}`,
       actor,
@@ -2075,6 +2148,8 @@ export class AtelierService {
       sha,
       message || `promote ${ref}`,
     );
+    this.invalidateInventory();
+    this.pathRev.clear();
     return { tip };
   }
 
@@ -2179,7 +2254,7 @@ export class AtelierService {
       };
     })();
     if (wfChange) {
-      sha = this.store.writeFiles(
+      sha = this.commitChanges(
         [{ path: wfChange.path, content: wfChange.content }],
         wfChange.reason,
         actor,
@@ -2222,7 +2297,7 @@ export class AtelierService {
       }
     }
     if (teamChanges.length) {
-      sha = this.store.writeFiles(
+      sha = this.commitChanges(
         teamChanges,
         `seed system teams ${systemTeams.map((t) => t.id).join("+")}`,
         actor,
@@ -2266,7 +2341,7 @@ export class AtelierService {
       }
     }
     if (repairChanges.length) {
-      sha = this.store.writeFiles(
+      sha = this.commitChanges(
         repairChanges,
         repairReasons.join("; "),
         actor,
@@ -2337,7 +2412,7 @@ export class AtelierService {
       links,
     };
 
-    return this.store.writeFiles(
+    return this.commitChanges(
       [
         {
           path: GATE_CHANGELOG_PATH,
@@ -2413,7 +2488,7 @@ export class AtelierService {
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     this.assertRenderable(fm, body);
     const raw = renderPiece(fm, body);
-    const sha = this.store.writeFiles(
+    const sha = this.commitChanges(
       [{ path: doc.path, content: raw }],
       message,
       actor,

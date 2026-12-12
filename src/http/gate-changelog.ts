@@ -11,6 +11,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "1.7.6": [
+    "READ PATH PERFORMANCE: GET /v1/pieces no longer runs git log per row for warnings (stale_claim uses frontmatter events[]). Tip-scoped in-memory inventory (docs/byId/broken/members) so list/get/memberIndex share one walk; path-rev cache for if_match.",
+    "LIST PAGINATION: optional limit (1..500) + offset; response carries total + truncated (absent limit still returns the full filtered set).",
+    "MULTI-REPLICA READINESS: ensureInventory syncs the worktree to upstream tip (bare HEAD / origin) only when behind — warm path is one tip compare. Each replica needs its own worktree; shared bare/origin is the SoT.",
+  ],
   "1.7.5": [
     "I1 notification matrix completed: the CLAIMER subscribes on claim (assigned to himself); the RECIPIENT of an owner-transfer subscribes (assignment notification); the former owner keeps the thread on takeover (takeover subscription — owner-initiated self-transfers deliberately skip the self-notification: the actor chose the successor). Departure matching: leaving a watched team notifies the old team.",
     "S2 diagnostic: create responses carry dup_scan { considered, norm } — what the matcher saw; the disputed actor-dependent reports can now self-report their scan context (the side-by-side verdict stands: the matcher fires on the disputed data).",

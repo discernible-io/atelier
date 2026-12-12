@@ -189,14 +189,19 @@ async function main() {
         .optional(),
       sort: z.enum(LIST_SORT_FIELDS).optional(),
       order: z.enum(["asc", "desc"]).optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+      offset: z.number().int().min(0).optional(),
     },
     async (input) => {
       try {
         const query = parseListPiecesQuery(input as Record<string, unknown>);
+        const page = service.listPage(query);
         return ok({
           tip: service.tip(),
           query,
-          pieces: service.list(query).map((d) => ({
+          total: page.total,
+          truncated: page.truncated,
+          pieces: page.pieces.map((d) => ({
             ...publicPiece(d),
             warnings: service.pieceWarnings(d),
           })),
@@ -235,7 +240,7 @@ async function main() {
         const doc = service.get(id);
         return ok({
           tip: service.tip(),
-          piece: { ...publicPiece(doc), rev: service.rev(id) },
+          piece: { ...publicPiece(doc), rev: service.revOfPath(doc.path) },
           warnings: service.pieceWarnings(doc),
         });
       } catch (e) {

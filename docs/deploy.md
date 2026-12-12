@@ -11,6 +11,10 @@ Internet → host :8787 (nginx TLS, server_name atelier.dihola.io)
 
 Only nginx is published. The API listens on **8080** inside the pod (`ATELIER_PORT`).
 
+### Multi-replica note
+
+The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to the shared SoT (bare `HEAD` / forge `origin`) only when behind. **Each API process must use a distinct `ATELIER_GIT_WORKTREE`**; sharing one worktree across processes is unsafe. Shared `canonical.git` (or forge origin) remains the source of truth. The default single-pod layout (`/data/worktree` + `/data/canonical.git`) needs no change.
+
 ## Workflows
 
 | Workflow | When | Role |

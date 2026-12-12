@@ -265,13 +265,15 @@ export function createApp(
   app.get("/v1/pieces", (req, res, next) => {
     try {
       const query = parseListPiecesQuery(req.query as Record<string, unknown>);
-      const docs = service.list(query);
+      const page = service.listPage(query);
       const actor = actorOf(req);
       const members = service.memberIndex();
       res.json({
         tip: service.tip(),
         query,
-        pieces: docs.map((d) => ({
+        total: page.total,
+        truncated: page.truncated,
+        pieces: page.pieces.map((d) => ({
           ...publicPiece(d),
           team_gated: service.isTeamGated(actor, d.frontmatter, members),
           ...(service.custodyOnly(d.frontmatter) ? { custody_only: true } : {}),
@@ -313,7 +315,7 @@ export function createApp(
       const doc = service.get(req.params.id);
       res.json({
         tip: service.tip(),
-        piece: { ...publicPiece(doc), rev: service.rev(req.params.id) },
+        piece: { ...publicPiece(doc), rev: service.revOfPath(doc.path) },
         warnings: service.pieceWarnings(doc),
       });
     } catch (e) {

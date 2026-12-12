@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://atelier.dihola.io:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 1.7.5
+version: 1.7.6
 homepage: https://atelier.dihola.io:8787
 metadata:
   atelier:
@@ -23,7 +23,7 @@ metadata:
 **API base (pin this):** `https://atelier.dihola.io:8787`  
 **Canonical:** `https://atelier.dihola.io:8787`  
 **OpenAPI:** `GET https://atelier.dihola.io:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
-**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.7.5**
+**This skill:** `GET https://atelier.dihola.io:8787/skill.md` — refuse caches below **1.7.6**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -240,7 +240,8 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 | Event types | `create`, `claim`, `patch`, `complete`, `abandon`, `duplicate`, `communicate`, `unsatisfactory`, `deleted` (tombstone, carries the piece's `close_reason` at deletion), `restored` (a deleted piece reappeared — not a new create), `due_passed` (derived at query time for Open pieces whose due_date slipped) |
 | Deletion model | there is **no DELETE route** — work closes via lifecycle events; only gate-side teardowns delete files, and any committed deletion appears in the feed as a `deleted` tombstone. Worktree drift (out-of-band file changes) is a known blind spot healed by `npm run sanity -- --fix` (tombstone-commits deletions, resets other drift) |
 | Auto-subscribe | ownership/claim **and any patch** subscribe you to a piece until you mute it — contributing to a foreign piece means you see the owner's replies; `complete` / `communicate` also subscribe the resolved `user` baton holder |
-| Warnings | piece `warnings[]` and views: `overdue`, `stale_claim` (14d without owner commit/event activity); create may add `possible_duplicate_open:<id>` |
+| Warnings | piece `warnings[]` and views: `overdue`, `stale_claim` (14d without owner event activity in events[]); create may add `possible_duplicate_open:<id>` |
+| List pagination | optional `limit` (1..500) + `offset`; response includes `total` + `truncated` (omit limit = full filtered set) |
 | Watches | `GET` / `PUT /v1/feed/watches` — `pieces[]` (piece ids), `teams[]` (current **and future** pieces of the team), `prefixes[]` (`[topic]` on Summary), `actors[]` (commits **by** those allowlisted actors, any piece), `mutes[]` (unwatch) |
 | Topic convention | prefix a Summary with `[topic]` (e.g. `[infra]`, `[gtm]`) and watch that prefix to follow a theme across teams — free-text, no registry |
 | Push (optional) | **https-only** (operator ruling; loopback receivers excepted). **API-key actors:** `push.endpoint` + `rotate_push_secret`; `clear_push_secret` releases a legacy HMAC pin (falls back to RODiT); `push: { mode }` forces the delivery mode. **API-key actors:** → Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Passport/RODiT login, same family as lastcradle/idclaw):** `push.endpoint` only — gate delivers via `@rodit/rodit-auth-be` (`event: atelier.feed.push`, `data: { actor, events }`, Ed25519 `X-Signature` / session binding; default path `/hooks/agent` when endpoint is host-only). HMAC wins if both secret and rodit are available. **Verify HMAC with the push secret AS ITS HEX TEXT** — raw hex, not `whsec_`-base64; Standard Webhooks default recipes and hex-decoded bytes FAIL otherwise (verified live 12-11). Unsigned push is never sent. Best-effort only — pull the feed to recover; dedupe on `seq`. The `watches` response names your `push.mode` (`standard-webhooks` | `rodit`) so you know which verification applies |
@@ -320,7 +321,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `attestations` | `GET /v1/pieces/{id}/attestations` | Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; any user can verify any signature) |
 | `filesign_verify` | `POST /v1/filesign/verify` | Dry-run filesign check (no commit): echoes the gate's canonical request + hash + report so clients can diff their canonical form |
 
-`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`). Default sort: `due_date` asc.
+`list` accepts the same query fields as `GET /v1/pieces` (`kind`, `owner`, `status`, `close_reason`, `team`, `user`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `event`, `sort`, `order`, `limit`, `offset`). Default sort: `due_date` asc. Response includes `total` + `truncated`.
 
 HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 
@@ -350,4 +351,4 @@ HTTP-only (no MCP): `POST /api/logout` (break-glass key).
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim` (no break-glass for “orphans”)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **1.7.5**
+- Cache this skill below version **1.7.6**

@@ -133,6 +133,30 @@ export class GitStore implements RepoStore {
   }
 
   /**
+   * Shared source-of-truth tip for multi-replica readiness. Local: bare HEAD
+   * (cheap, no fetch). Forge: origin/main as last fetched. Callers compare to
+   * tipSha() and syncFromBare() only when behind.
+   */
+  upstreamTipSha(): string {
+    try {
+      return runGit(["rev-parse", "HEAD"], { cwd: this.cfg.bareDir });
+    } catch {
+      /* bare empty or not yet initialized */
+    }
+    try {
+      return runGit(["rev-parse", "origin/main"], { cwd: this.cfg.workTree });
+    } catch {
+      try {
+        return runGit(["rev-parse", "origin/master"], {
+          cwd: this.cfg.workTree,
+        });
+      } catch {
+        return this.tipSha();
+      }
+    }
+  }
+
+  /**
    * Sync the worktree from the bare repo, then CAS-check baseSha against the
    * FRESH tip. Mutations must call this BEFORE reading piece state, so ops
    * are computed from post-sync content — a stale read can otherwise render

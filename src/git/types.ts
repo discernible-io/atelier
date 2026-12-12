@@ -27,6 +27,11 @@ export interface RepoStore {
   readonly bareDir: string;
   initIfNeeded(): void;
   tipSha(): string;
+  /**
+   * Shared SoT tip for multi-replica readiness: bare HEAD (local) or
+   * origin/main (forge) without fetching. Compare to tipSha(); sync when behind.
+   */
+  upstreamTipSha(): string;
   syncFromBare(): void;
   /**
    * Sync from bare, then CAS-check baseSha against the fresh tip. Mutations

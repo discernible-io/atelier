@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   filterAndSortPieces,
+  listPiecesPage,
   parseListPiecesQuery,
 } from "../src/docs/query.js";
 import type { AtelierPiece, Frontmatter } from "../src/types.js";
@@ -180,5 +181,23 @@ test("due_before / due_after", () => {
       sort: "due_date",
     }).map((d) => d.frontmatter.id),
     ["d", "a"],
+  );
+});
+
+test("parseListPiecesQuery limit/offset and listPiecesPage", () => {
+  assert.deepEqual(parseListPiecesQuery({ limit: "2", offset: "1" }), {
+    limit: 2,
+    offset: 1,
+  });
+  assert.throws(
+    () => parseListPiecesQuery({ limit: "0" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_field",
+  );
+  const page = listPiecesPage(sample, { sort: "id", limit: 2, offset: 1 });
+  assert.equal(page.total, 4);
+  assert.equal(page.truncated, true);
+  assert.deepEqual(
+    page.pieces.map((d) => d.frontmatter.id),
+    ["b", "c"],
   );
 });

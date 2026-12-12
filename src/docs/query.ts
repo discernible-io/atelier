@@ -49,6 +49,16 @@ export type ListPiecesQuery = {
   event?: EventType;
   sort?: ListSortField;
   order?: "asc" | "desc";
+  /** Max rows after filter/sort (1..500). Absent = return all. */
+  limit?: number;
+  /** Skip this many filtered rows before limit (default 0). */
+  offset?: number;
+};
+
+export type ListPiecesPage = {
+  pieces: AtelierPiece[];
+  total: number;
+  truncated: boolean;
 };
 
 const KINDS = new Set<PieceKind>(["work", "team", "workflow"]);
@@ -189,6 +199,32 @@ export function parseListPiecesQuery(
     q.order = order;
   }
 
+  if ("limit" in raw && raw.limit !== undefined) {
+    const s = firstString(raw.limit) ?? String(raw.limit);
+    const n = Number(s);
+    if (!Number.isInteger(n) || n < 1 || n > 500) {
+      throw new GateError(
+        "invalid_field",
+        `limit must be an integer between 1 and 500 (got ${JSON.stringify(raw.limit)})`,
+        400,
+      );
+    }
+    q.limit = n;
+  }
+
+  if ("offset" in raw && raw.offset !== undefined) {
+    const s = firstString(raw.offset) ?? String(raw.offset);
+    const n = Number(s);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new GateError(
+        "invalid_field",
+        `offset must be an integer >= 0 (got ${JSON.stringify(raw.offset)})`,
+        400,
+      );
+    }
+    q.offset = n;
+  }
+
   return q;
 }
 
@@ -268,7 +304,7 @@ function sortKey(doc: AtelierPiece, field: ListSortField): string {
 }
 
 /**
- * Filter then order pieces.
+ * Filter then order pieces (no pagination).
  * Default sort: due_date asc (empty due_date last), tie-break id.
  */
 export function filterAndSortPieces(
@@ -293,4 +329,23 @@ export function filterAndSortPieces(
     if (primary !== 0) return primary;
     return a.frontmatter.id.localeCompare(b.frontmatter.id);
   });
+}
+
+/** Filter, sort, then apply optional limit/offset. */
+export function listPiecesPage(
+  docs: AtelierPiece[],
+  q: ListPiecesQuery = {},
+): ListPiecesPage {
+  const sorted = filterAndSortPieces(docs, q);
+  const total = sorted.length;
+  const offset = q.offset ?? 0;
+  const pieces =
+    q.limit !== undefined
+      ? sorted.slice(offset, offset + q.limit)
+      : sorted.slice(offset);
+  return {
+    pieces,
+    total,
+    truncated: offset + pieces.length < total,
+  };
 }
