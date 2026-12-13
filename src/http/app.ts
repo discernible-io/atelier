@@ -22,7 +22,11 @@ import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { logger } from "../logging/logger.js";
-import { type AtelierService, publicListPiece, publicPiece } from "../service.js";
+import {
+  type AtelierService,
+  publicListPiece,
+  publicPiece,
+} from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";

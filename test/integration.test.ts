@@ -380,14 +380,17 @@ test("list q= / slim rows / next cursor", async () => {
 
   const fat = await api(
     "GET",
-    `/v1/pieces?q=FindMeViaQSubstring&include=notes,events&kind=work`,
+    "/v1/pieces?q=FindMeViaQSubstring&include=notes,events&kind=work",
   );
   assert.equal(fat.status, 200);
   const fatRow = fat.json.pieces.find((d: { id: string }) => d.id === id);
   assert.match(fatRow.notes, /fat notes body/);
   assert.ok(Array.isArray(fatRow.events));
 
-  const page = await api("GET", "/v1/pieces?kind=work&sort=id&limit=1&offset=0");
+  const page = await api(
+    "GET",
+    "/v1/pieces?kind=work&sort=id&limit=1&offset=0",
+  );
   assert.equal(page.status, 200);
   assert.equal(page.json.truncated, true);
   assert.equal(page.json.next, 1);
