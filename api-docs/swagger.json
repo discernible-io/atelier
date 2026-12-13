@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -978,10 +978,22 @@
         "security": [],
         "x-access-level": "public",
         "summary": "Structured skill release deltas for the running binary",
-        "description": "Returns { version, deltas[], history[] } from SKILL_RELEASE_DELTAS — machine-readable companion to WORKFLOW Notes.",
+        "description": "Returns { version, deltas[], history[] } from SKILL_RELEASE_DELTAS — machine-readable companion to WORKFLOW Notes. Sends ETag; If-None-Match matching → 304.",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Prior ETag — 304 when changelog unchanged"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current version deltas plus history newest-first"
+            "description": "Current version deltas plus history newest-first (ETag header set)"
+          },
+          "304": {
+            "description": "Unchanged since If-None-Match"
           }
         }
       }

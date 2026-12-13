@@ -301,4 +301,35 @@ export class WatchStore {
     if (touched > 0) this.writeAtomic(data);
     return touched;
   }
+
+  /**
+   * Boot / migration: drop every id for which `isClosed` is true from all
+   * actors' pieces[]. Clears pre-deploy Closed leftovers that transition
+   * prune never saw. Returns counts for logging.
+   */
+  pruneClosedPiecesSync(isClosed: (pieceId: string) => boolean): {
+    actorsTouched: number;
+    idsRemoved: number;
+  } {
+    const data = this.read();
+    let actorsTouched = 0;
+    let idsRemoved = 0;
+    for (const [actor, rec] of Object.entries(data.actors)) {
+      if (!rec?.watches) continue;
+      const before = sanitizeStringArray(rec.watches.pieces);
+      const pieces = before.filter((id) => {
+        if (!isClosed(id)) return true;
+        idsRemoved += 1;
+        return false;
+      });
+      if (pieces.length === before.length) continue;
+      data.actors[actor] = {
+        watches: { ...rec.watches, pieces },
+        ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
+      };
+      actorsTouched += 1;
+    }
+    if (actorsTouched > 0) this.writeAtomic(data);
+    return { actorsTouched, idsRemoved };
+  }
 }

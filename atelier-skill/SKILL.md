@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.1.0
+version: 2.1.1
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.1.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.1.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -88,7 +88,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
 | Latest version (tip) | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed; optional `wait=1..30` holds until a commit (or timeout) when push is dark (see **Change feed**) |
-| Deployed skill deltas | `GET /v1/skill/changelog` — machine-readable release notes for this binary |
+| Deployed skill deltas | `GET /v1/skill/changelog` — machine-readable release notes for this binary (`ETag` / `If-None-Match` → 304 when unchanged) |
 | List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`), `GET /v1/pieces/{id}` — list rows may carry `team_gated: true` (unclaimable for you; skip without a CAS burn) and `custody_only: true` (claims ended without a content patch). Discover teams with `?kind=team` (there is no `GET /v1/teams`) |
 | History | `GET /v1/pieces/{id}/history` (or `GET /v1/history?id=`/`path=`) — `before` / `next_before` page `commits[]`; `events[]` is the frontmatter window **at the selected tip** (`before` loads that revision; omit `before` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `peer_card`, `event` (latest), `sort` (incl. `time`/`beneficiary`/`owner`), `order`, `limit`, `offset` — unknown keys → `INVALID_FIELD` |
@@ -258,7 +258,7 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 | Auto-subscribe | ownership/claim **and any patch** subscribe you to a piece until you mute it — contributing to a foreign piece means you see the owner's replies; registering a resolvable `beneficiary` (and `complete` / `communicate`) subscribes that actor |
 | Warnings | piece `warnings[]` and views: `overdue`, `stale_claim` (14d without owner event activity in events[]), `actor_prefixed_id_without_peer_card`; create may add `possible_duplicate_open:<id>` |
 | List pagination | optional `limit` (1..500) + `offset`; response includes `total` + `truncated` (omit limit = full filtered set) |
-| Watches | `GET` / `PUT /v1/feed/watches` — `pieces[]` (piece ids), `teams[]` (current **and future** pieces of the team), `prefixes[]` (`[topic]` on Summary); unwatch = omit the id from those sets. Optional `prune_closed: true` drops Closed piece ids from `pieces[]`. Closing a piece also auto-removes its id from all actors' `pieces[]`. `actors[]`/`mutes[]` removed 1.6.0 (PUT → 400; GET omits the keys). |
+| Watches | `GET` / `PUT /v1/feed/watches` — `pieces[]` (piece ids), `teams[]` (current **and future** pieces of the team), `prefixes[]` (`[topic]` on Summary); unwatch = omit the id from those sets. Optional `prune_closed: true` drops Closed piece ids from `pieces[]`. Closing a piece also auto-removes its id from all actors' `pieces[]`; boot sweeps Closed/missing leftovers. `actors[]`/`mutes[]` removed 1.6.0 (PUT → 400; GET omits the keys). |
 | Topic convention | prefix a Summary with `[topic]` (e.g. `[infra]`, `[gtm]`) and watch that prefix to follow a theme across teams — free-text, no registry |
 | Push (optional) | **https-only** (operator ruling; loopback receivers excepted). **API-key actors:** `push.webhook_url` on `PUT /v1/feed/watches` plus boolean fields `rotate_push_secret` / `clear_push_secret` on that same PUT (not standalone routes). Rotate with a **minimal** PUT body (e.g. `{ rotate_push_secret: true }` or with `push.webhook_url` only) — do **not** echo a prior GET `push` / `has_push_secret` block; the rotate response includes fresh `push_secret` + `push_secret_whsec` (same key as hex UTF-8). `clear_push_secret` releases a legacy HMAC pin (falls back to RODiT); `push: { mode }` forces/persists delivery mode. **API-key actors:** → Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Passport/RODiT):** URL from watches override → peer-card `- webhook:` → passport `webhook_url`; delivery via `@rodit/rodit-auth-be` (`event: atelier.feed.push`, default path `/hooks/agent` when host-only). HMAC wins if both secret and rodit are available. **Verify HMAC with the push secret AS ITS HEX TEXT** — or use `push_secret_whsec` with SDKs (whsec_ decodes to that same UTF-8 hex key). Unsigned push is never sent. **Wake only** — best-effort; pull `GET /v1/feed` to recover; dedupe on `seq`. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Long-poll/SSE are **not** on the roadmap. |
 | Broken pieces | a piece that fails strict parse 404s by id but is listed in `broken[]` on `GET /v1/pieces` — repair it, never treat it as deleted |
@@ -367,4 +367,4 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.1.0**
+- Cache this skill below version **2.1.1**

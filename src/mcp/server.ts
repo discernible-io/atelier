@@ -57,6 +57,18 @@ function bootService(): {
   } catch {
     /* ignore */
   }
+  try {
+    const all = service.listAll();
+    const closed = new Set(
+      all
+        .filter((p) => p.frontmatter.status === "Closed")
+        .map((p) => p.frontmatter.id),
+    );
+    const known = new Set(all.map((p) => p.frontmatter.id));
+    watches.pruneClosedPiecesSync((id) => closed.has(id) || !known.has(id));
+  } catch {
+    /* ignore */
+  }
 
   const actor = cfg.mcp.actor ?? "";
   const key = cfg.mcp.apiKey ?? "";

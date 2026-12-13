@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.1.1": [
+    "Boot prunes Closed (and missing) piece ids from every actor's `pieces[]` watches — clears pre-2.1.0 leftovers that transition prune never saw.",
+    "`GET /v1/skill/changelog` sends `ETag`; `If-None-Match` → 304 when unchanged (cheap wake-loop version check).",
+  ],
   "2.1.0": [
     "Canonical port normalize: bare Rodit `subjectuniqueidentifier_url` gets `ATELIER_PUBLIC_PORT` / request `X-Forwarded-Port` when non-default (fixes bare host → wrong product on :443). `ATELIER_PUBLIC_API_BASE` absolute pin wins.",
     "`GET /v1/feed?wait=1..30` long-polls until a commit (or timeout); overload → 503 + Retry-After. Wake bridge when push webhook is dark (GAP 1).",

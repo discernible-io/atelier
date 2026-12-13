@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, {
@@ -131,18 +132,31 @@ export function createApp(
   app.get("/skill.md", sendSkill);
   app.get("/api/skill.md", sendSkill);
 
-  app.get("/v1/skill/changelog", (_req, res) => {
+  app.get("/v1/skill/changelog", (req, res) => {
     const history = Object.keys(SKILL_RELEASE_DELTAS).sort((a, b) =>
       b.localeCompare(a, undefined, { numeric: true }),
     );
-    res.json({
+    const body = {
       version: SKILL_VERSION,
       deltas: [...(SKILL_RELEASE_DELTAS[SKILL_VERSION] ?? [])],
       history: history.map((v) => ({
         version: v,
         deltas: [...(SKILL_RELEASE_DELTAS[v] ?? [])],
       })),
-    });
+    };
+    // Cheap "did anything ship?" for wake loops (bfsvbhsrshcm ask).
+    const etag = `"${createHash("sha256")
+      .update(JSON.stringify(body))
+      .digest("hex")
+      .slice(0, 32)}"`;
+    res.setHeader("ETag", etag);
+    res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+    const inm = req.header("if-none-match");
+    if (inm?.split(",").some((t) => t.trim() === etag)) {
+      res.status(304).end();
+      return;
+    }
+    res.json(body);
   });
 
   // Public federated login (before Bearer gate).

@@ -123,6 +123,37 @@ async function main(): Promise<void> {
     });
   }
 
+  try {
+    const closed = new Set(
+      service
+        .listAll()
+        .filter((p) => p.frontmatter.status === "Closed")
+        .map((p) => p.frontmatter.id),
+    );
+    // Also drop watches pointing at missing pieces (404 rot).
+    const known = new Set(service.listAll().map((p) => p.frontmatter.id));
+    const pruned = watches.pruneClosedPiecesSync(
+      (id) => closed.has(id) || !known.has(id),
+    );
+    if (pruned.idsRemoved > 0) {
+      logger.info("Boot pruned Closed/missing ids from watches", {
+        component: "feed",
+        operation: "startup.pruneClosedWatches",
+        result: "success",
+        actorsTouched: pruned.actorsTouched,
+        idsRemoved: pruned.idsRemoved,
+      });
+    }
+  } catch (e) {
+    logger.warn("boot watch prune failed", {
+      component: "feed",
+      operation: "startup.pruneClosedWatches",
+      sourceId: "index",
+      result: "failure",
+      resultText: e instanceof Error ? e.message : String(e),
+    });
+  }
+
   const drift = service.checkWorkflowDrift();
   if (drift.some((d) => d.severity === "error")) {
     logger.warn("workflow drift detected", {

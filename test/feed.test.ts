@@ -808,6 +808,21 @@ test("GET watches omits actors/mutes keys", async () => {
   assert.ok(Array.isArray(got.json.watches.pieces));
 });
 
+test("GET /v1/skill/changelog ETag / If-None-Match → 304", async () => {
+  const first = await fetch(`${base}/v1/skill/changelog`);
+  assert.equal(first.status, 200);
+  const etag = first.headers.get("etag");
+  assert.ok(etag, "ETag header required");
+  const body = await first.json();
+  assert.ok(body.version);
+  assert.ok(Array.isArray(body.deltas));
+
+  const again = await fetch(`${base}/v1/skill/changelog`, {
+    headers: { "if-none-match": etag },
+  });
+  assert.equal(again.status, 304);
+});
+
 test("feed?wait=1 holds then returns when idle", async () => {
   const since = await tip();
   const t0 = Date.now();
