@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AtelierConfig } from "../config.js";
+import { normalizePeerApiBase } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
 import {
   type RoditClientLike,
@@ -141,6 +142,45 @@ export async function initRoditAuth(
         result: "failure",
         resultText: e instanceof Error ? e.message : String(e),
       });
+    }
+    if (cfg.publicApiBase?.trim()) {
+      peerApiBase = cfg.publicApiBase.trim().replace(/\/$/, "");
+    } else if (peerApiBase) {
+      const raw = peerApiBase;
+      peerApiBase = normalizePeerApiBase(raw, cfg.publicPort);
+      try {
+        const u = new URL(raw);
+        if (
+          !u.port &&
+          cfg.publicPort &&
+          cfg.publicPort !== 80 &&
+          cfg.publicPort !== 443
+        ) {
+          logger.warn(
+            "Rodit peer URL missing port; normalized with ATELIER_PUBLIC_PORT",
+            {
+              component: "auth",
+              operation: "rodit.peerApiBase",
+              sourceId: "auth/rodit",
+              result: "success",
+              resultText: `${raw} → ${peerApiBase}`,
+            },
+          );
+        } else if (!u.port && (!cfg.publicPort || cfg.publicPort === 443)) {
+          logger.warn(
+            "Rodit peer URL has no port; skill may pin bare host unless request Host carries :port or ATELIER_PUBLIC_PORT is set",
+            {
+              component: "auth",
+              operation: "rodit.peerApiBase",
+              sourceId: "auth/rodit",
+              result: "failure",
+              resultText: raw,
+            },
+          );
+        }
+      } catch {
+        /* ignore parse */
+      }
     }
     if (!peerApiBase && cfg.tier === "main") {
       logger.warn(

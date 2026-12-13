@@ -174,6 +174,30 @@ test("create peer_card: id prefix, owner self, webhook line, one Open", async ()
     base_sha: await tip(),
   });
   assert.equal(dup.status, 409, JSON.stringify(dup.json));
+
+  const replaced = await api("POST", "/v1/work", {
+    beneficiary: "Alice",
+    summary: "[peer] rotated",
+    success_criteria: "new card",
+    peer_card: true,
+    replace_peer_card: true,
+    due_date: "2027-06-01",
+    links: "- webhook: https://alice.example:9443/hooks/agent",
+    base_sha: await tip(),
+  });
+  assert.equal(replaced.status, 201, JSON.stringify(replaced.json));
+  const newId = (replaced.json.piece as { id: string }).id;
+  assert.notEqual(newId, piece.id);
+  const oldGot = await api("GET", `/v1/pieces/${piece.id}`);
+  assert.equal(oldGot.status, 200);
+  assert.equal(
+    (oldGot.json.piece as { status: string; close_reason: string }).status,
+    "Closed",
+  );
+  assert.equal(
+    (oldGot.json.piece as { close_reason: string }).close_reason,
+    "Abandoned",
+  );
 });
 
 test("push resolve: watches override → card → passport", async () => {

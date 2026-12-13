@@ -109,7 +109,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 
 ### 6. The change feed — awareness without polling
 
-`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state.
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state.
 
 | Concept | Contract |
 | --- | --- |
@@ -117,7 +117,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 | Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/pieces` re-diff), never silently truncated |
 | Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
-| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention); unwatch = omit id; optional `prune_closed`; ownership/claim/patch auto-subscribe |
+| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention); unwatch = omit id; optional `prune_closed`; Close auto-prunes id from all `pieces[]`; ownership/claim/patch auto-subscribe |
 | Push | optional best-effort **wake** POST: **API-key** — `push.webhook_url` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.webhook_url` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
@@ -266,9 +266,10 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
-| GET | `/v1/feed` | change feed since cursor (`since`, `limit`; a since-less read returns the **newest page** — bootstrap = one call) |
-| GET | `/v1/feed/watches` | your watch sets + push config |
+| GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call) |
+| GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
+| GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |
 | GET | `/v1/pieces` | list/filter/sort/page (incl. `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; response `total` + `truncated`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only |

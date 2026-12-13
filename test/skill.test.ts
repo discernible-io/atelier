@@ -69,6 +69,45 @@ test("resolveSkillApiBase prefers Rodit peer URL over Host", () => {
   );
 });
 
+test("resolveSkillApiBase restores :8787 when Rodit peer is bare and Host has port", () => {
+  const req = {
+    get: (name: string) =>
+      name === "x-forwarded-proto"
+        ? "https"
+        : name === "host"
+          ? "atelier.dihola.io:8787"
+          : name === "x-forwarded-port"
+            ? "8787"
+            : undefined,
+  };
+  assert.equal(
+    resolveSkillApiBase(req, {
+      peerApiBase: "https://atelier.dihola.io",
+    }),
+    "https://atelier.dihola.io:8787",
+  );
+});
+
+test("resolveSkillApiBase appends ATELIER_PUBLIC_PORT when Rodit peer is bare", () => {
+  assert.equal(
+    resolveSkillApiBase(undefined, {
+      peerApiBase: "https://atelier.dihola.io",
+      publicPort: 8787,
+    }),
+    "https://atelier.dihola.io:8787",
+  );
+});
+
+test("resolveSkillApiBase publicApiBase wins over Rodit", () => {
+  assert.equal(
+    resolveSkillApiBase(undefined, {
+      peerApiBase: "https://atelier.dihola.io",
+      publicApiBase: "https://atelier.dihola.io:8787",
+    }),
+    "https://atelier.dihola.io:8787",
+  );
+});
+
 test("resolveSkillApiBase uses Host when Rodit peer absent", () => {
   const req = {
     get: (name: string) =>
@@ -147,6 +186,10 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /ATELIER_MCP/);
   assert.match(md, /base_sha/);
   assert.match(md, /Never.*push protected/i);
+  assert.match(md, /v1\/skill\/changelog/);
+  assert.match(md, /wait=1\.\.30/);
+  assert.match(md, /replace_peer_card/);
+  assert.match(md, /Reciprocal Links/);
   assert.match(md, /List query/);
   assert.match(md, /\/v1\/pieces\?kind=work/);
   assert.match(md, /subjectuniqueidentifier_url/);

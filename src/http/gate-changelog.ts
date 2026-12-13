@@ -15,6 +15,14 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.1.0": [
+    "Canonical port normalize: bare Rodit `subjectuniqueidentifier_url` gets `ATELIER_PUBLIC_PORT` / request `X-Forwarded-Port` when non-default (fixes bare host → wrong product on :443). `ATELIER_PUBLIC_API_BASE` absolute pin wins.",
+    "`GET /v1/feed?wait=1..30` long-polls until a commit (or timeout); overload → 503 + Retry-After. Wake bridge when push webhook is dark (GAP 1).",
+    "`replace_peer_card: true` on create abandons the prior Open peer-card in the same commit (live create-path / URL rotate).",
+    "Closing a piece (complete/abandon/duplicate/communicate) auto-drops its id from all actors' `pieces[]` watches.",
+    "`GET /v1/skill/changelog` returns structured `SKILL_RELEASE_DELTAS` for the running binary (+ history).",
+    "`GET /v1/feed/watches` omits removed `actors`/`mutes` keys. Reciprocal Links (`inspired_by` / `duplicate`) documented in skill + OpenAPI.",
+  ],
   "2.0.0": [
     "Reciprocal Links: appends to unowned targets skip edit-permission checks (`assertCanWriteReciprocal`) — no principal protects Links when `owner` is empty (e.g. duplicate → freshly created survivor, or `inspired_by` → unowned parent). Owned targets still require edit rights (CC-0005).",
     "Skill Canonical / apiEndpoint pin prefers Rodit service `subjectuniqueidentifier_url` (rodit-auth-be autoconfig), then request Host, then domain-not-set fallback — no more hardcoding Canonical to the placeholder while homepage uses Host.",

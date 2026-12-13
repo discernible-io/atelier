@@ -98,7 +98,8 @@ export type GateErrorCode =
   | "destructive_write"
   | "workflow_drift"
   | "idempotency_conflict"
-  | "invalid_signature";
+  | "invalid_signature"
+  | "unavailable";
 
 export class GateError extends Error {
   constructor(

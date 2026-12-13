@@ -8,6 +8,7 @@ import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
 import { createPassportWebhookLookup } from "./feed/passport-webhook.js";
 import { FeedPusher } from "./feed/push.js";
 import { createRoditFeedPushDeliver } from "./feed/rodit-push.js";
+import { FeedCommitWaiters } from "./feed/waiters.js";
 import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
@@ -173,10 +174,15 @@ async function main(): Promise<void> {
     lookupPassportWebhook,
   });
 
+  const feedWaiters = new FeedCommitWaiters();
+
   const app = createApp(service, auth, {
     rodit,
     watches,
     pushInfo: (actor: string) => feedPusher.pushInfo(actor),
+    feedWaiters,
+    publicApiBase: cfg.publicApiBase ?? null,
+    publicPort: cfg.publicPort ?? null,
   });
 
   if (cfg.feed.pushIntervalMs > 0) {
@@ -184,7 +190,10 @@ async function main(): Promise<void> {
   }
   // Real-time dispatch: a landing commit triggers an immediate push tick
   // (the interval remains the safety net; consumers dedupe on seq).
-  store.onCommit = () => feedPusher.notifyCommit();
+  store.onCommit = () => {
+    feedPusher.notifyCommit();
+    feedWaiters.notify();
+  };
   let shuttingDown = false;
 
   const server: Server = app.listen(cfg.port, () => {

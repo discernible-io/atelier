@@ -17,6 +17,7 @@ import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
+import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { logger } from "../logging/logger.js";
@@ -24,9 +25,10 @@ import { type AtelierService, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
+import { SKILL_RELEASE_DELTAS } from "./gate-changelog.js";
 import { createLoginRouter } from "./login-routes.js";
 import { openApiSpec } from "./openapi.js";
-import { buildAtelierSkillMarkdown } from "./skill-content.js";
+import { SKILL_VERSION, buildAtelierSkillMarkdown } from "./skill-content.js";
 
 type Authed = Request & {
   actor: string;
@@ -45,6 +47,12 @@ export type CreateAppOptions = {
     mode: "standard-webhooks" | "rodit" | null;
     recent: PushOutcomeRecord[];
   };
+  /** Long-poll wake hub for GET /v1/feed?wait=. */
+  feedWaiters?: FeedCommitWaiters;
+  /** Absolute Canonical override (`ATELIER_PUBLIC_API_BASE`). */
+  publicApiBase?: string | null;
+  /** Port to append when Rodit peer URL is bare (`ATELIER_PUBLIC_PORT`). */
+  publicPort?: number | null;
 };
 
 function idemKey(req: Request): string | undefined {
@@ -115,11 +123,27 @@ export function createApp(
     res.type("text/markdown; charset=utf-8").send(
       buildAtelierSkillMarkdown(req, {
         peerApiBase: roditRuntime?.peerApiBase ?? null,
+        publicApiBase: options.publicApiBase ?? null,
+        publicPort: options.publicPort ?? null,
       }),
     );
   };
   app.get("/skill.md", sendSkill);
   app.get("/api/skill.md", sendSkill);
+
+  app.get("/v1/skill/changelog", (_req, res) => {
+    const history = Object.keys(SKILL_RELEASE_DELTAS).sort((a, b) =>
+      b.localeCompare(a, undefined, { numeric: true }),
+    );
+    res.json({
+      version: SKILL_VERSION,
+      deltas: [...(SKILL_RELEASE_DELTAS[SKILL_VERSION] ?? [])],
+      history: history.map((v) => ({
+        version: v,
+        deltas: [...(SKILL_RELEASE_DELTAS[v] ?? [])],
+      })),
+    });
+  });
 
   // Public federated login (before Bearer gate).
   app.use(
@@ -133,6 +157,7 @@ export function createApp(
     "/api-docs/swagger.json",
     "/skill.md",
     "/api/skill.md",
+    "/v1/skill/changelog",
     "/api/login",
     "/api/login/timestamp",
   ]);
@@ -244,6 +269,7 @@ export function createApp(
     "acting_actor",
     "confirm_wipe",
     "peer_card",
+    "replace_peer_card",
   ]);
   const WATCHES_FIELDS = new Set([
     "pieces",
@@ -467,7 +493,7 @@ export function createApp(
    * main's first-parent history. Stateless — the gate never advances a
    * cursor; events are redeliverable by construction.
    */
-  app.get("/v1/feed", (req, res, next) => {
+  app.get("/v1/feed", async (req, res, next) => {
     try {
       const actor = actorOf(req);
       // 1.6.0: scopes removed — filter client-side (typed events carry
@@ -479,27 +505,72 @@ export function createApp(
           400,
         );
       }
-      const query = parseFeedQuery(req);
-      // Heal-before-announce: reconcile out-of-band drift so the feed carries
-      // tombstones at teardown time, not whenever someone next runs sanity.
-      try {
-        service.repo.reconcile();
-      } catch (e) {
-        logger.warn("feed reconcile failed", {
-          component: "feed",
-          operation: "feed.reconcile",
-          sourceId: "http/app",
-          result: "failure",
-          resultText: e instanceof Error ? e.message : String(e),
-        });
+      let waitSec: number | undefined;
+      if (req.query.wait !== undefined) {
+        const raw = String(req.query.wait);
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 1 || n > 30) {
+          throw new GateError(
+            "invalid_field",
+            "wait must be an integer 1..30 (seconds)",
+            400,
+          );
+        }
+        waitSec = n;
       }
-      const out = projectFeed(
-        service.repo,
-        service.listAll(),
-        actor,
-        watches.get(actor),
-        query,
-      );
+      const query = parseFeedQuery(req);
+      const projectOnce = () => {
+        // Heal-before-announce: reconcile out-of-band drift so the feed carries
+        // tombstones at teardown time, not whenever someone next runs sanity.
+        try {
+          service.repo.reconcile();
+        } catch (e) {
+          logger.warn("feed reconcile failed", {
+            component: "feed",
+            operation: "feed.reconcile",
+            sourceId: "http/app",
+            result: "failure",
+            resultText: e instanceof Error ? e.message : String(e),
+          });
+        }
+        return projectFeed(
+          service.repo,
+          service.listAll(),
+          actor,
+          watches.get(actor),
+          query,
+        );
+      };
+      let out = projectOnce();
+      // Long-poll when there are no non-derived events (due_passed alone must
+      // not skip the wait — agents still need a wake on the next real commit).
+      const hasRealEvents = (events: { derived?: boolean }[]) =>
+        events.some((e) => !e.derived);
+      if (waitSec !== undefined && !hasRealEvents(out.events) && !out.rewind) {
+        const tip0 = service.tip();
+        const deadline = Date.now() + waitSec * 1000;
+        while (Date.now() < deadline) {
+          if (res.writableEnded || req.aborted) break;
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) break;
+          const slice = Math.min(400, remaining);
+          if (options.feedWaiters) {
+            try {
+              await options.feedWaiters.wait(slice);
+            } catch (e) {
+              if (e instanceof GateError && e.status === 503) {
+                res.setHeader("Retry-After", "2");
+                throw e;
+              }
+              throw e;
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, slice));
+          }
+          if (service.tip() !== tip0) break;
+        }
+        out = projectOnce();
+      }
       res.json({
         tip: service.tip(),
         events: out.events,
@@ -674,6 +745,7 @@ export function createApp(
         links: req.body.links,
         id: req.body.id,
         peer_card: req.body.peer_card === true,
+        replace_peer_card: req.body.replace_peer_card === true,
         base_sha: baseShaOf(req),
         idempotency_key: idemKey(req),
         filesign: req.body.filesign,

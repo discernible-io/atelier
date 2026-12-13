@@ -1,7 +1,7 @@
-# Outstanding atelier work
+# TODO
 
 Authority: atelier piece **`flame-dowry-math`** (this file is a pointer only).
 
-Gate remediations in **2.0.0** (this tree): Rodit `subjectuniqueidentifier_url` skill Canonical pin; history `events[]` at `before` tip; watches `prune_closed`; watches docs drop removed `actors[]`/`mutes[]`; WORKFLOW mirror repairs phrase-gap warns on boot.
+Gate remediations in **2.1.0** (this tree): Canonical port normalize (`ATELIER_PUBLIC_PORT` / request Host); watches GET strips `actors`/`mutes`; reciprocal Links docs; `GET /v1/feed?wait=`; `replace_peer_card`; auto-prune watches on Close; `GET /v1/skill/changelog`.
 
-Still ops/design (see piece Notes): S10 Actions secrets; A2A remote 401; GAP1 webhook receiver + SSH proposal keys; design-tier queue; Trivy; coverage floor; S12 submodule.
+**Not gate:** F2 A2A URL resolve → agent plugins; F3 claim leases → not implemented. Ops: RODiT URL `:8787`, GAP 1 `:8443`, A2A tokens, SSH keys.

@@ -26,6 +26,16 @@ export type AtelierConfig = {
   workTree: string;
   idempotencyDir: string;
   port: number;
+  /**
+   * Absolute public API base override (`ATELIER_PUBLIC_API_BASE`).
+   * When set, skill Canonical / apiEndpoint pin to this URL.
+   */
+  publicApiBase?: string;
+  /**
+   * Public listen/proxy port for Canonical when Rodit peer URL omits :port
+   * (`ATELIER_PUBLIC_PORT`, e.g. 8787).
+   */
+  publicPort?: number;
   logLevel: string;
   lokiUrl?: string;
   lokiBasicAuth?: string;
@@ -263,6 +273,11 @@ export function loadConfig(
     ),
     idempotencyDir: path.join(dataRoot, "idempotency"),
     port: Number(reader.get("ATELIER_PORT", 8080)),
+    publicApiBase:
+      asString(reader.get("ATELIER_PUBLIC_API_BASE", "")) || undefined,
+    publicPort: optionalPositiveInt(
+      reader.get("ATELIER_PUBLIC_PORT", undefined),
+    ),
     logLevel: asString(reader.get("LOG_LEVEL", "info")),
     lokiUrl: asString(reader.get("LOKI_URL", "")) || undefined,
     lokiBasicAuth: asString(reader.get("LOKI_BASIC_AUTH", "")) || undefined,

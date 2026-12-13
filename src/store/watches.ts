@@ -279,4 +279,26 @@ export class WatchStore {
     this.writeAtomic(data);
     return clean;
   }
+
+  /**
+   * Drop a piece id from every actor's pieces[] (Closed auto-prune).
+   * Idempotent; best-effort single atomic rewrite.
+   */
+  removePieceFromAllActorsSync(pieceId: string): number {
+    const data = this.read();
+    let touched = 0;
+    for (const [actor, rec] of Object.entries(data.actors)) {
+      if (!rec?.watches) continue;
+      const before = sanitizeStringArray(rec.watches.pieces);
+      if (!before.includes(pieceId)) continue;
+      const pieces = before.filter((p) => p !== pieceId);
+      data.actors[actor] = {
+        watches: { ...rec.watches, pieces },
+        ...(rec.hmacSecret ? { hmacSecret: rec.hmacSecret } : {}),
+      };
+      touched += 1;
+    }
+    if (touched > 0) this.writeAtomic(data);
+    return touched;
+  }
 }

@@ -365,6 +365,7 @@ async function main() {
       links: z.string().optional(),
       id: z.string().optional(),
       peer_card: z.boolean().optional(),
+      replace_peer_card: z.boolean().optional(),
       idempotency_key: z.string().optional(),
       filesign: z.string().optional(),
     },
@@ -384,6 +385,7 @@ async function main() {
           links: input.links,
           id: input.id,
           peer_card: input.peer_card === true,
+          replace_peer_card: input.replace_peer_card === true,
           idempotency_key: input.idempotency_key,
           filesign: input.filesign,
           signingRequest: input.filesign
@@ -714,18 +716,38 @@ async function main() {
     {
       since: z.string().optional(),
       limit: z.number().int().min(1).max(100).optional(),
+      wait: z.number().int().min(1).max(30).optional(),
     },
     async (input) => {
       try {
         const scope: FeedScope = "mine";
         const sinceSha = input.since?.trim() || undefined;
-        const out = projectFeed(
-          service.repo,
-          service.listAll(),
-          actor,
-          watches.get(actor),
-          { sinceSha, scope, limit: input.limit ?? 50 },
-        );
+        const projectOnce = () =>
+          projectFeed(
+            service.repo,
+            service.listAll(),
+            actor,
+            watches.get(actor),
+            {
+              sinceSha,
+              scope,
+              limit: input.limit ?? 50,
+            },
+          );
+        let out = projectOnce();
+        if (
+          input.wait !== undefined &&
+          !out.events.some((e) => !e.derived) &&
+          !out.rewind
+        ) {
+          const tip0 = service.tip();
+          const deadline = Date.now() + input.wait * 1000;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 400));
+            if (service.tip() !== tip0) break;
+          }
+          out = projectOnce();
+        }
         return ok({
           tip: service.tip(),
           events: out.events,

@@ -108,15 +108,19 @@ before(async () => {
     apiKeysRaw: `alice=${aliceKey},bob=${bobKey},peer0000test=peer-key`,
     userRoditsRaw: `alice=${ALICE_TOKEN_ID},bob=${BOB_TOKEN_ID}`,
   });
+  watches = new WatchStore(path.join(tmp, "watches"));
   service = new AtelierService(store, {
     requireBaseSha: true,
     auth,
     idempotencyDir,
+    watches,
   });
   service.ensureWorkflowMirror("atelier", "");
 
-  watches = new WatchStore(path.join(tmp, "watches"));
-  const app = createApp(service, auth, { watches });
+  const { FeedCommitWaiters } = await import("../src/feed/waiters.js");
+  const feedWaiters = new FeedCommitWaiters();
+  store.onCommit = () => feedWaiters.notify();
+  const app = createApp(service, auth, { watches, feedWaiters });
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", () => resolve());
   });
@@ -794,6 +798,115 @@ test("prune_closed drops Closed pieces from watches pieces[]", async () => {
   );
   assert.equal(put.status, 200, JSON.stringify(put.json));
   assert.deepEqual(put.json.watches.pieces, [openId]);
+});
+
+test("GET watches omits actors/mutes keys", async () => {
+  const got = await api("GET", "/v1/feed/watches", undefined, aliceAuth);
+  assert.equal(got.status, 200, JSON.stringify(got.json));
+  assert.ok(!("actors" in got.json.watches));
+  assert.ok(!("mutes" in got.json.watches));
+  assert.ok(Array.isArray(got.json.watches.pieces));
+});
+
+test("feed?wait=1 holds then returns when idle", async () => {
+  const since = await tip();
+  const t0 = Date.now();
+  const f = await api(
+    "GET",
+    `/v1/feed?since=${encodeURIComponent(since)}&wait=1`,
+    undefined,
+    aliceAuth,
+  );
+  assert.equal(f.status, 200, JSON.stringify(f.json));
+  assert.ok(
+    Date.now() - t0 >= 800,
+    `expected ~1s wait, got ${Date.now() - t0}ms`,
+  );
+  assert.ok(Array.isArray(f.json.events));
+});
+
+test("feed?wait returns early when a commit lands", async () => {
+  const since = await tip();
+  const t0 = Date.now();
+  const pending = api(
+    "GET",
+    `/v1/feed?since=${encodeURIComponent(since)}&wait=5`,
+    undefined,
+    aliceAuth,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "alice",
+      team: "atelier",
+      summary: "wake-the-long-poll",
+      success_criteria: "sc",
+      base_sha: await tip(),
+    },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const f = await pending;
+  assert.equal(f.status, 200, JSON.stringify(f.json));
+  assert.ok(
+    Date.now() - t0 < 3500,
+    `expected early wake within 3.5s, took ${Date.now() - t0}ms`,
+  );
+});
+
+test("feed?wait=0 is invalid", async () => {
+  const bad = await api("GET", "/v1/feed?wait=0", undefined, aliceAuth);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error.code, "INVALID_FIELD");
+});
+
+test("Close auto-prunes piece from all actors pieces[] watches", async () => {
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "bob",
+      team: "atelier",
+      summary: "prune-me-on-close",
+      success_criteria: "sc",
+      base_sha: await tip(),
+    },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const id = created.json.piece.id as string;
+  const put = await api(
+    "PUT",
+    "/v1/feed/watches",
+    { pieces: [id], teams: [], prefixes: [], confirm_wipe: true },
+    bobAuth,
+  );
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  assert.ok(put.json.watches.pieces.includes(id));
+
+  const claimed = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2099-01-01", base_sha: await tip() },
+    aliceAuth,
+  );
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+  const closed = await api(
+    "POST",
+    `/v1/work/${id}/events/abandon`,
+    { base_sha: await tip() },
+    aliceAuth,
+  );
+  assert.equal(closed.status, 200, JSON.stringify(closed.json));
+
+  const after = await api("GET", "/v1/feed/watches", undefined, bobAuth);
+  assert.equal(after.status, 200);
+  assert.ok(
+    !after.json.watches.pieces.includes(id),
+    JSON.stringify(after.json.watches.pieces),
+  );
 });
 
 test("1.6.0: actors[]/mutes[] removed from watches (400); auto-subscribe covers the actor dimension", async () => {

@@ -49,6 +49,7 @@ import {
   newActorPrefixedId,
   newDocId,
 } from "./ids/words.js";
+import { logger } from "./logging/logger.js";
 import {
   beneficiaryNamesActor,
   resolveBeneficiaryActor,
@@ -135,6 +136,11 @@ export type CreateWorkInput = {
   id?: string;
   /** Create a peer-card (`{actor}-{word}-{word}`); arms federated push resolve. */
   peer_card?: boolean;
+  /**
+   * With peer_card: abandon the actor's prior Open peer-card in the same
+   * commit, then create the new one (live create-path regression / URL rotate).
+   */
+  replace_peer_card?: boolean;
   /** Optional identyclaw.filesign.v1 package (federated actors only). */
   filesign?: unknown;
   /** JCS canonical request string (op + body minus filesign) — computed by the transport. */
@@ -164,6 +170,7 @@ export type BatchOp = {
   time?: string | null;
   id?: string;
   peer_card?: boolean;
+  replace_peer_card?: boolean;
 };
 
 const BATCH_OP_KEYS = new Set([
@@ -184,6 +191,7 @@ const BATCH_OP_KEYS = new Set([
   "inspired_by",
   "id",
   "peer_card",
+  "replace_peer_card",
 ]);
 
 /** Fields excluded from Idempotency-Key body fingerprint (auth / transport). */
@@ -240,6 +248,9 @@ function batchOpFields(
     ...(op.time !== undefined ? { time: op.time } : {}),
     ...(op.id !== undefined ? { id: op.id } : {}),
     ...(op.peer_card !== undefined ? { peer_card: op.peer_card } : {}),
+    ...(op.replace_peer_card !== undefined
+      ? { replace_peer_card: op.replace_peer_card }
+      : {}),
   };
   return { ...flat, ...(op.fields ?? {}) };
 }
@@ -660,6 +671,7 @@ export class AtelierService {
         links: f.links,
         id: f.id,
         peer_card: f.peer_card,
+        replace_peer_card: f.replace_peer_card,
       });
       const start: AtelierPiece = {
         path: built.changes[0].path,
@@ -706,6 +718,12 @@ export class AtelierService {
           updated.frontmatter.id,
           updated.frontmatter.beneficiary,
         );
+      }
+      if (built.replacedPeerCardId) {
+        this.pruneClosedPieceFromWatches(built.replacedPeerCardId);
+      }
+      if (updated.frontmatter.status === "Closed") {
+        this.pruneClosedPieceFromWatches(updated.frontmatter.id);
       }
       return {
         doc: updated,
@@ -823,6 +841,9 @@ export class AtelierService {
         updated.frontmatter.id,
         updated.frontmatter.beneficiary,
       );
+    }
+    if (updated.frontmatter.status === "Closed") {
+      this.pruneClosedPieceFromWatches(updated.frontmatter.id);
     }
     return {
       doc: updated,
@@ -1643,8 +1664,29 @@ export class AtelierService {
       "",
       doc.frontmatter.beneficiary,
     );
+    if (built.replacedPeerCardId) {
+      this.pruneClosedPieceFromWatches(built.replacedPeerCardId);
+    }
     this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
     return result;
+  }
+
+  /** Drop Closed piece id from all actors' pieces[] watches (best-effort). */
+  private pruneClosedPieceFromWatches(pieceId: string): void {
+    const watches = this.opts.watches;
+    if (!watches) return;
+    try {
+      watches.removePieceFromAllActorsSync(pieceId);
+    } catch (e) {
+      logger.warn("auto-prune watches on Close failed", {
+        component: "feed",
+        operation: "watches.pruneClosed",
+        sourceId: "service",
+        result: "failure",
+        pieceId,
+        resultText: e instanceof Error ? e.message : String(e),
+      });
+    }
   }
 
   /** createWork core without the commit — batch reuses it to create + mutate in ONE commit. */
@@ -1656,6 +1698,7 @@ export class AtelierService {
     body: PieceBody;
     changes: { path: string; content: string }[];
     existing: AtelierPiece[];
+    replacedPeerCardId?: string;
   } {
     const beneficiary =
       typeof input.beneficiary === "string" ? input.beneficiary.trim() : "";
@@ -1699,14 +1742,25 @@ export class AtelierService {
     const existing = this.listAll();
     const taken = existing.map((d) => d.frontmatter.id);
     const peerCard = input.peer_card === true || Boolean(input.id);
+    const replacePeerCard = input.replace_peer_card === true;
+    let priorPeerCard: AtelierPiece | undefined;
     let id: string;
     if (peerCard) {
       const openCard = existing.find((d) => isOpenPeerCardForActor(d, actor));
       if (openCard) {
+        if (!replacePeerCard) {
+          throw new GateError(
+            "invalid_piece",
+            `you already have an Open peer-card (${openCard.frontmatter.id}) — PATCH it instead of creating another, or pass replace_peer_card: true`,
+            409,
+          );
+        }
+        priorPeerCard = openCard;
+      } else if (replacePeerCard) {
         throw new GateError(
           "invalid_piece",
-          `you already have an Open peer-card (${openCard.frontmatter.id}) — PATCH it instead of creating another`,
-          409,
+          "replace_peer_card requires an existing Open peer-card for this actor",
+          400,
         );
       }
       if (input.id) {
@@ -1801,6 +1855,25 @@ export class AtelierService {
       { path, content: rendered },
     ];
 
+    if (priorPeerCard) {
+      const closedAt = now;
+      const priorFm: Frontmatter = {
+        ...priorPeerCard.frontmatter,
+        status: "Closed",
+        close_reason: "Abandoned",
+        events: [
+          ...priorPeerCard.frontmatter.events,
+          { at: closedAt, by: actor, type: "abandon" },
+        ],
+      };
+      assertAntiZombie(priorFm);
+      this.assertRenderable(priorFm, priorPeerCard.body);
+      changes.push({
+        path: priorPeerCard.path,
+        content: renderPiece(priorFm, priorPeerCard.body),
+      });
+    }
+
     if (fm.inspired_by) {
       const parent = this.get(fm.inspired_by);
       this.assertCanWriteReciprocal(actor, parent);
@@ -1810,7 +1883,13 @@ export class AtelierService {
       });
     }
 
-    return { fm, body, changes, existing };
+    return {
+      fm,
+      body,
+      changes,
+      existing,
+      replacedPeerCardId: priorPeerCard?.frontmatter.id,
+    };
   }
 
   createTeam(
@@ -2493,6 +2572,9 @@ export class AtelierService {
         updated.frontmatter.id,
         updated.frontmatter.beneficiary,
       );
+    }
+    if (updated.frontmatter.status === "Closed") {
+      this.pruneClosedPieceFromWatches(updated.frontmatter.id);
     }
     const result = {
       doc: updated,

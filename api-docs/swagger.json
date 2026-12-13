@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.0.0",
-    "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
+    "version": "2.1.0",
+    "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
         "name": "skill",
@@ -93,12 +93,12 @@
       {
         "name": "feed",
         "http": "GET /v1/feed",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side"
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side"
       },
       {
         "name": "watches",
         "http": "GET /v1/feed/watches",
-        "description": "Show your feed watches (pieces/teams/prefixes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)"
+        "description": "Show your feed watches (pieces/teams/prefixes) and push config; actors/mutes omitted; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)"
       },
       {
         "name": "watch",
@@ -120,7 +120,8 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.0.0",
+      "version": "2.1.0",
+      "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
   },
@@ -328,7 +329,8 @@
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined."
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": ["string", "null"],
+            "description": "Parent piece id — appends `- inspired: [new](…)` on the target Links. Unowned targets skip edit checks; owned still require edit (CC-0005)"
           },
           "notes": {
             "type": "string"
@@ -344,6 +346,10 @@
           "peer_card": {
             "type": "boolean",
             "description": "Create a self-owned peer-card (`{actor}-{word}-{word}`); one Open per actor; arms federated push URL resolve"
+          },
+          "replace_peer_card": {
+            "type": "boolean",
+            "description": "With peer_card: abandon the actor's prior Open peer-card in the same commit, then create the new one"
           },
           "base_sha": {
             "type": "string"
@@ -967,6 +973,19 @@
         "x-mcp-tool": "skill"
       }
     },
+    "/v1/skill/changelog": {
+      "get": {
+        "security": [],
+        "x-access-level": "public",
+        "summary": "Structured skill release deltas for the running binary",
+        "description": "Returns { version, deltas[], history[] } from SKILL_RELEASE_DELTAS — machine-readable companion to WORKFLOW Notes.",
+        "responses": {
+          "200": {
+            "description": "Current version deltas plus history newest-first"
+          }
+        }
+      }
+    },
     "/api/login/timestamp": {
       "get": {
         "security": [],
@@ -1547,7 +1566,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields).",
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 holds until a commit (or timeout); overload → 503 + Retry-After. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields).",
         "parameters": [
           {
             "name": "since",
@@ -1565,6 +1584,16 @@
               "default": 50,
               "maximum": 100
             }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "description": "Long-poll seconds 1..30 when the page would otherwise be empty — returns early on commit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            }
           }
         ],
         "responses": {
@@ -1576,6 +1605,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "description": "Too many concurrent waiters — honor Retry-After"
           }
         },
         "x-mcp-tool": "feed"
@@ -1592,7 +1624,7 @@
         "summary": "Show your feed watches and push config",
         "responses": {
           "200": {
-            "description": "actor + watches (push secret never returned; only has_push_secret)"
+            "description": "actor + watches (pieces/teams/prefixes/push; actors/mutes omitted; push secret never returned; only has_push_secret)"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

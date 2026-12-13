@@ -167,12 +167,11 @@ export function parseWatchesUpdate(
 /** Public view — never leaks the HMAC secret itself. */
 export function publicWatches(watches: FeedWatches, hasSecret: boolean) {
   const url = pushWebhookUrl(watches.push);
+  // actors[]/mutes[] removed 1.6.0 — omit from GET even if legacy files retain them.
   return {
     pieces: watches.pieces,
     teams: watches.teams,
     prefixes: watches.prefixes,
-    actors: watches.actors,
-    mutes: watches.mutes,
     push: {
       ...(url ? { webhook_url: url } : {}),
       ...(watches.push.mode ? { mode: watches.push.mode } : {}),

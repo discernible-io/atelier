@@ -111,13 +111,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed",
     http: "GET /v1/feed",
     description:
-      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Scopes removed 1.6.0 — filter client-side",
+      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side",
   },
   {
     name: "watches",
     http: "GET /v1/feed/watches",
     description:
-      "Show your feed watches (pieces/teams/prefixes) and push config; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)",
+      "Show your feed watches (pieces/teams/prefixes) and push config; actors/mutes omitted; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered)",
   },
   {
     name: "watch",
