@@ -3028,6 +3028,26 @@ export function publicPiece(doc: AtelierPiece) {
   };
 }
 
+/**
+ * List-row projection: default omits notes + events (GET by id for detail).
+ * Pass include.notes / include.events to restore fat fields.
+ */
+export function publicListPiece(
+  doc: AtelierPiece,
+  include: { notes?: boolean; events?: boolean } = {},
+) {
+  const { events, ...fm } = doc.frontmatter;
+  return {
+    path: doc.path,
+    ...fm,
+    ...(include.events ? { events } : {}),
+    summary: doc.body.summary,
+    success_criteria: doc.body.successCriteria,
+    links: doc.body.links,
+    ...(include.notes ? { notes: doc.body.notes } : {}),
+  };
+}
+
 function pathJoinFallback(): string {
   // Tests should pass idempotencyDir; this is only a last-resort local default.
   return path.resolve(

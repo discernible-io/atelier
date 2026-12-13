@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.2.0": [
+    "List efficiency: `q=` case-insensitive Summary substring; default list rows omit `notes` + `events` (use `include=notes,events` or `GET` by id); truncated pages return `next` (offset to resume).",
+    "Skill/MCP: filter-first discovery (presets / `q` / feed) — do not dump the full catalog to find work.",
+  ],
   "2.1.1": [
     "Boot prunes Closed (and missing) piece ids from every actor's `pieces[]` watches — clears pre-2.1.0 leftovers that transition prune never saw.",
     "`GET /v1/skill/changelog` sends `ETag`; `If-None-Match` → 304 when unchanged (cheap wake-loop version check).",

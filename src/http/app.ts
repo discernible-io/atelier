@@ -15,14 +15,14 @@ import {
   authenticateSync,
 } from "../auth/users.js";
 import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
-import { parseListPiecesQuery } from "../docs/query.js";
+import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
 import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { logger } from "../logging/logger.js";
-import { type AtelierService, publicPiece } from "../service.js";
+import { type AtelierService, publicListPiece, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { ensureRequestId, sendError, sendGateError } from "./errors.js";
@@ -327,13 +327,18 @@ export function createApp(
       const page = service.listPage(query);
       const actor = actorOf(req);
       const members = service.memberIndex();
+      const include = {
+        notes: listIncludes(query, "notes"),
+        events: listIncludes(query, "events"),
+      };
       res.json({
         tip: service.tip(),
         query,
         total: page.total,
         truncated: page.truncated,
+        ...(page.next !== undefined ? { next: page.next } : {}),
         pieces: page.pieces.map((d) => ({
-          ...publicPiece(d),
+          ...publicListPiece(d, include),
           team_gated: service.isTeamGated(actor, d.frontmatter, members),
           ...(service.custodyOnly(d.frontmatter) ? { custody_only: true } : {}),
           warnings: service.pieceWarnings(d),

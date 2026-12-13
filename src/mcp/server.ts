@@ -13,7 +13,11 @@ import {
 } from "../auth/users.js";
 import { loadConfig } from "../config.js";
 import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
-import { LIST_SORT_FIELDS, parseListPiecesQuery } from "../docs/query.js";
+import {
+  LIST_SORT_FIELDS,
+  listIncludes,
+  parseListPiecesQuery,
+} from "../docs/query.js";
 import { type FeedScope, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
@@ -24,7 +28,7 @@ import {
   buildAtelierSkillMarkdown,
 } from "../http/skill-content.js";
 import { logger } from "../logging/logger.js";
-import { AtelierService, publicPiece } from "../service.js";
+import { AtelierService, publicListPiece, publicPiece } from "../service.js";
 import { WatchStore } from "../store/watches.js";
 import { GateError } from "../types.js";
 import { MCP_TOOL_CATALOG } from "./catalog.js";
@@ -210,6 +214,14 @@ async function main() {
           "unsatisfactory",
         ])
         .optional(),
+      q: z.string().max(200).optional(),
+      include: z
+        .union([
+          z.enum(["notes", "events"]),
+          z.array(z.enum(["notes", "events"])),
+          z.string(),
+        ])
+        .optional(),
       sort: z.enum(LIST_SORT_FIELDS).optional(),
       order: z.enum(["asc", "desc"]).optional(),
       limit: z.number().int().min(1).max(500).optional(),
@@ -219,13 +231,18 @@ async function main() {
       try {
         const query = parseListPiecesQuery(input as Record<string, unknown>);
         const page = service.listPage(query);
+        const include = {
+          notes: listIncludes(query, "notes"),
+          events: listIncludes(query, "events"),
+        };
         return ok({
           tip: service.tip(),
           query,
           total: page.total,
           truncated: page.truncated,
+          ...(page.next !== undefined ? { next: page.next } : {}),
           pieces: page.pieces.map((d) => ({
-            ...publicPiece(d),
+            ...publicListPiece(d, include),
             warnings: service.pieceWarnings(d),
           })),
           broken: service.listBroken(),

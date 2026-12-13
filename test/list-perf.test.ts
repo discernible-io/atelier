@@ -70,6 +70,7 @@ test("listPage paginates with total/truncated; omit limit returns all", () => {
   assert.equal(page.pieces.length, 2);
   assert.equal(page.total, all.total);
   assert.equal(page.truncated, true);
+  assert.equal(page.next, 2);
 
   const rest = service.listPage({
     kind: "work",
@@ -79,6 +80,23 @@ test("listPage paginates with total/truncated; omit limit returns all", () => {
   });
   assert.ok(rest.pieces.length >= 1);
   assert.equal(rest.total, all.total);
+});
+
+test("list q= matches Summary substring", () => {
+  let tip = service.tip();
+  const created = service.createWork("alice", {
+    beneficiary: "alice",
+    summary: "Unique webhook census marker",
+    successCriteria: "done",
+    base_sha: tip,
+  });
+  tip = created.sha;
+  const hit = service.listPage({ q: "webhook census", kind: "work" });
+  assert.ok(
+    hit.pieces.some((d) => d.frontmatter.id === created.doc.frontmatter.id),
+  );
+  const miss = service.listPage({ q: "zzz-no-such-token", kind: "work" });
+  assert.equal(miss.total, 0);
 });
 
 test("inventory reused across listAll/memberIndex/listBroken for same tip", () => {

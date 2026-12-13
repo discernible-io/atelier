@@ -2,6 +2,8 @@
 
 Authority: atelier piece **`flame-dowry-math`** (this file is a pointer only).
 
-Gate remediations through **2.1.1** (this tree): Canonical port normalize; watches GET strip; reciprocal docs; feed `wait=`; `replace_peer_card`; auto-prune on Close + **boot prune** of Closed/missing watches; `GET /v1/skill/changelog` + **ETag/304**.
+**Open (gate):** BUG — event route 403 NOT_OWNER for current owner on claimed team pieces (see piece Notes).
 
-**Not gate:** F2 A2A URL resolve → agent plugins; F3 claim leases → not implemented. Ops: RODiT URL `:8787`, GAP 1 `:8443`, A2A tokens, SSH keys.
+**Open (ops / not this repo):** RODiT URL `:8787` on-chain; GAP 1 `:8443`; A2A tokens; SSH keys; webhook.site 429; CC-0008 revalidate. F2 → plugins; F3 leases not implementing.
+
+**Shipped through 2.2.0:** List `q=` / slim rows / `next` cursor; Canonical port normalize; feed `wait=`; `replace_peer_card`; auto/boot prune watches; skill changelog + ETag; reciprocal docs. Full deltas: `GET /v1/skill/changelog`.

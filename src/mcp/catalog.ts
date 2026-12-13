@@ -30,7 +30,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, sort, order, limit 1..500, offset; response includes total + truncated). Unknown query keys → INVALID_FIELD",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, q=Summary substring, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; response total + truncated + next). Unknown query keys → INVALID_FIELD",
   },
   {
     name: "read",

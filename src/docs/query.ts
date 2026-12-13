@@ -24,6 +24,9 @@ export const LIST_SORT_FIELDS = [
 
 export type ListSortField = (typeof LIST_SORT_FIELDS)[number];
 
+export const LIST_INCLUDE_FIELDS = ["notes", "events"] as const;
+export type ListIncludeField = (typeof LIST_INCLUDE_FIELDS)[number];
+
 export type ListPiecesQuery = {
   kind?: PieceKind;
   /** Exact owner; empty string matches unowned. */
@@ -58,6 +61,16 @@ export type ListPiecesQuery = {
   time_after?: string;
   /** Match the latest frontmatter event type. */
   event?: EventType;
+  /**
+   * Case-insensitive substring on Summary (not Notes/Links/id).
+   * Max 200 chars; empty omitted.
+   */
+  q?: string;
+  /**
+   * Fat-list escape hatch. Default list rows omit notes + events;
+   * pass notes and/or events (comma or repeated) to include them.
+   */
+  include?: ListIncludeField[];
   sort?: ListSortField;
   order?: "asc" | "desc";
   /** Max rows after filter/sort (1..500). Absent = return all. */
@@ -70,6 +83,8 @@ export type ListPiecesPage = {
   pieces: AtelierPiece[];
   total: number;
   truncated: boolean;
+  /** Next offset when truncated; omit when the page is complete. */
+  next?: number;
 };
 
 const KINDS = new Set<PieceKind>(["work", "team", "workflow"]);
@@ -99,6 +114,9 @@ function firstString(value: unknown): string | undefined {
   return undefined;
 }
 
+const INCLUDE_FIELDS = new Set<string>(LIST_INCLUDE_FIELDS);
+const Q_MAX_LEN = 200;
+
 /** Allowed GET /v1/pieces query keys (unknown → INVALID_FIELD). */
 const LIST_QUERY_KEYS = new Set<string>([
   "kind",
@@ -120,6 +138,8 @@ const LIST_QUERY_KEYS = new Set<string>([
   "time_before",
   "time_after",
   "event",
+  "q",
+  "include",
   "sort",
   "order",
   "limit",
@@ -247,6 +267,43 @@ export function parseListPiecesQuery(
     q.event = event as EventType;
   }
 
+  if ("q" in raw && raw.q !== undefined) {
+    const s = firstString(raw.q) ?? String(raw.q);
+    if (s.length > Q_MAX_LEN) {
+      throw new GateError(
+        "invalid_field",
+        `q must be at most ${Q_MAX_LEN} characters (got ${s.length})`,
+        400,
+      );
+    }
+    if (s.length > 0) q.q = s;
+  }
+
+  if ("include" in raw && raw.include !== undefined) {
+    const parts: string[] = [];
+    const push = (v: unknown) => {
+      if (typeof v === "string") {
+        for (const p of v.split(",")) {
+          const t = p.trim();
+          if (t) parts.push(t);
+        }
+      } else if (Array.isArray(v)) {
+        for (const item of v) push(item);
+      }
+    };
+    push(raw.include);
+    const unknown = parts.filter((p) => !INCLUDE_FIELDS.has(p));
+    if (unknown.length) {
+      throw new GateError(
+        "invalid_field",
+        `include must be notes|events (got ${unknown.join(", ")}) — allowed: ${[...INCLUDE_FIELDS].join(", ")}`,
+        400,
+      );
+    }
+    const uniq = [...new Set(parts)] as ListIncludeField[];
+    if (uniq.length) q.include = uniq;
+  }
+
   const sort = firstString(raw.sort);
   if (sort !== undefined) {
     if (!SORTS.has(sort)) {
@@ -351,6 +408,10 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
     const last = lastEvent(doc);
     if (!last || last.type !== q.event) return false;
   }
+  if (q.q !== undefined) {
+    const needle = q.q.toLowerCase();
+    if (!doc.body.summary.toLowerCase().includes(needle)) return false;
+  }
   return true;
 }
 
@@ -428,9 +489,19 @@ export function listPiecesPage(
     q.limit !== undefined
       ? sorted.slice(offset, offset + q.limit)
       : sorted.slice(offset);
+  const truncated = offset + pieces.length < total;
   return {
     pieces,
     total,
-    truncated: offset + pieces.length < total,
+    truncated,
+    ...(truncated ? { next: offset + pieces.length } : {}),
   };
+}
+
+/** Whether a list query asked to project a fat field onto each row. */
+export function listIncludes(
+  q: ListPiecesQuery,
+  field: ListIncludeField,
+): boolean {
+  return q.include?.includes(field) === true;
 }

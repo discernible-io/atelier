@@ -355,6 +355,50 @@ test("list docs filter and sort", async () => {
   assert.equal(bad.json.error.code, "INVALID_PIECE");
 });
 
+test("list q= / slim rows / next cursor", async () => {
+  const tip = await api("GET", "/v1/tip");
+  const created = await api("POST", "/v1/work", {
+    beneficiary: "alice",
+    summary: "FindMeViaQSubstring marker",
+    success_criteria: "listed",
+    notes: "fat notes body should be omitted by default",
+    base_sha: tip.json.sha,
+  });
+  assert.equal(created.status, 201);
+  const id = created.json.piece.id as string;
+
+  const found = await api(
+    "GET",
+    "/v1/pieces?q=FindMeViaQSubstring&kind=work&limit=10",
+  );
+  assert.equal(found.status, 200);
+  assert.ok(found.json.pieces.some((d: { id: string }) => d.id === id));
+  const row = found.json.pieces.find((d: { id: string }) => d.id === id);
+  assert.equal(row.notes, undefined);
+  assert.equal(row.events, undefined);
+  assert.ok(typeof row.summary === "string");
+
+  const fat = await api(
+    "GET",
+    `/v1/pieces?q=FindMeViaQSubstring&include=notes,events&kind=work`,
+  );
+  assert.equal(fat.status, 200);
+  const fatRow = fat.json.pieces.find((d: { id: string }) => d.id === id);
+  assert.match(fatRow.notes, /fat notes body/);
+  assert.ok(Array.isArray(fatRow.events));
+
+  const page = await api("GET", "/v1/pieces?kind=work&sort=id&limit=1&offset=0");
+  assert.equal(page.status, 200);
+  assert.equal(page.json.truncated, true);
+  assert.equal(page.json.next, 1);
+  const page2 = await api(
+    "GET",
+    `/v1/pieces?kind=work&sort=id&limit=1&offset=${page.json.next}`,
+  );
+  assert.equal(page2.status, 200);
+  assert.notEqual(page2.json.pieces[0]?.id, page.json.pieces[0]?.id);
+});
+
 test("workflow repair seeds system team and clears drift", async () => {
   const tip = await api("GET", "/v1/tip");
   assert.equal(tip.status, 200);

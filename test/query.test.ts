@@ -295,8 +295,57 @@ test("parseListPiecesQuery limit/offset and listPiecesPage", () => {
   const page = listPiecesPage(sample, { sort: "id", limit: 2, offset: 1 });
   assert.equal(page.total, 4);
   assert.equal(page.truncated, true);
+  assert.equal(page.next, 3);
   assert.deepEqual(
     page.pieces.map((d) => d.frontmatter.id),
     ["b", "c"],
+  );
+  const last = listPiecesPage(sample, { sort: "id", limit: 2, offset: 2 });
+  assert.equal(last.truncated, false);
+  assert.equal(last.next, undefined);
+});
+
+test("q filters Summary case-insensitively; include parses notes|events", () => {
+  const withSummary = [
+    doc({ id: "a", owner: "alice" }),
+    {
+      ...doc({ id: "hook", owner: "bob" }),
+      body: {
+        summary: "Ship send_webhook delivery",
+        successCriteria: "done",
+        notes: "secret notes",
+        links: "",
+      },
+    },
+  ];
+  assert.deepEqual(
+    filterAndSortPieces(withSummary, { q: "SEND_WEBHOOK", sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    ["hook"],
+  );
+  assert.deepEqual(
+    filterAndSortPieces(withSummary, { q: "missing", sort: "id" }).map(
+      (d) => d.frontmatter.id,
+    ),
+    [],
+  );
+  assert.deepEqual(parseListPiecesQuery({ q: "  webhook  " }), {
+    q: "  webhook  ",
+  });
+  assert.deepEqual(parseListPiecesQuery({ q: "" }), {});
+  assert.throws(
+    () => parseListPiecesQuery({ q: "x".repeat(201) }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_field",
+  );
+  assert.deepEqual(parseListPiecesQuery({ include: "notes,events" }), {
+    include: ["notes", "events"],
+  });
+  assert.deepEqual(parseListPiecesQuery({ include: ["events", "notes"] }), {
+    include: ["events", "notes"],
+  });
+  assert.throws(
+    () => parseListPiecesQuery({ include: "body" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_field",
   );
 });
