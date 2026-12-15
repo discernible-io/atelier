@@ -124,10 +124,33 @@ export function createLoginRouter(
 ): Router {
   const router = Router();
 
-  router.get("/login/timestamp", (req: Request, res: Response) => {
+  router.get("/login/timestamp", async (req: Request, res: Response) => {
     const requestId =
       (req as Request & { requestId?: string }).requestId || ulid();
     try {
+      // rodit-auth-be >= 11 issues a CSPRNG nonce here; POST /api/login
+      // rejects legacy no-nonce bodies (LOGIN_NONCE_REQUIRED). Fall back to
+      // a plain timestamp when federated auth is disabled (login is 503 then
+      // anyway) or an older SDK build is installed.
+      const challenge = getRuntime()?.sdk?.createLoginTimestampChallenge?.();
+      const c = (challenge ? await challenge : undefined) as
+        | { timestamp?: unknown; timestamp_iso?: unknown; nonce?: unknown }
+        | undefined;
+      if (
+        c &&
+        typeof c.timestamp === "number" &&
+        typeof c.timestamp_iso === "string" &&
+        typeof c.nonce === "string" &&
+        c.nonce
+      ) {
+        res.status(200).json({
+          timestamp: c.timestamp,
+          timestamp_iso: c.timestamp_iso,
+          nonce: c.nonce,
+          requestId,
+        });
+        return;
+      }
       const timestamp = Math.floor(Date.now() / 1000);
       const timestamp_iso = new Date(timestamp * 1000).toISOString();
       res.status(200).json({ timestamp, timestamp_iso, requestId });

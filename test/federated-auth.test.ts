@@ -26,6 +26,13 @@ function mockRoditRuntime(): RoditRuntime {
       RoditClient: { create: async () => mockClient() },
       validateConfig: () => undefined,
       setExpressSessionStore: () => undefined,
+      createLoginTimestampChallenge: async () => ({
+        timestamp: Math.floor(Date.now() / 1000),
+        timestamp_iso: new Date(
+          Math.floor(Date.now() / 1000) * 1000,
+        ).toISOString(),
+        nonce: "unit-test-nonce-00000000",
+      }),
       login_client_withnep413: async (
         _req: unknown,
         res: { json: (b: unknown) => void },
@@ -144,6 +151,16 @@ test("public login timestamp without Bearer", async () => {
   const res = await fetch(`${base}/api/login/timestamp`);
   assert.equal(res.status, 200);
   const body = await res.json();
+  assert.equal(typeof body.timestamp, "number");
+  assert.equal(typeof body.timestamp_iso, "string");
+  assert.ok(body.requestId);
+});
+
+test("login timestamp returns SDK nonce when the runtime provides one", async () => {
+  const res = await fetch(`${base}/api/login/timestamp`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.nonce, "unit-test-nonce-00000000");
   assert.equal(typeof body.timestamp, "number");
   assert.equal(typeof body.timestamp_iso, "string");
   assert.ok(body.requestId);

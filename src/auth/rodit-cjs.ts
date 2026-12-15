@@ -18,6 +18,12 @@ export type RoditSdk = {
   setExpressSessionStore: (store: unknown) => void;
   login_client_withnep413: AnyFn;
   logout_client?: AnyFn;
+  /**
+   * Host challenge helper (rodit-auth-be >= 11): issues
+   * { timestamp, timestamp_iso, nonce } — the nonce is mandatory on
+   * POST /api/login since 11.0.0 (CWE-294/307).
+   */
+  createLoginTimestampChallenge?: AnyFn;
   sendError: AnyFn;
   errorResponse: { sendError: AnyFn };
   logger: {

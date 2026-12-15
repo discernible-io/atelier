@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.2.1": [
+    "Login hardening (rodit-auth-be ^11, CWE-294/307): `GET /api/login/timestamp` now returns a single-use CSPRNG `nonce`; `POST /api/login` **requires** it (sign `identifier + timestamp_iso + nonce`; no-nonce bodies → `400 LOGIN_NONCE_REQUIRED`). NEP-413 logins unchanged. SDK client plugins fetch the nonce automatically.",
+  ],
   "2.2.0": [
     "List efficiency: `q=` case-insensitive Summary substring; default list rows omit `notes` + `events` (use `include=notes,events` or `GET` by id); truncated pages return `next` (offset to resume).",
     "Skill/MCP: filter-first discovery (presets / `q` / feed) — do not dump the full catalog to find work.",
