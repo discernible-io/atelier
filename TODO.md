@@ -4,6 +4,8 @@ Authority: atelier piece **`flame-dowry-math`** (this file is a pointer only).
 
 **Open (gate):** one minor row — unfiltered list truncation (polish `next_cursor` or document filter-first).
 
+**Open (federation — nonce rollout, rodit-auth-be ^11):** deploy + live-verify the three code-done peers — `signportal-idc` 8418236, `signsanctum-idc` 4e77b5a (app dirs on dedalo43 host), `api-scaffold-federated-idc` be38a32 (init needed). slcbackend-slc DONE (both instances live-verified 2026-12-16); timeherenow archived. Deps follow-up: breaking audit bumps sqlite3@6 + nodemon@3.1.11 (12 low/moderate remain).
+
 **Open (ops / not this repo):** RODiT URL `:8787` on-chain (one NEAR metadata tx, operator-held key); GAP 1 confirm — pushes already delivering to identyclaw-concierge `:8443` (likely shipped); relay to bfsvbhsrshcm operator — drop stale webhook.site push override. All other former rows shipped or re-classed — see piece git history.
 
 **Shipped through 2.2.1:** login nonce (rodit-auth-be ^11.0.0 — challenge route returns single-use CSPRNG nonce; no-nonce logins rejected 400 LOGIN_NONCE_REQUIRED); List `q=` / slim rows / `next` cursor; Canonical port normalize; feed `wait=`; `replace_peer_card`; auto/boot prune watches; skill changelog + ETag; reciprocal docs. Full deltas: `GET /v1/skill/changelog`.
