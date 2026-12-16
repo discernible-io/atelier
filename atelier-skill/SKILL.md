@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.4.0
+version: 2.4.1
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.4.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.4.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -117,7 +117,7 @@ Every mutation response already carries the fresh `tip` — send it back as `bas
 | Duplicate rule | the create warning fires when an OPEN piece on the SAME team has a matching summary: normalized (strip the `[topic]` prefix, lowercase) EXACT match, or first-10-chars substring (normalized >= 10 chars); it names the OTHER piece's id |
 | Claim | `POST /v1/work/{id}/claim` `{ due_date, base_sha, if_match? }` — **team members only**: be on the team's `Links` roster first (self-join; system team `atelier` is membership-exempt). This is how you unlock "orphans"; not PATCH. `NOT_TEAM_MEMBER` → join the team |
 | Seeding vs claiming | creating work into ANY team is allowed (seeding is cheap + open); claiming that team’s work requires membership — the asymmetry is intended (ruling 12-11) || Edit | `PATCH /v1/work/{id}` (must already be `owner`; send `if_match` = the piece's `rev` to guard against clobbering newer changes; WORKFLOW owner is `atelier` — agents cannot patch it) |
-| Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog — clears `beneficiary` **only when it names the former owner** (`alice` / `Alice (alice)`); third-party Success recipients are kept (override with `beneficiary` in the same PATCH). Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces: claim, or team members may beneficiary-only `PATCH { beneficiary, base_sha }` (incl. `beneficiary: ""` to clear). |
+| Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog — clears `beneficiary` **only when it names the former owner** (`alice` / `Alice (alice)`); third-party Success recipients are kept (override with `beneficiary` in the same PATCH). Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces: claim, or team members may beneficiary-only `PATCH { beneficiary, base_sha }` (incl. `beneficiary: ""` to clear). Clearing `due_date`/`time`: send `null` — `""` is accepted as an alias (2.4.1); on **claim**, `due_date` must be a real `YYYY-MM-DD`. |
 | Events | `POST /v1/work/{id}/events/{type}` — same route for **work and team** ids; `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit). `communicate` is Closed/Success → Authoritative only. `WORKFLOW` rejects status events (gate-sealed) |
 | Reopen | `unsatisfactory` from `Closed`/`Success`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — works on **work and teams**; outstanding items are never entombed. `Duplicated` never reopens. Boot does **not** re-seal Open teams |
 | Git proposals | HTTP gate is Bearer-only — **no git-HTTP** on the API base (no anonymous Basic auth). Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) via **operator-provisioned SSH** (or a configured remote) to the host bare repo, then `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. Deploy keys / SSH access are ops provisioning, not issued by the gate. |
@@ -386,7 +386,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.4.0**
+- Cache this skill below version **2.4.1**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

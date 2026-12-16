@@ -149,6 +149,20 @@ export type CreateWorkInput = {
   signingRoditId?: string;
 };
 
+/**
+ * Empty-clearing nuance: JSON `null` is the canonical "clear" for optional
+ * date/time fields, but the error messages say "or empty" — and clients
+ * naturally send `""`. Normalize `""` -> null at the mutation entry points
+ * so the teaching message stays true. Claim stays strict (a real date is
+ * the point of claiming).
+ */
+function normalizeDueDateInput(v: string | null | undefined): string | null {
+  return v === "" ? null : (v ?? null);
+}
+function normalizeTimeInput(v: string | null | undefined): string | null {
+  return v === "" ? null : (v ?? null);
+}
+
 /** One batch op — the single mutation surface (create/claim/patch/event). */
 export type BatchOp = {
   op: "create_work" | "claim" | "patch" | "event";
@@ -1133,8 +1147,11 @@ export class AtelierService {
             owner: nextOwner,
             beneficiary: nextBeneficiary,
             team: f.team !== undefined ? f.team : fm.team,
-            due_date: f.due_date !== undefined ? f.due_date : fm.due_date,
-            time: f.time !== undefined ? f.time : fm.time,
+            due_date:
+              f.due_date !== undefined
+                ? normalizeDueDateInput(f.due_date)
+                : fm.due_date,
+            time: f.time !== undefined ? normalizeTimeInput(f.time) : fm.time,
             approved_by: nextApproved,
             inspired_by:
               f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
@@ -2013,8 +2030,8 @@ export class AtelierService {
       owner,
       beneficiary,
       team,
-      due_date: input.due_date ?? null,
-      time: input.time ?? null,
+      due_date: normalizeDueDateInput(input.due_date),
+      time: normalizeTimeInput(input.time),
       approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
@@ -2479,9 +2496,12 @@ export class AtelierService {
             team: input.team !== undefined ? input.team : doc.frontmatter.team,
             due_date:
               input.due_date !== undefined
-                ? input.due_date
+                ? normalizeDueDateInput(input.due_date)
                 : doc.frontmatter.due_date,
-            time: input.time !== undefined ? input.time : doc.frontmatter.time,
+            time:
+              input.time !== undefined
+                ? normalizeTimeInput(input.time)
+                : doc.frontmatter.time,
             approved_by: nextApprovedBy,
             inspired_by:
               input.inspired_by !== undefined

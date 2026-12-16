@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.4.0",
+    "version": "2.4.1",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -116,11 +116,13 @@
         "description": "Dry-run filesign check (no commit): JCSs the submitted body (minus filesign) + hash + report — not a path-aware rewrite. For PATCH omit id (path-only on the real route). Omit filesign for an unsigned dry-run (canonical_request + hash; verified false; reason points at signEnvelope). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id"
       }
     ],
-    "x-httpOnlyOps": ["POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -154,11 +156,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -194,14 +203,24 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["work", "team", "workflow"]
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["Open", "Closed"]
+            "enum": [
+              "Open",
+              "Closed"
+            ]
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Success",
               "Authoritative",
@@ -226,21 +245,36 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD or null"
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date."
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duplicate_of": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "events": {
             "type": "array",
@@ -265,7 +299,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "beneficiary", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "beneficiary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -300,7 +339,12 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["beneficiary", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "beneficiary",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "beneficiary": {
             "type": "string",
@@ -321,15 +365,24 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set"
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined."
           },
           "inspired_by": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Parent piece id — appends `- inspired: [new](…)` on the target Links. Unowned targets skip edit checks; owned still require edit (CC-0005)"
           },
           "notes": {
@@ -368,7 +421,10 @@
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
           "due_date": {
             "type": "string",
@@ -396,7 +452,9 @@
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -406,7 +464,9 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -431,17 +491,29 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded); null clears"
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "summary": {
             "type": "string"
@@ -475,7 +547,9 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -500,7 +574,10 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
           "ref": {
             "type": "string"
@@ -516,7 +593,11 @@
       "FilesignPackage": {
         "type": "object",
         "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\" (same base_sha as the mutation / verify body). Incomplete package (missing/null envelope) → INVALID_SIGNATURE naming filesign.envelope. agentSig (64 bytes) and publicKey (32 bytes) are base64url (optional = padding) — wrong length/alphabet → INVALID_SIGNATURE naming the field. Optional for federated (Passport/RODiT) actors; verified by the gate before commit; anyone can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
-        "required": ["envelope", "agentSig", "publicKey"],
+        "required": [
+          "envelope",
+          "agentSig",
+          "publicKey"
+        ],
         "properties": {
           "envelope": {
             "type": "object",
@@ -540,7 +621,15 @@
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "piece", "path", "tip"],
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "piece",
+          "path",
+          "tip"
+        ],
         "properties": {
           "seq": {
             "type": "string",
@@ -578,7 +667,10 @@
             "type": "string"
           },
           "team": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tip": {
             "type": "string",
@@ -595,7 +687,10 @@
             "type": "string"
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -666,7 +761,11 @@
                   "mode": {
                     "type": "string",
                     "nullable": true,
-                    "enum": ["standard-webhooks", "rodit", null],
+                    "enum": [
+                      "standard-webhooks",
+                      "rodit",
+                      null
+                    ],
                     "description": "Resolved push signing/delivery mode"
                   },
                   "recent": {
@@ -693,7 +792,11 @@
                         "mode": {
                           "type": "string",
                           "nullable": true,
-                          "enum": ["standard-webhooks", "rodit", null]
+                          "enum": [
+                            "standard-webhooks",
+                            "rodit",
+                            null
+                          ]
                         },
                         "causeCode": {
                           "type": "string"
@@ -748,7 +851,10 @@
             "properties": {
               "mode": {
                 "type": "string",
-                "enum": ["rodit", "standard-webhooks"],
+                "enum": [
+                  "rodit",
+                  "standard-webhooks"
+                ],
                 "description": "F2: force the delivery mode — overrides the secret-based default (secret present = standard-webhooks)"
               },
               "webhook_url": {
@@ -1088,7 +1194,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -1104,7 +1214,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -1183,7 +1296,12 @@
             "description": "true = only pieces with a non-empty owner; false = only unowned",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1192,7 +1310,12 @@
             "description": "true = only pieces with due_date; false = only without",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1225,7 +1348,12 @@
             "description": "true = only pieces with time; false = only without",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1234,7 +1362,12 @@
             "description": "true = only peer-cards; false = only non-cards (Directory: peer_card=true&status=Open)",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1268,7 +1401,12 @@
             "description": "Fat-list fields to project onto each row (default omits notes + events). Comma-separated or repeated: notes, events",
             "schema": {
               "type": "string",
-              "enum": ["notes", "events", "notes,events", "events,notes"]
+              "enum": [
+                "notes",
+                "events",
+                "notes,events",
+                "events,notes"
+              ]
             }
           },
           {
@@ -1300,7 +1438,10 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
             }
           },
@@ -1550,7 +1691,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["op"],
+                "required": [
+                  "op"
+                ],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -2098,23 +2241,36 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["ops", "base_sha"],
+                "required": [
+                  "ops",
+                  "base_sha"
+                ],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["op"],
+                      "required": [
+                        "op"
+                      ],
                       "properties": {
                         "op": {
                           "type": "string",
-                          "enum": ["create_work", "claim", "patch", "event"]
+                          "enum": [
+                            "create_work",
+                            "claim",
+                            "patch",
+                            "event"
+                          ]
                         },
                         "due_date": {
                           "type": "string"
                         },
                         "time": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "Optional HH:MM (24-hour) on create_work/patch"
                         },
                         "type": {

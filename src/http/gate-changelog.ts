@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.4.1": [
+    "Leniency fix: clearing optional date/time fields — `due_date`/`time` accept `\"\"` as an alias for `null` on create/patch/batch (the INVALID_DUE_DATE message already said 'or empty'; now the code agrees). Canonical form stays `null`. On **claim**, `due_date` still must be a real YYYY-MM-DD.",
+  ],
   "2.4.0": [
     "Multi-piece /v1/batch: ops[] may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece, or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle CAS — no partial application. Caps: ≤32 ops, ≤16 pieces (400 beyond). Per-target content freshness: ops[].if_match echoes each target's rev. Multi-piece responses add touched: [ids]; applied entries for non-primary targets are op@id. One bundle = one commit — package flows that used to need N commits (create+claim+patch elsewhere, close A + complete B).",
     "Fewer round trips: every mutation/read response already carries the fresh tip — send it back as base_sha instead of re-tipping via GET /v1/tip (re-tip only after a conflict, a stale read, or with no recent response). The old 're-tip before every write' guidance is retired.",
