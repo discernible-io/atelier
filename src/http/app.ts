@@ -571,6 +571,7 @@ export function createApp(
       if (waitSec !== undefined && !hasRealEvents(out.events) && !out.rewind) {
         const tip0 = service.tip();
         const deadline = Date.now() + waitSec * 1000;
+        let firstSlice = true;
         while (Date.now() < deadline) {
           if (res.writableEnded || req.aborted) break;
           const remaining = deadline - Date.now();
@@ -578,7 +579,14 @@ export function createApp(
           const slice = Math.min(400, remaining);
           if (options.feedWaiters) {
             try {
-              await options.feedWaiters.wait(slice);
+              const woken = await options.feedWaiters.wait(slice);
+              // Wake path: a commit landed — re-project directly, no tip
+              // probe. Timeout slices do NOT probe the tip either (the old
+              // loop burned one rev-parse per 400ms slice, ~75 per wait=30);
+              // a single probe on the first slice catches a commit that
+              // landed between projecting and waiting.
+              if (woken === "commit") break;
+              if (firstSlice && service.tip() !== tip0) break;
             } catch (e) {
               if (e instanceof GateError && e.status === 503) {
                 res.setHeader("Retry-After", "2");
@@ -588,8 +596,9 @@ export function createApp(
             }
           } else {
             await new Promise((r) => setTimeout(r, slice));
+            if (service.tip() !== tip0) break;
           }
-          if (service.tip() !== tip0) break;
+          firstSlice = false;
         }
         out = projectOnce();
       }

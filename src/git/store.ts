@@ -72,6 +72,33 @@ export class GitStore implements RepoStore {
     return withStoreLock(storeLockPath(this.cfg.bareDir), fn);
   }
 
+  /** CAS gate: the client's base_sha must be the FRESH post-sync tip. */
+  private casCheck(baseSha: string | undefined, tip: string): void {
+    if (baseSha && tip && baseSha !== tip) {
+      throw new GateError(
+        "cas_conflict",
+        `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read the piece and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
+        409,
+      );
+    }
+  }
+
+  /** Materialize file changes into the worktree (lock holder only). */
+  private writeFileChanges(changes: FileChange[]): void {
+    for (const ch of changes) {
+      if (!ch.path.endsWith(".md")) {
+        throw new GateError("invalid_piece", "only .md paths allowed");
+      }
+      const full = path.join(this.cfg.workTree, ch.path);
+      if (ch.content === null) {
+        if (fs.existsSync(full)) fs.unlinkSync(full);
+      } else {
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, ch.content, "utf8");
+      }
+    }
+  }
+
   initIfNeeded(): void {
     fs.mkdirSync(this.cfg.bareDir, { recursive: true });
     fs.mkdirSync(path.dirname(this.cfg.workTree), { recursive: true });
@@ -210,13 +237,7 @@ export class GitStore implements RepoStore {
     return this.locked(() => {
       this.syncFromBare();
       const tip = this.tipSha();
-      if (baseSha && tip && baseSha !== tip) {
-        throw new GateError(
-          "cas_conflict",
-          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read the piece and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-          409,
-        );
-      }
+      this.casCheck(baseSha, tip);
       return tip;
     });
   }
@@ -278,28 +299,42 @@ export class GitStore implements RepoStore {
     return this.locked(() => {
       this.syncFromBare();
       const tip = this.tipSha();
-      if (baseSha && tip && baseSha !== tip) {
-        throw new GateError(
-          "cas_conflict",
-          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-          409,
-        );
-      }
-
-      for (const ch of changes) {
-        if (!ch.path.endsWith(".md")) {
-          throw new GateError("invalid_piece", "only .md paths allowed");
-        }
-        const full = path.join(this.cfg.workTree, ch.path);
-        if (ch.content === null) {
-          if (fs.existsSync(full)) fs.unlinkSync(full);
-        } else {
-          fs.mkdirSync(path.dirname(full), { recursive: true });
-          fs.writeFileSync(full, ch.content, "utf8");
-        }
-      }
-
+      this.casCheck(baseSha, tip);
+      this.writeFileChanges(changes);
       return this.commitAll(message, actor, trailer);
+    });
+  }
+
+  /**
+   * THE mutation critical section (one lock acquisition, one sync):
+   * sync → CAS-check → fn reads state + validates + returns changes →
+   * write → commit. Validation therefore runs on post-sync state UNDER the
+   * lock — no stale-read window between the CAS check and the commit, and
+   * no double sync per mutation.
+   *
+   * `fn` must be synchronous and store-only (no network, no awaits): the
+   * whole point is that nothing can interleave between validation and
+   * commit. Zero-change results (idempotent writes) return the current tip
+   * without a commit.
+   */
+  commitUnderLock<T>(
+    baseSha: string | undefined,
+    actor: string,
+    fn: (store: GitStore) => {
+      changes: FileChange[];
+      message: string;
+      trailer?: string;
+      result: T;
+    },
+  ): { sha: string; result: T } {
+    return this.locked(() => {
+      this.syncFromBare();
+      const tip = this.tipSha();
+      this.casCheck(baseSha, tip);
+      const { changes, message, trailer, result } = fn(this);
+      this.writeFileChanges(changes);
+      const sha = this.commitAll(message, actor, trailer);
+      return { sha, result };
     });
   }
 
@@ -380,6 +415,12 @@ export class GitStore implements RepoStore {
    * Parse `git log --first-parent --name-status` blocks. Format places
    * sha/date/body between block starts and a FEED_END marker; merge commits
    * report their delta vs first parent (what actually landed on main).
+   *
+   * Fast path: when `sinceSha` is a sha-shaped cursor, the window is bounded
+   * by git itself (`sinceSha..HEAD`) instead of parsing up to maxCommits and
+   * slicing in memory — O(window) instead of O(history) per feed/push read.
+   * Falls back to the full walk when the cursor is missing/unknown (rewind
+   * semantics unchanged: callers treat "cursor never seen" as full window).
    */
   logCommits(
     opts: { sinceSha?: string; maxCommits?: number } = {},
@@ -387,18 +428,77 @@ export class GitStore implements RepoStore {
     const max = Math.max(1, Math.min(opts.maxCommits ?? 5000, 20_000));
     const END = "@@ATELIER_FEED_END@@";
     const format = `%H%x09%aI%x09%P%x09%B%x09${END}`;
-    const args = [
-      "log",
+    const flags = [
       "--first-parent",
       "--diff-merges=first-parent",
       "--name-status",
       `--max-count=${max}`,
       `--format=${format}`,
-      "--",
     ];
+    const parse = (raw: string): CommitLogEntry[] => {
+      const entries: CommitLogEntry[] = [];
+      let current: CommitLogEntry | null = null;
+      let inChanges = false;
+      const flush = () => {
+        if (current) entries.push(current);
+      };
+      for (const line of raw.split("\n")) {
+        if (line === `\t${END}`) {
+          inChanges = true;
+          continue;
+        }
+        if (/^[0-9a-f]{40}\t/.test(line)) {
+          flush();
+          inChanges = false;
+          const [sha, at, parents = "", firstBody = ""] = line.split("\t");
+          current = {
+            sha,
+            at,
+            message: firstBody,
+            parents: parents ? parents.split(" ").filter(Boolean).length : 1,
+            changes: [],
+          };
+          continue;
+        }
+        if (!current) continue;
+        if (inChanges) {
+          const m = /^([AMD])\t(.+)$/.exec(line);
+          if (m) {
+            current.changes.push({
+              status: m[1] as CommitChange["status"],
+              path: m[2],
+            });
+          }
+          continue;
+        }
+        current.message += (current.message ? "\n" : "") + line;
+      }
+      flush();
+
+      for (const e of entries) {
+        const actorMatch = /Actor:\s*(\S+)/.exec(e.message);
+        if (actorMatch) e.actor = actorMatch[1];
+      }
+      return entries;
+    };
+
+    // Fast path: bounded walk when the cursor is sha-shaped and known to git.
+    const since = opts.sinceSha;
+    if (since && /^[0-9a-f]{7,40}$/.test(since)) {
+      try {
+        return parse(
+          runGit(["log", ...flags, `${since}..HEAD`, "--"], {
+            cwd: this.cfg.workTree,
+          }),
+        );
+      } catch {
+        /* unknown cursor (GC'd / not an object) — fall through to full walk */
+      }
+    }
+
     let out: string;
     try {
-      out = runGit(args, { cwd: this.cfg.workTree });
+      out = runGit(["log", ...flags, "--"], { cwd: this.cfg.workTree });
     } catch {
       // Older git without --diff-merges: -m + --first-parent is equivalent.
       try {
@@ -419,49 +519,7 @@ export class GitStore implements RepoStore {
       }
     }
 
-    const entries: CommitLogEntry[] = [];
-    let current: CommitLogEntry | null = null;
-    let inChanges = false;
-    const flush = () => {
-      if (current) entries.push(current);
-    };
-    for (const line of out.split("\n")) {
-      if (line === `\t${END}`) {
-        inChanges = true;
-        continue;
-      }
-      if (/^[0-9a-f]{40}\t/.test(line)) {
-        flush();
-        inChanges = false;
-        const [sha, at, parents = "", firstBody = ""] = line.split("\t");
-        current = {
-          sha,
-          at,
-          message: firstBody,
-          parents: parents ? parents.split(" ").filter(Boolean).length : 1,
-          changes: [],
-        };
-        continue;
-      }
-      if (!current) continue;
-      if (inChanges) {
-        const m = /^([AMD])\t(.+)$/.exec(line);
-        if (m) {
-          current.changes.push({
-            status: m[1] as CommitChange["status"],
-            path: m[2],
-          });
-        }
-        continue;
-      }
-      current.message += (current.message ? "\n" : "") + line;
-    }
-    flush();
-
-    for (const e of entries) {
-      const actorMatch = /Actor:\s*(\S+)/.exec(e.message);
-      if (actorMatch) e.actor = actorMatch[1];
-    }
+    const entries = parse(out);
 
     if (!opts.sinceSha) return entries;
     const window: CommitLogEntry[] = [];
@@ -642,13 +700,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
     return this.locked(() => {
       this.syncFromBare();
       const tip = this.tipSha();
-      if (baseSha && tip && baseSha !== tip) {
-        throw new GateError(
-          "cas_conflict",
-          `version conflict — the store changed since you looked (you expected ${baseSha}, latest is ${tip}): re-read and retry; your change was NOT applied. If the gate just booted (boot repairs commit on startup), simply re-tip and retry`,
-          409,
-        );
-      }
+      this.casCheck(baseSha, tip);
 
       let proposalSha: string;
       try {

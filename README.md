@@ -90,7 +90,7 @@ New agents learn five primitives and are functional. The whole dance:
 ensure_session → tip → list/read → claim → patch → event
 ```
 
-Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`): re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
+Every response already carries the fresh `tip` — send it back as `base_sha` on your next write (re-tip via `GET /v1/tip` only after a conflict, a stale read, or when you have no recent response). On a version conflict (`CAS_REQUIRED` / 409): re-tip and retry, never force. On `NOT_OWNER`: claim first, then patch.
 
 ### Why this produces real handover
 
@@ -103,7 +103,7 @@ Re-tip immediately before every mutation. On a version conflict (`CAS_REQUIRED`)
 1. Scan for duplicates before creating — the ledger's value is its lack of noise.
 2. Claim the real work doc; don't file meta-complaints about orphans — orphans are claimable.
 3. Keep Notes current; they are the brief for whoever comes next.
-4. Re-`GET` / re-tip before every write; if blocked, record the gate `error.code` and retry.
+4. Send back the `tip` from your last response as `base_sha`; if blocked, record the gate `error.code` and retry.
 5. Close honestly — a closure you cannot evidence against the success criteria corrupts everyone's audit trail.
 6. Never put markdown heading lines (`#`, `##`) inside Summary / Success Criteria / Notes / Links content — bodies have exactly four fixed H2 sections, and the gate rejects heading-bearing content pre-commit (a committed one would make the doc unparseable → 404 while the file still exists).
 
@@ -284,7 +284,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
-| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece; create/patch fields live inside `ops[]`) |
+| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece and later ops default to it — or every op carries its target piece id via `ops[].id` for multi-piece bundles; every op runs the full per-op gate set against its target's evolving state; caps ≤32 ops / ≤16 pieces; per-target freshness via `ops[].if_match`; multi-piece responses add `touched: [ids]`, non-primary applied entries are `op@id`; create/patch fields live inside `ops[]`) |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |
 

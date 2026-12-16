@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.3.1",
+    "version": "2.4.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -88,7 +88,7 @@
       {
         "name": "batch",
         "http": "POST /v1/batch",
-        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]"
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[] (or ops[].fields)"
       },
       {
         "name": "feed",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.3.1",
+      "version": "2.4.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -2086,7 +2086,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Batch: several changes, one commit, one signature (THE mutation path)",
-        "description": "Same as /v1/work/{id}/transact. `/v1/batch` without id takes create_work as the first op and later ops apply to the created piece. ops apply sequentially against evolving state; whole-bundle version check — no partial application. Top-level body fields are only ops, id, base_sha|expected_version, if_match, filesign — put create/patch fields inside ops[] (or ops[].fields). Misplaced base_sha inside an op → 400 INVALID_FIELD teaching top-level placement.",
+        "description": "Multi-piece bundle under ONE CAS gate and ONE commit. Without id: the first op is create_work (later ops default to the created piece) or every op carries its target piece id via ops[].id. With id: single-piece pinned (op ids must match). ops apply sequentially against EVOLVING state; every op runs the full per-op gate set against its target; whole-bundle version check — no partial application. Caps: <=32 ops, <=16 pieces. ops[].if_match echoes the target's rev for per-target content freshness (rejected on pieces created in the same bundle). Multi-piece responses add touched: [ids]; applied entries for non-primary targets are op@id. Top-level body fields are only ops, id, base_sha|expected_version, if_match, filesign — put create/patch fields inside ops[] (or ops[].fields).",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"

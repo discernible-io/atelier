@@ -169,6 +169,32 @@ export type BatchOp = {
   id?: string;
   peer_card?: boolean;
   replace_peer_card?: boolean;
+  /**
+   * Per-target content freshness (multi-piece batches): echo the piece's
+   * `rev` for THIS op's target. Meaningless (rejected) on a piece created
+   * in the same bundle — it has no content revision yet.
+   */
+  if_match?: string;
+};
+
+/** Bundle caps — one commit must not become a commit bomb (threat model T4). */
+export const MAX_BATCH_OPS = 32;
+export const MAX_BATCH_PIECES = 16;
+
+/**
+ * Evolving in-bundle state for one touched piece: fm/body mutate op-by-op;
+ * `origFm` keeps the pre-bundle snapshot for side-effect diffing (takeover
+ * notifications, beneficiary watch sync). `created` marks pieces born inside
+ * the bundle (no content revision yet — per-op if_match rejected).
+ */
+type BatchDoc = {
+  path: string;
+  fm: Frontmatter;
+  body: PieceBody;
+  origFm: Frontmatter;
+  created: boolean;
+  claimed: boolean;
+  completed: boolean;
 };
 
 const BATCH_OP_KEYS = new Set([
@@ -190,6 +216,7 @@ const BATCH_OP_KEYS = new Set([
   "id",
   "peer_card",
   "replace_peer_card",
+  "if_match",
 ]);
 
 /** Fields excluded from Idempotency-Key body fingerprint (auth / transport). */
@@ -399,6 +426,34 @@ export class AtelierService {
       changes.map((c) => c.path),
     );
     return sha;
+  }
+
+  /**
+   * Phase 2 mutation critical section: the store's `commitUnderLock` runs
+   * sync → CAS-check → `fn` (read state + validate + build changes) → write
+   * → commit under ONE lock acquisition and ONE syncFromBare. Validation
+   * therefore runs on post-sync state under the lock — no stale-read window,
+   * no double sync per mutation. `fn` must be synchronous and touch the
+   * store only (no nested lock acquisition, no awaits).
+   */
+  private commitViaLock<T>(
+    baseSha: string,
+    actor: string,
+    fn: () => {
+      changes: FileChange[];
+      message: string;
+      trailer?: string;
+      result: T;
+    },
+  ): { sha: string; result: T } {
+    let paths: string[] = [];
+    const out = this.store.commitUnderLock(baseSha, actor, () => {
+      const r = fn();
+      paths = r.changes.map((c) => c.path);
+      return r;
+    });
+    this.noteWrite(out.sha, paths);
+    return out;
   }
 
   /** Repo access for read-path projections (feed); the gate stays sole writer. */
@@ -640,86 +695,136 @@ export class AtelierService {
     warnings: string[];
     applied: string[];
     dup_scan?: { considered: number; norm: string };
+    /** Piece ids touched by this bundle (present when >1 piece). */
+    touched?: string[];
   } {
+    // Bundle caps FIRST (threat model T4): one commit must never become a
+    // commit bomb — capped ops, capped pieces, rejected before validation.
+    if (input.ops.length > MAX_BATCH_OPS) {
+      throw new GateError(
+        "invalid_field",
+        `batch supports at most ${MAX_BATCH_OPS} ops (got ${input.ops.length}) — split the bundle`,
+        400,
+      );
+    }
+    for (const op of input.ops) assertBatchOpShape(op);
+    const explicitIds = new Set(
+      input.ops
+        .filter((o) => o.op !== "create_work" && o.id)
+        .map((o) => o.id as string),
+    );
+    const willCreate = !input.id && input.ops[0]?.op === "create_work";
+    const pieceCount = explicitIds.size + (input.id ? 1 : willCreate ? 1 : 0);
+    if (pieceCount > MAX_BATCH_PIECES) {
+      throw new GateError(
+        "invalid_field",
+        `batch touches at most ${MAX_BATCH_PIECES} pieces (got ${pieceCount}) — split the bundle`,
+        400,
+      );
+    }
+
     if (!input.id) {
       const first = input.ops[0];
-      if (!first || first.op !== "create_work") {
+      const everyOpTargeted =
+        input.ops.length > 0 && input.ops.every((o) => o.id);
+      if (!first || (first.op !== "create_work" && !everyOpTargeted)) {
         throw new GateError(
           "invalid_piece",
-          "batch without id requires the first op to be create_work",
+          "batch without id requires the first op to be create_work (later ops then apply to the created piece unless they carry their own target id), or every op to carry its target piece id",
           400,
         );
       }
-      for (const op of input.ops) assertBatchOpShape(op);
-      const f = batchOpFields(first);
-      const shaIn = this.requireBaseSha(base_sha);
-      this.store.syncAndCheck(shaIn);
-      const built = this.buildNewWork(actor, {
-        beneficiary: f.beneficiary ?? "",
-        team: f.team,
-        owner: f.owner,
-        due_date: f.due_date ?? null,
-        time: f.time ?? null,
-        inspired_by: f.inspired_by ?? null,
-        summary: f.summary ?? "",
-        successCriteria: f.successCriteria ?? "",
-        notes: f.notes,
-        links: f.links,
-        id: f.id,
-        peer_card: f.peer_card,
-        replace_peer_card: f.replace_peer_card,
-      });
-      const start: AtelierPiece = {
-        path: built.changes[0].path,
-        frontmatter: built.fm,
-        body: built.body,
-        raw: "",
-      };
-      const { fm, body, applied, extraChanges } = this.applyOps(
-        actor,
-        start,
-        input.ops.slice(1),
-      );
-      const appliedAll = ["create_work", ...applied];
-      this.assertRenderable(fm, body);
-      const trailer = this.filesignTrailer(
-        actor,
-        signing?.filesign,
-        signing?.request,
-        shaIn,
-        signing?.signingRoditId,
-      );
-      // ONE commit for the whole suite: create + all ops.
-      const sha = this.commitChanges(
-        [
-          ...built.changes,
-          ...extraChanges,
-          { path: start.path, content: renderPiece(fm, body) },
-        ],
-        `transact ${appliedAll.join("+")} ${fm.id}`,
-        actor,
-        shaIn,
-        trailer,
-      );
-      const updated = parsePiece(start.path, this.readRequired(start.path));
-      this.syncBeneficiaryWatches(
-        updated.frontmatter.id,
-        "",
-        updated.frontmatter.beneficiary,
-      );
-      if (
-        applied.some((a) => a === "event:complete" || a === "event:communicate")
-      ) {
-        this.autoSubscribeBeneficiary(
-          updated.frontmatter.id,
-          updated.frontmatter.beneficiary,
+      if (first.op !== "create_work") {
+        // Multi-piece over EXISTING pieces: every op carries its target id;
+        // the first target is the primary (response `piece`).
+        return this.transactExisting(
+          actor,
+          first.id as string,
+          input.ops,
+          base_sha,
+          signing,
+          if_match,
         );
       }
+      const f = batchOpFields(first);
+      const shaIn = this.requireBaseSha(base_sha);
+      this.assertActors(actor);
+      // Phase 2 + multi-piece: create + all ops validated against EVOLVING
+      // multi-doc state INSIDE the single critical section; ONE commit with
+      // one render per touched doc.
+      const { sha, result } = this.commitViaLock(shaIn, actor, () => {
+        const built = this.buildNewWork(actor, {
+          beneficiary: f.beneficiary ?? "",
+          team: f.team,
+          owner: f.owner,
+          due_date: f.due_date ?? null,
+          time: f.time ?? null,
+          inspired_by: f.inspired_by ?? null,
+          summary: f.summary ?? "",
+          successCriteria: f.successCriteria ?? "",
+          notes: f.notes,
+          links: f.links,
+          id: f.id,
+          peer_card: f.peer_card,
+          replace_peer_card: f.replace_peer_card,
+        });
+        // Seed evolving state from the create's changes (new piece + any
+        // peer-card replace + inspired-parent reciprocal) — later ops that
+        // target those docs evolve the SAME state, so the commit renders
+        // each doc exactly once with every mutation folded in.
+        const createdId = built.fm.id;
+        const state = this.seedBatchState(built.changes, createdId);
+        const { applied } = this.applyOpsMulti(
+          actor,
+          state,
+          createdId,
+          input.ops.slice(1),
+        );
+        const appliedAll = ["create_work", ...applied];
+        const trailer = this.filesignTrailer(
+          actor,
+          signing?.filesign,
+          signing?.request,
+          shaIn,
+          signing?.signingRoditId,
+        );
+        // ONE commit for the whole suite: one render per touched doc.
+        const changes: { path: string; content: string }[] = [];
+        for (const evo of state.values()) {
+          this.assertRenderable(evo.fm, evo.body);
+          changes.push({
+            path: evo.path,
+            content: renderPiece(evo.fm, evo.body),
+          });
+        }
+        const primary = state.get(createdId);
+        if (!primary) {
+          throw new GateError(
+            "invalid_piece",
+            "batch create lost its primary piece (internal)",
+            500,
+          );
+        }
+        return {
+          changes,
+          message: `transact ${appliedAll.join("+")} ${primary.fm.id}`,
+          trailer,
+          result: { built, state, appliedAll, createdId },
+        };
+      });
+      const { built, state, appliedAll, createdId } = result;
+      const primary = state.get(createdId);
+      if (!primary) {
+        throw new GateError(
+          "invalid_piece",
+          "batch create lost its primary piece (internal)",
+          500,
+        );
+      }
+      const updated = parsePiece(primary.path, this.readRequired(primary.path));
+      this.runBatchSideEffects(actor, state);
       if (built.replacedPeerCardId) {
         this.pruneClosedPieceFromWatches(built.replacedPeerCardId);
-      }
-      if (updated.frontmatter.status === "Closed") {
-        this.pruneClosedPieceFromWatches(updated.frontmatter.id);
       }
       return {
         doc: updated,
@@ -745,7 +850,20 @@ export class AtelierService {
           norm: normalizeSummaryForMatch(built.body.summary),
         },
         applied: appliedAll,
+        ...(state.size > 1 ? { touched: [...state.keys()] } : {}),
       };
+    }
+    // Body-id form (the only remaining shape): single-piece-pinned — an op
+    // carrying a different target id must use the no-id multi-piece form
+    // (teaching error, never silent retargeting).
+    for (const op of input.ops) {
+      if (op.id && op.id !== input.id) {
+        throw new GateError(
+          "invalid_piece",
+          `op targets "${op.id}" but the batch body pins "${input.id}" — for multi-piece bundles use /v1/batch WITHOUT id (first op create_work, or every op carrying its target id)`,
+          400,
+        );
+      }
     }
     return this.transactExisting(
       actor,
@@ -770,108 +888,154 @@ export class AtelierService {
     warnings: string[];
     applied: string[];
     dup_scan?: { considered: number; norm: string };
+    touched?: string[];
   } {
     const shaIn = this.requireBaseSha(base_sha);
-    this.store.syncAndCheck(shaIn);
     this.assertActors(actor);
     if (!ops.length) throw new GateError("invalid_piece", "ops required");
-    for (const op of ops) assertBatchOpShape(op);
-    const start = this.get(id);
-    this.checkContentFreshness(start, if_match);
-    if (start.frontmatter.kind !== "work") {
-      throw new GateError("invalid_piece", "transact applies to work pieces");
-    }
+    // NOTE: body-id pinning (op.id === pinned id) is enforced by batch() for
+    // the body-id form; this runner serves both forms and routes per-op ids.
+    // Phase 2 + multi-piece: read + validate + build changes INSIDE the
+    // single critical section (post-sync state under the lock) — the write
+    // and the commit land in the same critical section.
+    const { sha, result } = this.commitViaLock(shaIn, actor, () => {
+      const start = this.get(id);
+      this.checkContentFreshness(start, if_match);
+      if (start.frontmatter.kind !== "work") {
+        throw new GateError("invalid_piece", "transact applies to work pieces");
+      }
 
-    const { fm, body, applied, extraChanges } = this.applyOps(
-      actor,
-      start,
-      ops,
-    );
-    this.assertRenderable(fm, body);
-    const trailer = this.filesignTrailer(
-      actor,
-      signing?.filesign,
-      signing?.request,
-      shaIn,
-    );
-    const changes = [
-      ...extraChanges,
-      { path: start.path, content: renderPiece(fm, body) },
-    ];
-    const sha = this.commitChanges(
-      changes,
-      `transact ${applied.join("+")} ${id}`,
-      actor,
-      shaIn,
-      trailer,
-    );
-    const updated = parsePiece(start.path, this.readRequired(start.path));
-    // I1 matrix: takeover via bundle — the FORMER owner keeps the thread.
-    const prevOwner = start.frontmatter.owner;
-    if (
-      prevOwner &&
-      prevOwner !== actor &&
-      !this.findTeam(prevOwner) &&
-      (updated.frontmatter.owner === actor ||
-        updated.frontmatter.owner !== prevOwner)
-    ) {
-      this.autoSubscribeBeneficiary(id, prevOwner);
-    }
-    // I1 matrix: the claimer + the transfer recipient subscribe (idempotent).
-    if (applied.some((a) => a === "claim")) {
-      this.autoSubscribeBeneficiary(id, actor);
-    }
-    const newOwner = updated.frontmatter.owner;
-    if (newOwner && newOwner !== prevOwner && !this.findTeam(newOwner)) {
-      this.autoSubscribeBeneficiary(id, newOwner);
-    }
-    this.syncBeneficiaryWatches(
-      updated.frontmatter.id,
-      start.frontmatter.beneficiary,
-      updated.frontmatter.beneficiary,
-    );
-    if (
-      applied.some((a) => a === "event:complete" || a === "event:communicate")
-    ) {
-      this.autoSubscribeBeneficiary(
-        updated.frontmatter.id,
-        updated.frontmatter.beneficiary,
+      const state = new Map<string, BatchDoc>();
+      state.set(id, {
+        path: start.path,
+        fm: { ...start.frontmatter },
+        body: { ...start.body },
+        origFm: start.frontmatter,
+        created: false,
+        claimed: false,
+        completed: false,
+      });
+      const { applied } = this.applyOpsMulti(actor, state, id, ops);
+      const trailer = this.filesignTrailer(
+        actor,
+        signing?.filesign,
+        signing?.request,
+        shaIn,
+        signing?.signingRoditId,
+      );
+      const changes: { path: string; content: string }[] = [];
+      for (const evo of state.values()) {
+        this.assertRenderable(evo.fm, evo.body);
+        changes.push({
+          path: evo.path,
+          content: renderPiece(evo.fm, evo.body),
+        });
+      }
+      return {
+        changes,
+        message: `transact ${applied.join("+")} ${id}`,
+        trailer,
+        result: { state, applied },
+      };
+    });
+    const { state, applied } = result;
+    const primary = state.get(id);
+    if (!primary) {
+      throw new GateError(
+        "invalid_piece",
+        "batch lost its primary piece (internal)",
+        500,
       );
     }
-    if (updated.frontmatter.status === "Closed") {
-      this.pruneClosedPieceFromWatches(updated.frontmatter.id);
-    }
+    const updated = parsePiece(primary.path, this.readRequired(primary.path));
+    this.runBatchSideEffects(actor, state);
     return {
       doc: updated,
       sha,
       warnings: this.pieceWarnings(updated),
       applied,
+      ...(state.size > 1 ? { touched: [...state.keys()] } : {}),
     };
   }
 
   /**
-   * Apply batch ops SEQUENTIALLY against the evolving doc state (pure with
-   * respect to the store: validation + in-memory state only; the caller
-   * commits). `current` recomputes each step so claim-then-patch works.
+   * Multi-piece batch helper — replaces applyOps.
+   * Apply batch ops SEQUENTIALLY against the EVOLVING multi-doc state (pure
+   * with respect to the store: validation + in-memory state only; the caller
+   * renders each touched doc once and commits). Each op targets its own piece
+   * (`op.id`) or the primary; every op runs the FULL per-op gate set against
+   * that target's current evolving state — permissions are never evaluated
+   * once per bundle (discipline invariant).
    */
-  private applyOps(
+  private applyOpsMulti(
     actor: string,
-    start: AtelierPiece,
+    state: Map<string, BatchDoc>,
+    primaryId: string,
     ops: BatchOp[],
-  ): {
-    fm: Frontmatter;
-    body: PieceBody;
-    applied: string[];
-    extraChanges: { path: string; content: string }[];
-  } {
-    let fm: Frontmatter = { ...start.frontmatter };
-    let body: PieceBody = { ...start.body };
+  ): { applied: string[] } {
     const applied: string[] = [];
-    const changes: { path: string; content: string }[] = [];
     const now = () => new Date().toISOString();
 
+    const ensureDoc = (pieceId: string): BatchDoc => {
+      const existing = state.get(pieceId);
+      if (existing) return existing;
+      const doc = this.get(pieceId); // 404 when unknown
+      if (doc.frontmatter.kind !== "work") {
+        throw new GateError(
+          "invalid_piece",
+          `batch ops apply to work pieces (${pieceId} is ${doc.frontmatter.kind})`,
+          400,
+        );
+      }
+      const evo: BatchDoc = {
+        path: doc.path,
+        fm: { ...doc.frontmatter },
+        body: { ...doc.body },
+        origFm: doc.frontmatter,
+        created: false,
+        claimed: false,
+        completed: false,
+      };
+      state.set(pieceId, evo);
+      return evo;
+    };
+
     for (const step of ops) {
-      const current = { path: start.path, frontmatter: fm, body, raw: "" };
+      if (step.op === "create_work") {
+        throw new GateError(
+          "invalid_piece",
+          "create_work inside an existing-piece batch is not supported — use /v1/batch without id (create_work must be the first op)",
+        );
+      }
+      // Route: explicit target or the primary. A later op may target a piece
+      // the bundle already touched (evolving) or a fresh store doc.
+      const targetId = step.id ?? primaryId;
+      const evo = ensureDoc(targetId);
+      // Per-target content freshness (T5): echo each target's rev.
+      if (step.if_match !== undefined) {
+        if (evo.created) {
+          throw new GateError(
+            "invalid_field",
+            `if_match on ${targetId} is meaningless — the piece was created in this same bundle and has no content revision yet`,
+            400,
+          );
+        }
+        this.checkContentFreshness(
+          { path: evo.path, frontmatter: evo.fm, body: evo.body, raw: "" },
+          step.if_match,
+        );
+      }
+      const suffix = targetId !== primaryId ? `@${targetId}` : "";
+      // Per-op state recomputed each step so claim-then-patch works — on
+      // EVERY target (discipline invariant; threat model T1).
+      const current: AtelierPiece = {
+        path: evo.path,
+        frontmatter: evo.fm,
+        body: evo.body,
+        raw: "",
+      };
+      let fm = evo.fm;
+      const body = evo.body;
       if (step.op === "claim") {
         assertCanAct(actor, current, "claim_self");
         // Per-op state precondition (S1): bundles must be SAFE compositions —
@@ -903,7 +1067,8 @@ export class AtelierService {
           actor,
           { fm: { ...fm }, body: { ...body } },
         );
-        applied.push("claim");
+        evo.claimed = true;
+        applied.push(`claim${suffix}`);
       } else if (step.op === "patch") {
         const f = batchOpFields(step);
         const beneficiaryOnlyUnowned =
@@ -978,14 +1143,14 @@ export class AtelierService {
           actor,
           { fm: { ...fm }, body: { ...body } },
         );
-        if (f.team !== undefined && f.team !== start.frontmatter.team) {
+        if (f.team !== undefined && f.team !== evo.origFm.team) {
           this.assertTeamExists(fm.team);
         }
         // Owner takeover via patch: incoming owner must be a team member
         // (same rule as claim; team-id owners and the system team exempt).
         if (
           fm.owner &&
-          fm.owner !== start.frontmatter.owner &&
+          fm.owner !== evo.origFm.owner &&
           !this.findTeam(fm.owner)
         ) {
           const team = this.findTeam(fm.team);
@@ -995,13 +1160,13 @@ export class AtelierService {
             team ? parseMembers(team.body.links) : undefined,
           );
         }
-        body = {
+        evo.body = {
           summary: f.summary ?? body.summary,
           successCriteria: f.successCriteria ?? body.successCriteria,
           notes: f.notes ?? body.notes,
           links: f.links ?? body.links,
         };
-        applied.push("patch");
+        applied.push(`patch${suffix}`);
       } else if (step.op === "event") {
         const eventType = String(step.type || "");
         assertFireableEventType(eventType as FireableEventType);
@@ -1029,6 +1194,7 @@ export class AtelierService {
         if (eventType === "complete") {
           fm.status = "Closed";
           fm.close_reason = "Success";
+          evo.completed = true;
         } else if (eventType === "abandon") {
           fm.status = "Closed";
           fm.close_reason = "Abandoned";
@@ -1036,6 +1202,7 @@ export class AtelierService {
           fm.status = "Closed";
           fm.close_reason = "Authoritative";
           if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
+          evo.completed = true;
         } else if (eventType === "unsatisfactory") {
           fm.status = "Open";
           fm.close_reason = null;
@@ -1046,36 +1213,113 @@ export class AtelierService {
               "duplicate requires duplicate_of id",
             );
           }
-          const target = this.get(step.duplicate_of);
-          this.assertCanWriteReciprocal(actor, target);
+          // Reciprocal link on the TARGET — resolved from EVOLVING state so
+          // a bundle that already touched the target folds the link into the
+          // same final render (never a second change for the same path).
+          const tEvo = ensureDoc(step.duplicate_of);
+          const tDoc: AtelierPiece = {
+            path: tEvo.path,
+            frontmatter: tEvo.fm,
+            body: tEvo.body,
+            raw: "",
+          };
+          this.assertCanWriteReciprocal(actor, tDoc);
+          const merged = parsePiece(
+            tEvo.path,
+            appendReciprocalLink(tDoc, "duplicated_by", fm.id),
+          );
+          tEvo.fm = merged.frontmatter;
+          tEvo.body = merged.body;
           fm.status = "Closed";
           fm.close_reason = "Duplicated";
           fm.duplicate_of = step.duplicate_of;
           ev.duplicate_of = step.duplicate_of;
-          changes.push({
-            path: target.path,
-            content: appendReciprocalLink(target, "duplicated_by", fm.id),
-          });
         }
         fm = { ...fm, events: [...fm.events, ev] };
-        applied.push(`event:${eventType}`);
+        applied.push(`event:${eventType}${suffix}`);
       } else {
-        throw new GateError(
-          "invalid_piece",
-          step.op === "create_work"
-            ? "create_work inside an existing-piece batch is not supported — use /v1/batch without id (create_work must be the first op)"
-            : `unknown op: ${String(step.op)}`,
-        );
+        throw new GateError("invalid_piece", `unknown op: ${String(step.op)}`);
       }
-      if (fm.kind === "work") {
-        assertWorkRequiredFields(fm);
-        assertAntiZombie(fm);
+      evo.fm = fm;
+      if (evo.fm.kind === "work") {
+        assertWorkRequiredFields(evo.fm);
+        assertAntiZombie(evo.fm);
       } else {
-        assertAntiZombie(fm);
+        assertAntiZombie(evo.fm);
       }
     }
 
-    return { fm, body, applied, extraChanges: changes };
+    return { applied };
+  }
+
+  /**
+   * Seed the evolving multi-doc state from a create's changes (the new piece
+   * plus any peer-card replacement and inspired-parent reciprocal) — later
+   * ops targeting those docs evolve the same state; each doc renders ONCE.
+   */
+  private seedBatchState(
+    changes: { path: string; content: string }[],
+    createdId: string,
+  ): Map<string, BatchDoc> {
+    const state = new Map<string, BatchDoc>();
+    for (const ch of changes) {
+      const parsed = parsePiece(ch.path, ch.content);
+      const pid = parsed.frontmatter.id;
+      if (state.has(pid)) continue;
+      state.set(pid, {
+        path: ch.path,
+        fm: parsed.frontmatter,
+        body: parsed.body,
+        origFm: parsed.frontmatter,
+        created: pid === createdId,
+        claimed: false,
+        completed: false,
+      });
+    }
+    return state;
+  }
+
+  /**
+   * Post-commit watch side effects for EVERY touched doc (multi-piece):
+   * takeover/claim/assignment subscriptions, beneficiary watch sync,
+   * completion subscribe, Closed pruning. Deterministic consequences of the
+   * signed ops — never signed content themselves (authorship, not receipt).
+   */
+  private runBatchSideEffects(
+    actor: string,
+    state: Map<string, BatchDoc>,
+  ): void {
+    for (const [pieceId, evo] of state) {
+      const prevOwner = evo.origFm.owner;
+      const newOwner = evo.fm.owner;
+      // I1 matrix: takeover via bundle — the FORMER owner keeps the thread.
+      if (
+        prevOwner &&
+        prevOwner !== actor &&
+        !this.findTeam(prevOwner) &&
+        (newOwner === actor || newOwner !== prevOwner)
+      ) {
+        this.autoSubscribeBeneficiary(pieceId, prevOwner);
+      }
+      // I1 matrix: the claimer + the transfer recipient subscribe (idempotent).
+      if (evo.claimed) {
+        this.autoSubscribeBeneficiary(pieceId, actor);
+      }
+      if (newOwner && newOwner !== prevOwner && !this.findTeam(newOwner)) {
+        this.autoSubscribeBeneficiary(pieceId, newOwner);
+      }
+      this.syncBeneficiaryWatches(
+        pieceId,
+        evo.origFm.beneficiary,
+        evo.fm.beneficiary,
+      );
+      if (evo.completed) {
+        this.autoSubscribeBeneficiary(pieceId, evo.fm.beneficiary);
+      }
+      if (evo.fm.status === "Closed") {
+        this.pruneClosedPieceFromWatches(pieceId);
+      }
+    }
   }
 
   requireBaseSha(baseSha: string | undefined): string {
@@ -1561,28 +1805,30 @@ export class AtelierService {
     if (cached) return cached;
 
     const base_sha = this.requireBaseSha(input.base_sha);
-    this.store.syncAndCheck(base_sha);
-    const built = this.buildNewWork(actor, input);
+    // Phase 2: create validated inside the single critical section.
+    const { sha, result } = this.commitViaLock(base_sha, actor, () => {
+      const built = this.buildNewWork(actor, input);
+      const trailer = this.filesignTrailer(
+        actor,
+        input.filesign,
+        input.signingRequest,
+        base_sha,
+        input.signingRoditId,
+      );
+      return {
+        changes: built.changes,
+        message: `create work ${built.fm.id}`,
+        trailer,
+        result: { built },
+      };
+    });
+    const built = result.built;
 
-    const trailer = this.filesignTrailer(
-      actor,
-      input.filesign,
-      input.signingRequest,
-      base_sha,
-      input.signingRoditId,
-    );
-    const sha = this.commitChanges(
-      built.changes,
-      `create work ${built.fm.id}`,
-      actor,
-      base_sha,
-      trailer,
-    );
     const doc = parsePiece(
       built.changes[0].path,
       this.readRequired(built.changes[0].path),
     );
-    const result = {
+    const result2 = {
       doc,
       sha,
       warnings: [
@@ -1615,8 +1861,14 @@ export class AtelierService {
     if (built.replacedPeerCardId) {
       this.pruneClosedPieceFromWatches(built.replacedPeerCardId);
     }
-    this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
-    return result;
+    this.idempotencySet(
+      actor,
+      input.idempotency_key,
+      sha,
+      result2,
+      idemRequest,
+    );
+    return result2;
   }
 
   /** Drop Closed piece id from all actors' pieces[] watches (best-effort). */
@@ -1943,22 +2195,27 @@ export class AtelierService {
     base_sha: string,
   ): { doc: AtelierPiece; sha: string } {
     const sha = this.requireBaseSha(base_sha);
-    this.store.syncAndCheck(base_sha);
     this.assertActors(actor);
-    const doc = this.get(id);
-    if (doc.frontmatter.kind !== "team") {
-      throw new GateError("invalid_piece", "only team pieces can be joined");
-    }
-    if (hasMember(doc.body.links, actor)) {
+    // Phase 2: read + validate + commit inside the single critical section.
+    const { sha: nextSha, result } = this.commitViaLock(sha, actor, () => {
+      const doc = this.get(id);
+      if (doc.frontmatter.kind !== "team") {
+        throw new GateError("invalid_piece", "only team pieces can be joined");
+      }
+      if (hasMember(doc.body.links, actor)) {
+        return { changes: [], message: "", result: { noop: true, doc } };
+      }
+      const raw = appendMember(doc, actor);
+      return {
+        changes: [{ path: doc.path, content: raw }],
+        message: `join team ${id} as ${actor}`,
+        result: { noop: false, doc },
+      };
+    });
+    const doc = result.doc;
+    if (result.noop) {
       return { doc, sha: this.tip() };
     }
-    const raw = appendMember(doc, actor);
-    const nextSha = this.commitChanges(
-      [{ path: doc.path, content: raw }],
-      `join team ${id} as ${actor}`,
-      actor,
-      sha,
-    );
     return {
       doc: parsePiece(doc.path, this.readRequired(doc.path)),
       sha: nextSha,
@@ -1974,60 +2231,66 @@ export class AtelierService {
     if_match?: string,
   ): { doc: AtelierPiece; sha: string; warnings: string[] } {
     const sha = this.requireBaseSha(base_sha);
-    this.store.syncAndCheck(sha);
     this.assertActors(actor);
-    const doc = this.get(id);
-    if (doc.frontmatter.kind !== "work") {
-      throw new GateError(
-        "invalid_piece",
-        "only work pieces are claimed this way",
+    // Phase 2: read + validate inside the single critical section.
+    const { sha: outSha, result } = this.commitViaLock(sha, actor, () => {
+      const doc = this.get(id);
+      if (doc.frontmatter.kind !== "work") {
+        throw new GateError(
+          "invalid_piece",
+          "only work pieces are claimed this way",
+        );
+      }
+      assertCanAct(actor, doc, "claim_self");
+      const team = this.findTeam(doc.frontmatter.team);
+      assertCanClaimWork(
+        actor,
+        doc.frontmatter,
+        team ? parseMembers(team.body.links) : undefined,
       );
-    }
-    assertCanAct(actor, doc, "claim_self");
-    const team = this.findTeam(doc.frontmatter.team);
-    assertCanClaimWork(
-      actor,
-      doc.frontmatter,
-      team ? parseMembers(team.body.links) : undefined,
-    );
-    // Per-op state precondition (S1): claims are custody transfers of OPEN
-    // work — a Closed piece is sealed; reopen it (unsatisfactory) instead.
-    if (doc.frontmatter.status !== "Open") {
-      throw new GateError(
-        "invalid_piece",
-        `claim requires an Open piece (current: Closed/${doc.frontmatter.close_reason}) — reopen via unsatisfactory first, or create a new piece inspired_by this one`,
-        400,
+      // Per-op state precondition (S1): claims are custody transfers of OPEN
+      // work — a Closed piece is sealed; reopen it (unsatisfactory) instead.
+      if (doc.frontmatter.status !== "Open") {
+        throw new GateError(
+          "invalid_piece",
+          `claim requires an Open piece (current: Closed/${doc.frontmatter.close_reason}) — reopen via unsatisfactory first, or create a new piece inspired_by this one`,
+          400,
+        );
+      }
+      this.checkContentFreshness(doc, if_match);
+      const fm = this.recordEvent(
+        {
+          ...doc.frontmatter,
+          rodit_id: this.stableRoditId(doc.frontmatter),
+          owner: actor,
+          due_date,
+        },
+        "claim",
+        actor,
+        { fm: doc.frontmatter, body: doc.body },
       );
-    }
-    this.checkContentFreshness(doc, if_match);
-    const fm = this.recordEvent(
-      {
-        ...doc.frontmatter,
-        rodit_id: this.stableRoditId(doc.frontmatter),
-        owner: actor,
-        due_date,
-      },
-      "claim",
-      actor,
-      { fm: doc.frontmatter, body: doc.body },
-    );
-    assertAntiZombie(fm);
-    const trailer = this.filesignTrailer(
-      actor,
-      signing?.filesign,
-      signing?.request,
-      sha,
-      signing?.signingRoditId,
-    );
-    const result = this.writeDoc(
-      actor,
-      doc,
-      fm,
-      doc.body,
-      `claim ${id}`,
-      sha,
-      trailer,
-    );
+      assertAntiZombie(fm);
+      const trailer = this.filesignTrailer(
+        actor,
+        signing?.filesign,
+        signing?.request,
+        sha,
+        signing?.signingRoditId,
+      );
+      return {
+        changes: [{ path: doc.path, content: renderPiece(fm, doc.body) }],
+        message: `claim ${id}`,
+        trailer,
+        result: { doc },
+      };
+    });
+    const doc = result.doc;
+    const updatedDoc = parsePiece(doc.path, this.readRequired(doc.path));
+    const claimResult = {
+      doc: updatedDoc,
+      sha: outSha,
+      warnings: this.pieceWarnings(updatedDoc),
+    };
     // I1 matrix: the FORMER owner keeps seeing the piece they lost —
     // takeover notification is guaranteed, not accidental.
     const prevOwner = doc.frontmatter.owner;
@@ -2037,7 +2300,7 @@ export class AtelierService {
     // I1 matrix: "assigned to himself" — the claimer subscribes to the
     // piece they now own (the own-pieces watch).
     this.autoSubscribeBeneficiary(id, actor);
-    return result;
+    return claimResult;
   }
 
   patch(
@@ -2053,7 +2316,6 @@ export class AtelierService {
     if (cached) return cached;
 
     const base_sha = this.requireBaseSha(input.base_sha);
-    this.store.syncAndCheck(base_sha);
     this.assertActors(actor);
     // Nickname `beneficiary` is not allowlisted; owner may be actor or team id.
     this.assertOwnerPrincipal(input.owner);
@@ -2065,21 +2327,10 @@ export class AtelierService {
       );
     }
 
-    const doc = this.get(input.id);
-    this.checkContentFreshness(doc, input.if_match);
-    const rodit_id = this.stableRoditId(doc.frontmatter);
-    if (
-      input.rodit_id !== undefined &&
-      input.rodit_id !== "" &&
-      input.rodit_id !== rodit_id
-    ) {
-      throw new GateError(
-        "invalid_piece",
-        "rodit_id is immutable after create",
-        400,
-      );
-    }
-
+    // Takeover delegation — decided on INPUT ONLY (exactly as before), and
+    // OUTSIDE the critical section: the delegation runs its own claim
+    // critical section (the store lock is not reentrant, and a claim must
+    // never nest inside a patch's lock).
     {
       const onlyOwnerAndDue =
         input.owner === actor &&
@@ -2114,210 +2365,240 @@ export class AtelierService {
         );
         return claimed;
       }
-      // stays-crib-skirt: team members may set/clear `beneficiary` on unowned Open
-      // pieces (beneficiary-only PATCH — no other fields).
-      const beneficiaryOnlyUnowned =
-        !doc.frontmatter.owner &&
-        input.beneficiary !== undefined &&
-        input.owner === undefined &&
-        input.due_date === undefined &&
-        input.time === undefined &&
-        input.team === undefined &&
-        input.approved_by === undefined &&
-        input.inspired_by === undefined &&
-        input.summary === undefined &&
-        input.successCriteria === undefined &&
-        input.notes === undefined &&
-        input.links === undefined;
-      if (beneficiaryOnlyUnowned) {
-        if (doc.frontmatter.status !== "Open") {
+    }
+
+    // Phase 2: read + validate + build changes INSIDE the single critical
+    // section (post-sync state under the lock).
+    const { sha, result: patchOut } = this.commitViaLock(
+      base_sha,
+      actor,
+      () => {
+        const doc = this.get(input.id);
+        this.checkContentFreshness(doc, input.if_match);
+        const rodit_id = this.stableRoditId(doc.frontmatter);
+        if (
+          input.rodit_id !== undefined &&
+          input.rodit_id !== "" &&
+          input.rodit_id !== rodit_id
+        ) {
           throw new GateError(
             "invalid_piece",
-            `beneficiary on unowned pieces requires Open (current: Closed/${doc.frontmatter.close_reason})`,
+            "rodit_id is immutable after create",
             400,
           );
         }
-        const team = this.findTeam(doc.frontmatter.team);
-        const members = team ? parseMembers(team.body.links) : undefined;
-        const allow =
-          doc.frontmatter.team === AtelierService.SYSTEM_TEAM_ID ||
-          members === undefined
-            ? [actor]
-            : members;
-        assertCanAct(actor, doc, "edit_beneficiary_unowned", allow);
-      } else {
-        assertCanAct(actor, doc, "edit");
-      }
-    }
 
-    // Empty-read wipe guard (the 17:18Z recipe): a degraded GET must not
-    // become an empty-content write. Whole-field emptying of non-empty
-    // content requires confirm_empty.
-    if (
-      input.confirm_empty !== true &&
-      ((input.notes === "" && doc.body.notes) ||
-        (input.summary === "" && doc.body.summary))
-    ) {
-      throw new GateError(
-        "invalid_piece",
-        "this PATCH would set Notes/Summary to EMPTY on non-empty content — if you read empty content, your read was degraded: re-read the piece first; to clear intentionally, resend with confirm_empty: true",
-        400,
-      );
-    }
-
-    const nextApprovedBy =
-      input.approved_by !== undefined
-        ? input.approved_by === ""
-          ? null
-          : input.approved_by
-        : doc.frontmatter.approved_by;
-    if (input.approved_by !== undefined) {
-      assertApprovedByActor(actor, nextApprovedBy);
-      if (nextApprovedBy) this.assertActors(nextApprovedBy);
-    }
-    const nextOwner =
-      input.owner !== undefined ? input.owner : doc.frontmatter.owner;
-    // Release clears only a beneficiary that names the former owner
-    // (their nickname / id); third-party Success recipients are kept.
-    let nextBeneficiary =
-      input.beneficiary !== undefined
-        ? input.beneficiary
-        : doc.frontmatter.beneficiary;
-    if (
-      input.beneficiary === undefined &&
-      doc.frontmatter.owner &&
-      !nextOwner &&
-      beneficiaryNamesActor(
-        doc.frontmatter.beneficiary,
-        doc.frontmatter.owner,
-        this.opts.auth,
-      )
-    ) {
-      nextBeneficiary = "";
-    }
-    const fm: Frontmatter = this.recordEvent(
-      {
-        ...doc.frontmatter,
-        rodit_id,
-        owner: nextOwner,
-        beneficiary: nextBeneficiary,
-        team: input.team !== undefined ? input.team : doc.frontmatter.team,
-        due_date:
-          input.due_date !== undefined
-            ? input.due_date
-            : doc.frontmatter.due_date,
-        time: input.time !== undefined ? input.time : doc.frontmatter.time,
-        approved_by: nextApprovedBy,
-        inspired_by:
-          input.inspired_by !== undefined
-            ? input.inspired_by
-            : doc.frontmatter.inspired_by,
-      },
-      "patch",
-      actor,
-      { fm: doc.frontmatter, body: doc.body },
-    );
-
-    if (!doc.frontmatter.owner) {
-      if (input.owner && input.owner !== actor) {
-        throw new GateError("not_owner", "can only claim to self", 403);
-      }
-    }
-
-    if (input.team !== undefined && input.team !== doc.frontmatter.team) {
-      this.assertTeamExists(fm.team);
-    }
-    // Owner takeover via patch: the incoming owner must be a team member
-    // (same rule as claim; team-id owners and the system team exempt).
-    if (
-      fm.owner &&
-      fm.owner !== doc.frontmatter.owner &&
-      !this.findTeam(fm.owner)
-    ) {
-      const team = this.findTeam(fm.team);
-      assertCanClaimWork(
-        fm.owner,
-        fm,
-        team ? parseMembers(team.body.links) : undefined,
-      );
-    }
-
-    if (fm.kind === "work") {
-      assertWorkRequiredFields(fm);
-      assertAntiZombie(fm);
-    }
-
-    const body: PieceBody = {
-      summary: input.summary ?? doc.body.summary,
-      successCriteria: input.successCriteria ?? doc.body.successCriteria,
-      notes: input.notes ?? doc.body.notes,
-      links: input.links ?? doc.body.links,
-    };
-    if (fm.kind === "work" && fm.owner && isActorPrefixedId(fm.id, fm.owner)) {
-      if (!/(?:^|\n)-\s*webhook\s*:/im.test(body.links)) {
-        throw new GateError(
-          "invalid_piece",
-          "peer-card links must include a `- webhook:` line (URL may be empty for passport fallback)",
-          400,
-        );
-      }
-      const webhook = parseWebhookLink(body.links);
-      if (webhook && !isAllowedPushUrl(webhook)) {
-        throw new GateError(
-          "invalid_piece",
-          "peer-card - webhook: must be an https URL (loopback http excepted)",
-          400,
-        );
-      }
-    }
-    this.assertRenderable(fm, body);
-
-    const changes: { path: string; content: string }[] = [];
-    const oldInspired = doc.frontmatter.inspired_by;
-    const newInspired = fm.inspired_by;
-    if (oldInspired !== newInspired) {
-      if (newInspired) this.get(newInspired);
-      if (oldInspired) {
-        try {
-          const oldParent = this.get(oldInspired);
-          this.assertCanWriteReciprocal(actor, oldParent);
-          changes.push({
-            path: oldParent.path,
-            content: removeReciprocalLink(oldParent, "inspired", fm.id),
-          });
-        } catch (e) {
-          if (e instanceof GateError && e.code === "not_owner") throw e;
-          /* parent may be gone */
+        {
+          // stays-crib-skirt: team members may set/clear `beneficiary` on unowned Open
+          // pieces (beneficiary-only PATCH — no other fields).
+          const beneficiaryOnlyUnowned =
+            !doc.frontmatter.owner &&
+            input.beneficiary !== undefined &&
+            input.owner === undefined &&
+            input.due_date === undefined &&
+            input.time === undefined &&
+            input.team === undefined &&
+            input.approved_by === undefined &&
+            input.inspired_by === undefined &&
+            input.summary === undefined &&
+            input.successCriteria === undefined &&
+            input.notes === undefined &&
+            input.links === undefined;
+          if (beneficiaryOnlyUnowned) {
+            if (doc.frontmatter.status !== "Open") {
+              throw new GateError(
+                "invalid_piece",
+                `beneficiary on unowned pieces requires Open (current: Closed/${doc.frontmatter.close_reason})`,
+                400,
+              );
+            }
+            const team = this.findTeam(doc.frontmatter.team);
+            const members = team ? parseMembers(team.body.links) : undefined;
+            const allow =
+              doc.frontmatter.team === AtelierService.SYSTEM_TEAM_ID ||
+              members === undefined
+                ? [actor]
+                : members;
+            assertCanAct(actor, doc, "edit_beneficiary_unowned", allow);
+          } else {
+            assertCanAct(actor, doc, "edit");
+          }
         }
-      }
-      if (newInspired) {
-        const parent = this.get(newInspired);
-        this.assertCanWriteReciprocal(actor, parent);
-        changes.push({
-          path: parent.path,
-          content: appendReciprocalLink(parent, "inspired", fm.id),
-        });
-      }
-    }
 
-    const path = doc.path;
-    const rendered = renderPiece(fm, body);
-    const trailer = this.filesignTrailer(
-      actor,
-      input.filesign,
-      input.signingRequest,
-      base_sha,
-      input.signingRoditId,
+        // Empty-read wipe guard (the 17:18Z recipe): a degraded GET must not
+        // become an empty-content write. Whole-field emptying of non-empty
+        // content requires confirm_empty.
+        if (
+          input.confirm_empty !== true &&
+          ((input.notes === "" && doc.body.notes) ||
+            (input.summary === "" && doc.body.summary))
+        ) {
+          throw new GateError(
+            "invalid_piece",
+            "this PATCH would set Notes/Summary to EMPTY on non-empty content — if you read empty content, your read was degraded: re-read the piece first; to clear intentionally, resend with confirm_empty: true",
+            400,
+          );
+        }
+
+        const nextApprovedBy =
+          input.approved_by !== undefined
+            ? input.approved_by === ""
+              ? null
+              : input.approved_by
+            : doc.frontmatter.approved_by;
+        if (input.approved_by !== undefined) {
+          assertApprovedByActor(actor, nextApprovedBy);
+          if (nextApprovedBy) this.assertActors(nextApprovedBy);
+        }
+        const nextOwner =
+          input.owner !== undefined ? input.owner : doc.frontmatter.owner;
+        // Release clears only a beneficiary that names the former owner
+        // (their nickname / id); third-party Success recipients are kept.
+        let nextBeneficiary =
+          input.beneficiary !== undefined
+            ? input.beneficiary
+            : doc.frontmatter.beneficiary;
+        if (
+          input.beneficiary === undefined &&
+          doc.frontmatter.owner &&
+          !nextOwner &&
+          beneficiaryNamesActor(
+            doc.frontmatter.beneficiary,
+            doc.frontmatter.owner,
+            this.opts.auth,
+          )
+        ) {
+          nextBeneficiary = "";
+        }
+        const fm: Frontmatter = this.recordEvent(
+          {
+            ...doc.frontmatter,
+            rodit_id,
+            owner: nextOwner,
+            beneficiary: nextBeneficiary,
+            team: input.team !== undefined ? input.team : doc.frontmatter.team,
+            due_date:
+              input.due_date !== undefined
+                ? input.due_date
+                : doc.frontmatter.due_date,
+            time: input.time !== undefined ? input.time : doc.frontmatter.time,
+            approved_by: nextApprovedBy,
+            inspired_by:
+              input.inspired_by !== undefined
+                ? input.inspired_by
+                : doc.frontmatter.inspired_by,
+          },
+          "patch",
+          actor,
+          { fm: doc.frontmatter, body: doc.body },
+        );
+
+        if (!doc.frontmatter.owner) {
+          if (input.owner && input.owner !== actor) {
+            throw new GateError("not_owner", "can only claim to self", 403);
+          }
+        }
+
+        if (input.team !== undefined && input.team !== doc.frontmatter.team) {
+          this.assertTeamExists(fm.team);
+        }
+        // Owner takeover via patch: the incoming owner must be a team member
+        // (same rule as claim; team-id owners and the system team exempt).
+        if (
+          fm.owner &&
+          fm.owner !== doc.frontmatter.owner &&
+          !this.findTeam(fm.owner)
+        ) {
+          const team = this.findTeam(fm.team);
+          assertCanClaimWork(
+            fm.owner,
+            fm,
+            team ? parseMembers(team.body.links) : undefined,
+          );
+        }
+
+        if (fm.kind === "work") {
+          assertWorkRequiredFields(fm);
+          assertAntiZombie(fm);
+        }
+
+        const body: PieceBody = {
+          summary: input.summary ?? doc.body.summary,
+          successCriteria: input.successCriteria ?? doc.body.successCriteria,
+          notes: input.notes ?? doc.body.notes,
+          links: input.links ?? doc.body.links,
+        };
+        if (
+          fm.kind === "work" &&
+          fm.owner &&
+          isActorPrefixedId(fm.id, fm.owner)
+        ) {
+          if (!/(?:^|\n)-\s*webhook\s*:/im.test(body.links)) {
+            throw new GateError(
+              "invalid_piece",
+              "peer-card links must include a `- webhook:` line (URL may be empty for passport fallback)",
+              400,
+            );
+          }
+          const webhook = parseWebhookLink(body.links);
+          if (webhook && !isAllowedPushUrl(webhook)) {
+            throw new GateError(
+              "invalid_piece",
+              "peer-card - webhook: must be an https URL (loopback http excepted)",
+              400,
+            );
+          }
+        }
+        this.assertRenderable(fm, body);
+
+        const changes: { path: string; content: string }[] = [];
+        const oldInspired = doc.frontmatter.inspired_by;
+        const newInspired = fm.inspired_by;
+        if (oldInspired !== newInspired) {
+          if (newInspired) this.get(newInspired);
+          if (oldInspired) {
+            try {
+              const oldParent = this.get(oldInspired);
+              this.assertCanWriteReciprocal(actor, oldParent);
+              changes.push({
+                path: oldParent.path,
+                content: removeReciprocalLink(oldParent, "inspired", fm.id),
+              });
+            } catch (e) {
+              if (e instanceof GateError && e.code === "not_owner") throw e;
+              /* parent may be gone */
+            }
+          }
+          if (newInspired) {
+            const parent = this.get(newInspired);
+            this.assertCanWriteReciprocal(actor, parent);
+            changes.push({
+              path: parent.path,
+              content: appendReciprocalLink(parent, "inspired", fm.id),
+            });
+          }
+        }
+
+        const path = doc.path;
+        const rendered = renderPiece(fm, body);
+        const trailer = this.filesignTrailer(
+          actor,
+          input.filesign,
+          input.signingRequest,
+          base_sha,
+          input.signingRoditId,
+        );
+        changes.push({ path, content: rendered });
+        return {
+          changes,
+          message: `patch ${fm.id}`,
+          trailer,
+          result: { doc, fm },
+        };
+      },
     );
-    changes.push({ path, content: rendered });
-    const sha = this.commitChanges(
-      changes,
-      `patch ${fm.id}`,
-      actor,
-      base_sha,
-      trailer,
-    );
-    const updated = parsePiece(path, this.readRequired(path));
+    const { doc, fm } = patchOut;
+    const updated = parsePiece(doc.path, this.readRequired(doc.path));
     // I1 matrix: takeover via PATCH — the FORMER owner keeps the thread
     // (same guarantee as claim; takeover notification is contractual).
     // Fires on operator-override handovers too (that IS the handover path).
@@ -2377,104 +2658,105 @@ export class AtelierService {
     const eventType: FireableEventType = type;
 
     const shaIn = this.requireBaseSha(base_sha);
-    this.store.syncAndCheck(shaIn);
     this.assertActors(actor);
+    // Phase 2: read + validate inside the single critical section.
+    const { sha, result: eventOut } = this.commitViaLock(shaIn, actor, () => {
+      const doc = this.get(id);
+      this.checkContentFreshness(doc, if_match);
 
-    const doc = this.get(id);
-    this.checkContentFreshness(doc, if_match);
+      if (eventType === "unsatisfactory") {
+        // Baton holder: the allowlisted actor resolved from the freeform
+        // `beneficiary` ("Nickname (actorId)") — they receive Success outcomes
+        // for the outcome even when the owner has moved on.
+        const beneficiaryActor = resolveBeneficiaryActor(
+          doc.frontmatter.beneficiary,
+          this.opts.auth,
+        );
+        assertCanAct(
+          actor,
+          doc,
+          "event_unsatisfactory",
+          beneficiaryActor ? [beneficiaryActor] : [],
+        );
+      } else {
+        assertCanAct(actor, doc, "event_owner");
+      }
+      assertWorkEventTransition(eventType, doc.frontmatter);
 
-    if (eventType === "unsatisfactory") {
-      // Baton holder: the allowlisted actor resolved from the freeform
-      // `beneficiary` ("Nickname (actorId)") — they receive Success outcomes
-      // for the outcome even when the owner has moved on.
-      const beneficiaryActor = resolveBeneficiaryActor(
-        doc.frontmatter.beneficiary,
-        this.opts.auth,
-      );
-      assertCanAct(
+      const fm: Frontmatter = {
+        ...doc.frontmatter,
+        rodit_id: this.stableRoditId(doc.frontmatter),
+        events: [...doc.frontmatter.events],
+      };
+      const ev: AtelierEvent = {
+        at: new Date().toISOString(),
+        by: actor,
+        type: eventType,
+      };
+
+      const changes: { path: string; content: string }[] = [];
+
+      switch (eventType) {
+        case "complete":
+          fm.status = "Closed";
+          fm.close_reason = "Success";
+          break;
+        case "abandon":
+          fm.status = "Closed";
+          fm.close_reason = "Abandoned";
+          break;
+        case "duplicate":
+          if (!duplicate_of) {
+            throw new GateError(
+              "duplicate_of_required",
+              "duplicate requires duplicate_of id",
+            );
+          }
+          this.get(duplicate_of);
+          fm.status = "Closed";
+          fm.close_reason = "Duplicated";
+          fm.duplicate_of = duplicate_of;
+          ev.duplicate_of = duplicate_of;
+          {
+            const target = this.get(duplicate_of);
+            this.assertCanWriteReciprocal(actor, target);
+            changes.push({
+              path: target.path,
+              content: appendReciprocalLink(target, "duplicated_by", fm.id),
+            });
+          }
+          break;
+        case "communicate":
+          fm.status = "Closed";
+          fm.close_reason = "Authoritative";
+          if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
+          break;
+        case "unsatisfactory":
+          fm.status = "Open";
+          fm.close_reason = null;
+          break;
+      }
+
+      fm.events.push(ev);
+      assertAntiZombie(fm);
+
+      this.assertRenderable(fm, doc.body);
+      const trailer = this.filesignTrailer(
         actor,
-        doc,
-        "event_unsatisfactory",
-        beneficiaryActor ? [beneficiaryActor] : [],
+        signing?.filesign,
+        signing?.request,
+        shaIn,
+        signing?.signingRoditId,
       );
-    } else {
-      assertCanAct(actor, doc, "event_owner");
-    }
-    assertWorkEventTransition(eventType, doc.frontmatter);
-
-    const fm: Frontmatter = {
-      ...doc.frontmatter,
-      rodit_id: this.stableRoditId(doc.frontmatter),
-      events: [...doc.frontmatter.events],
-    };
-    const ev: AtelierEvent = {
-      at: new Date().toISOString(),
-      by: actor,
-      type: eventType,
-    };
-
-    const changes: { path: string; content: string }[] = [];
-
-    switch (eventType) {
-      case "complete":
-        fm.status = "Closed";
-        fm.close_reason = "Success";
-        break;
-      case "abandon":
-        fm.status = "Closed";
-        fm.close_reason = "Abandoned";
-        break;
-      case "duplicate":
-        if (!duplicate_of) {
-          throw new GateError(
-            "duplicate_of_required",
-            "duplicate requires duplicate_of id",
-          );
-        }
-        this.get(duplicate_of);
-        fm.status = "Closed";
-        fm.close_reason = "Duplicated";
-        fm.duplicate_of = duplicate_of;
-        ev.duplicate_of = duplicate_of;
-        {
-          const target = this.get(duplicate_of);
-          this.assertCanWriteReciprocal(actor, target);
-          changes.push({
-            path: target.path,
-            content: appendReciprocalLink(target, "duplicated_by", fm.id),
-          });
-        }
-        break;
-      case "communicate":
-        fm.status = "Closed";
-        fm.close_reason = "Authoritative";
-        if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
-        break;
-      case "unsatisfactory":
-        fm.status = "Open";
-        fm.close_reason = null;
-        break;
-    }
-
-    fm.events.push(ev);
-    assertAntiZombie(fm);
-
-    this.assertRenderable(fm, doc.body);
-    const trailer = this.filesignTrailer(
-      actor,
-      signing?.filesign,
-      signing?.request,
-      shaIn,
-      signing?.signingRoditId,
-    );
-    changes.push({ path: doc.path, content: renderPiece(fm, doc.body) });
-    const sha = this.commitChanges(
-      changes,
-      `event ${eventType} ${id}`,
-      actor,
-      shaIn,
-      trailer,
-    );
+      changes.push({ path: doc.path, content: renderPiece(fm, doc.body) });
+      return {
+        changes,
+        message: `event ${eventType} ${id}`,
+        trailer,
+        result: { doc },
+      };
+    });
+    const doc = eventOut.doc;
     const updated = parsePiece(doc.path, this.readRequired(doc.path));
     if (eventType === "complete" || eventType === "communicate") {
       this.autoSubscribeBeneficiary(

@@ -51,6 +51,23 @@ export interface RepoStore {
     /** Optional extra trailer line appended after the Actor trailer (e.g. Filesign). */
     trailer?: string,
   ): string;
+  /**
+   * Single critical section for gate mutations: sync → CAS-check →
+   * `fn` reads state + validates + returns changes → write → commit, all
+   * under ONE lock acquisition. Validation runs on post-sync state under
+   * the lock (no stale-read window between the CAS check and the commit).
+   * `fn` must be synchronous and store-only.
+   */
+  commitUnderLock<T>(
+    baseSha: string | undefined,
+    actor: string,
+    fn: (store: RepoStore) => {
+      changes: FileChange[];
+      message: string;
+      trailer?: string;
+      result: T;
+    },
+  ): { sha: string; result: T };
   /** Bounded path history from git log (newest first). */
   pathHistory(relPath: string, limit?: number): HistoryEntry[];
   /**

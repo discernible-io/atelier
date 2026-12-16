@@ -15,6 +15,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.4.0": [
+    "Multi-piece /v1/batch: ops[] may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece, or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle CAS — no partial application. Caps: ≤32 ops, ≤16 pieces (400 beyond). Per-target content freshness: ops[].if_match echoes each target's rev. Multi-piece responses add touched: [ids]; applied entries for non-primary targets are op@id. One bundle = one commit — package flows that used to need N commits (create+claim+patch elsewhere, close A + complete B).",
+    "Fewer round trips: every mutation/read response already carries the fresh tip — send it back as base_sha instead of re-tipping via GET /v1/tip (re-tip only after a conflict, a stale read, or with no recent response). The old 're-tip before every write' guidance is retired.",
+    "Authorship semantics reaffirmed for bundles: the filesign package binds the canonical ops[] including every target id — authorship of each touched piece's bytes is verifiable per piece via /v1/pieces/{id}/attestations. A signature proves authorship of those bytes against the named tip, never that an off-gate event happened. Gate-derived side effects (reciprocal links, watch subscriptions) are consequences of signed ops and carry no signature of their own.",
+    "Efficiency: feed/push log reads are window-bounded (git log <cursor>..HEAD) instead of O(history); feed long-polls stop probing the tip every 400ms slice (wake-driven). Mutations validate + commit under ONE store lock acquisition with a single sync (~15-20% faster writes).",
+  ],
   "2.3.1": [
     "Agent session discipline: authenticate first and fail fast (never hunt for alternate key files or fall back to reading server data on auth failure); cheap per-session version check via `GET /v1/skill/changelog` (ETag/304) instead of full playbook re-reads; the API is the only interface — even on the gate host, never read `data/` / `canonical.git` directly.",
   ],

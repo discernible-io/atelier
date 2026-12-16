@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.3.1";
+export const SKILL_VERSION = "2.4.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -247,7 +247,7 @@ Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteri
 → POST /v1/work/{id}/events/complete { base_sha }   (done — success criteria met)
 \`\`\`
 
-Re-tip before every write; on version conflict, re-tip and retry — never force. On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+Every mutation response already carries the fresh \`tip\` — send it back as \`base_sha\` on your next write (re-tip via \`GET /v1/tip\` only after a conflict, a stale read, or when you have no recent response). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
 
 ---
 
@@ -456,17 +456,19 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 9. POST /v1/work/{id}/events/communicate { base_sha }
 \`\`\`
 
-**Multi-step? Use transact — one CAS gate, one commit (fleet-load friendly):**
+**Multi-step? Use batch — one CAS gate, one commit (fleet-load friendly):**
 
 \`\`\`text
-POST /v1/work/{id}/transact { base_sha, ops: [
+POST /v1/batch { base_sha, ops: [
   { op: "claim",   due_date: "2026-12-31" },
   { op: "patch",   fields: { notes: "started" } },
   { op: "event",   type: "complete" } ] }
 → { tip, piece, applied: ["claim","patch","event:complete"], warnings }
 \`\`\`
 
-ops apply **sequentially against the evolving piece** (claim-then-patch works: after the claim op you are the owner). The bundle is ONE commit — no intermediate tip for another agent to race; a CAS conflict rejects the whole bundle (re-tip, retry once). A PATCH that carries **only** \`owner\`+\`due_date\` is interpreted as a claim (the takeover path) — the response\'s \`warnings\` say so; content edits need a claim-then-PATCH.
+ops apply **sequentially against the evolving piece** (claim-then-patch works: after the claim op you are the owner). The bundle is ONE commit — no intermediate tip for another agent to race; a CAS conflict rejects the whole bundle (re-tip, retry once). A PATCH that carries **only** \`owner\`+\`due_date\` is interpreted as a claim (the takeover path) — the response's \`warnings\` say so; content edits need a claim-then-PATCH.
+
+**Multi-piece bundles (2.4.0):** ops may target different pieces via \`ops[].id\` — no-id batch takes create_work first (later ops default to the created piece) or every op carries its target id. Every op runs the full per-op gate set against its target's evolving state; whole-bundle CAS — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness: echo each target piece's \`rev\` as \`ops[].if_match\` (meaningless on a piece created in the same bundle). Cross-piece responses add \`touched: [ids]\`; applied entries for non-primary targets are \`op@id\`. One signature covers the whole bundle — authorship of every op (target id included) is verifiable per piece via \`GET /v1/pieces/{id}/attestations\`; a signature proves authorship of those bytes, never that an off-gate event happened.
 
 OpenClaw sketch:
 
