@@ -159,7 +159,6 @@ export type AuthzAction =
   | "edit"
   | "event_owner"
   | "event_unsatisfactory"
-  | "notes_append"
   | "edit_beneficiary_unowned";
 
 /**
@@ -194,15 +193,13 @@ export function assertCanAct(
     );
   }
 
-  if (action === "notes_append" || action === "edit_beneficiary_unowned") {
-    // Team-member carve-out: append notes, or set/clear beneficiary on
+  if (action === "edit_beneficiary_unowned") {
+    // Team-member carve-out: set/clear beneficiary on
     // unowned Open pieces (content edits stay owner-gated).
     if (actor === owner || allow.includes(actor)) return;
     throw new GateError(
       "not_owner",
-      action === "notes_append"
-        ? "notes_append: only the owner or team members may append to an Open piece (join the team first; system team atelier is exempt)"
-        : "beneficiary on unowned Open pieces: only team members may set or clear it (join the team first; system team atelier is exempt)",
+      "beneficiary on unowned Open pieces: only team members may set or clear it (join the team first; system team atelier is exempt)",
       403,
     );
   }

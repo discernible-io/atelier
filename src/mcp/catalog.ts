@@ -105,7 +105,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "batch",
     http: "POST /v1/batch",
     description:
-      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event|notes_append applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]",
+      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]",
   },
   {
     name: "feed",

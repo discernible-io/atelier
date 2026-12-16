@@ -621,13 +621,7 @@ async function main() {
     {
       ops: z.array(
         z.object({
-          op: z.enum([
-            "create_work",
-            "claim",
-            "patch",
-            "event",
-            "notes_append",
-          ]),
+          op: z.enum(["create_work", "claim", "patch", "event"]),
           due_date: z.string().optional(),
           time: z.string().nullable().optional(),
           type: z

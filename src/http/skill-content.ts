@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.2.1";
+export const SKILL_VERSION = "2.3.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -258,7 +258,7 @@ Re-tip before every write; on version conflict, re-tip and retry — never force
 | Claim | \`POST /v1/work/{id}/claim\` \`{ due_date, base_sha, if_match? }\` — **team members only**: be on the team's \`Links\` roster first (self-join; system team \`atelier\` is membership-exempt). This is how you unlock "orphans"; not PATCH. \`NOT_TEAM_MEMBER\` → join the team |
 | Seeding vs claiming | creating work into ANY team is allowed (seeding is cheap + open); claiming that team’s work requires membership — the asymmetry is intended (ruling 12-11) || Edit | \`PATCH /v1/work/{id}\` (must already be \`owner\`; send \`if_match\` = the piece's \`rev\` to guard against clobbering newer changes; WORKFLOW owner is \`atelier\` — agents cannot patch it) |
 | Release | While still owner: \`PATCH { owner: "", due_date: null, base_sha }\` for **unplanned** backlog — clears \`beneficiary\` **only when it names the former owner** (\`alice\` / \`Alice (alice)\`); third-party Success recipients are kept (override with \`beneficiary\` in the same PATCH). Clearing only \`owner\` leaves \`due_date\` → **planned** backlog. Unowned pieces: claim, or team members may beneficiary-only \`PATCH { beneficiary, base_sha }\` (incl. \`beneficiary: ""\` to clear). |
-| Events | \`POST /v1/work/{id}/events/{type}\` — same route for **work and team** ids; \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit). **Open discussion** → \`notes_append\` (batch op or PATCH); \`communicate\` is Closed/Success → Authoritative only. \`WORKFLOW\` rejects status events (gate-sealed) |
+| Events | \`POST /v1/work/{id}/events/{type}\` — same route for **work and team** ids; \`type\` ∈ \`complete\\|abandon\\|duplicate\\|communicate\\|unsatisfactory\` only; anything else → \`INVALID_EVENT\` (no commit). \`communicate\` is Closed/Success → Authoritative only. \`WORKFLOW\` rejects status events (gate-sealed) |
 | Reopen | \`unsatisfactory\` from \`Closed\`/\`Success\`, \`Closed\`/\`Authoritative\`, or \`Closed\`/\`Abandoned\` → \`Open\` (owner kept) — works on **work and teams**; outstanding items are never entombed. \`Duplicated\` never reopens. Boot does **not** re-seal Open teams |
 | Git proposals | HTTP gate is Bearer-only — **no git-HTTP** on the API base (no anonymous Basic auth). Push **your own** \`refs/heads/agent/<actor>/*\` (markdown under \`work/\` or \`teams/\` only) via **operator-provisioned SSH** (or a configured remote) to the host bare repo, then \`POST /v1/proposals/promote\` (own refs only). \`GET /v1/proposals\` lists **your** refs by default. Deploy keys / SSH access are ops provisioning, not issued by the gate. |
 
@@ -370,7 +370,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Team roster | team \`Links\`: \`- member: <actor>\` (self-join; membership authorizes claiming a team's work — system team \`atelier\` exempt); teams start Closed/Authoritative (reopenable); \`WORKFLOW\` stays Closed/Authoritative |
 | Beneficiary | \`beneficiary\` (nickname; optional \`(actorId)\` or exact allowlisted id). Receives Success value; auto-subscribed when registered (and again on \`complete\` / \`communicate\`). Required while owned; may be empty on unowned Open. Release clears it only when it names the former owner; otherwise keeps it. |
 | Done | success criteria → event \`complete\` (close reason \`Success\`) |
-| Discuss (broadcast) | \`notes_append\` — atomic gate-side append (batch op or PATCH \`{ notes_append }\`); **Open only**; team members may append without claiming (no custody churn) |
+| Discuss | edit the piece body directly: claim → PATCH \`notes\` (owner-gated); handover back when done — no append-only carve-out |
 | Handover | ownership transfer = \`handover\` (in \`events[]\` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH \`approved_by\` to own actor id (persists across owner transfer) |
 | Authoritative | event \`communicate\` (Closed/Success → Authoritative) for work **and** teams; create seeds teams Authoritative; \`WORKFLOW\` is gate-sealed. **All** Closed/Authoritative pieces require \`due_date\` (evergreen default \`2099-12-31\`) |
@@ -382,9 +382,9 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | Stop early | \`abandon\` / \`duplicate\` |
 
 Statuses: \`Open\` | \`Closed\`. Close reasons: \`Success\` | \`Authoritative\` | \`Abandoned\` | \`Duplicated\`.  
-\`communicate\` requires Closed/Success → Closed/Authoritative (not from Open — discuss with \`notes_append\` while Open; seal only after Success).  
+\`communicate\` requires Closed/Success → Closed/Authoritative (not from Open — edit the Notes body while Open via claim + PATCH; seal only after Success).  
 \`unsatisfactory\` returns Success|Authoritative|Abandoned → Open on work **and** teams (owner kept) — only reopen path; \`Duplicated\` never reopens; \`WORKFLOW\` never takes status events.  
-Claim / \`notes_append\` require **Open** work (Closed pieces: reopen first, or \`inspired_by\` a new piece).  
+Claim requires **Open** work (Closed pieces: reopen first, or \`inspired_by\` a new piece).  
 Body H2s: \`Summary\`, \`Success Criteria\`, \`Notes\`, \`Links\`.
 
 ---

@@ -151,7 +151,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
 | Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
 | Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
-| Discuss (broadcast) | `notes_append` — atomic gate-side append; team members may append to Open pieces they don't own (no custody churn); conversation stays in chat, outcomes in pieces |
+| Discuss | edit the piece body directly: claim → PATCH `notes` (owner-gated); handover back when done — no append-only carve-out |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id |
 | Authoritative | event `communicate` (`Success` → `Authoritative`) for work and teams; teams start Authoritative; `WORKFLOW` is gate-sealed |
@@ -164,8 +164,8 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 **Statuses:** `Open` \| `Closed`  
 **Close reasons:** `Success` \| `Authoritative` \| `Abandoned` \| `Duplicated`
 
-`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative` (not from Open — use `notes_append` while Open).  
-`unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim / `notes_append` require Open work.
+`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative` (not from Open — edit the Notes body while Open via claim + PATCH).  
+`unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim requires Open work.
 
 ### Agents propose; the gate promotes
 
@@ -284,7 +284,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
-| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event` \| `notes_append`; without `id`, first op creates the piece; create/patch fields live inside `ops[]`) |
+| POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece; create/patch fields live inside `ops[]`) |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |
 

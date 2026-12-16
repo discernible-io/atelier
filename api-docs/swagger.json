@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.2.1",
+    "version": "2.3.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -88,7 +88,7 @@
       {
         "name": "batch",
         "http": "POST /v1/batch",
-        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event|notes_append applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]"
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against evolving state; without id the first op must be create_work (later ops apply to the created piece); whole-bundle version check — no partial application. Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[]"
       },
       {
         "name": "feed",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -466,10 +466,6 @@
               "type": "string"
             },
             "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
-          },
-          "notes_append": {
-            "type": "string",
-            "description": "N6/#24: atomic gate-side append to Notes — team members may append to OPEN pieces they do not own (no custody churn); conversation stays in chat, outcomes in pieces. Append-only: cannot be combined with other fields"
           },
           "confirm_empty": {
             "type": "boolean",
@@ -984,7 +980,9 @@
             "name": "If-None-Match",
             "in": "header",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Prior ETag — 304 when changelog unchanged"
           }
         ],
@@ -2110,13 +2108,7 @@
                       "properties": {
                         "op": {
                           "type": "string",
-                          "enum": [
-                            "create_work",
-                            "claim",
-                            "patch",
-                            "event",
-                            "notes_append"
-                          ]
+                          "enum": ["create_work", "claim", "patch", "event"]
                         },
                         "due_date": {
                           "type": "string"
@@ -2141,10 +2133,6 @@
                         "fields": {
                           "type": "object",
                           "description": "create_work: { beneficiary, team?, summary, success_criteria, ... } — flat op-level keys also accepted (fields wins on conflict); patch: same keys as PATCH /v1/work/{id}. Unknown keys rejected: 400 INVALID_FIELD (sending `user` → teaching rename to beneficiary)"
-                        },
-                        "text": {
-                          "type": "string",
-                          "description": "notes_append op: the appended text (gate-appended atomically; team members may append to OPEN pieces they do not own)"
                         }
                       }
                     }

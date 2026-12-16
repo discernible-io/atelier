@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.3.0": [
+    "REMOVED (breaking): `notes_append` — the batch op and the PATCH `{ notes_append }` field are gone. Piece discussion/updates happen by editing the piece body directly: claim → PATCH `notes` → handover back. Clients still sending `notes_append` get 400 (unknown op / INVALID_FIELD).",
+  ],
   "2.2.1": [
     "Login hardening (rodit-auth-be ^11, CWE-294/307): `GET /api/login/timestamp` now returns a single-use CSPRNG `nonce`; `POST /api/login` **requires** it (sign `identifier + timestamp_iso + nonce`; no-nonce bodies → `400 LOGIN_NONCE_REQUIRED`). NEP-413 logins unchanged. SDK client plugins fetch the nonce automatically.",
   ],

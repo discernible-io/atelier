@@ -203,10 +203,9 @@ sc
   assert.equal(parsed.frontmatter.close_reason, "Success");
 });
 
-test("notes_append: team member may append to a foreign OPEN piece; closed rejected", async () => {
+test("notes_append removed: batch op rejected as unknown; PATCH field ignored (2.3.0)", async () => {
   freshRoot();
   const { service } = setup();
-  // Team with roster: alice + carol (bob NOT a member).
   const team = service.createTeam("alice", {
     name: "appenders",
     beneficiary: "alice",
@@ -215,7 +214,6 @@ test("notes_append: team member may append to a foreign OPEN piece; closed rejec
     base_sha: service.tip(),
   });
   const teamId = team.doc.frontmatter.id;
-  service.joinTeam("carol", teamId, service.tip());
   const w = service.createWork("alice", {
     beneficiary: "alice",
     team: teamId,
@@ -225,42 +223,29 @@ test("notes_append: team member may append to a foreign OPEN piece; closed rejec
   });
   const id = w.doc.frontmatter.id;
 
-  // carol (member, NOT owner) appends.
-  const out = service.transact(
-    "carol",
+  // Batch op removed → unknown op.
+  assert.throws(
+    () =>
+      service.transact(
+        "carol",
+        id,
+        [{ op: "notes_append", text: "carol's finding" }],
+        service.tip(),
+      ),
+    (e: Error) => e.message.includes("unknown op: notes_append"),
+  );
+
+  // PATCH field removed from the input type → ignored at service level
+  // (the HTTP layer reports it in ignored[]; batch ops reject unknown keys).
+  // Unowned pieces still reject patching outright (claim first).
+  service.claim("alice", id, "2099-12-31", service.tip());
+  const out = service.patch("alice", {
     id,
-    [{ op: "notes_append", text: "carol's finding — does this affect you?" }],
-    service.tip(),
-  );
-  assert.deepEqual(out.applied, ["notes_append"]);
-  assert.ok(out.doc.body.notes.includes("carol's finding"));
-  assert.equal(out.doc.frontmatter.owner, ""); // no custody churn (piece unowned, stays so)
-
-  // bob (not a member) → rejected.
-  assert.throws(
-    () =>
-      service.transact(
-        "bob",
-        id,
-        [{ op: "notes_append", text: "drive-by" }],
-        service.tip(),
-      ),
-    (e: Error) => e.message.includes("only the owner or team members"),
-  );
-
-  // Closed piece → rejected (reopen first).
-  service.claim("alice", id, "2099-01-01", service.tip());
-  service.event("alice", id, "complete", service.tip());
-  assert.throws(
-    () =>
-      service.transact(
-        "alice",
-        id,
-        [{ op: "notes_append", text: "too late" }],
-        service.tip(),
-      ),
-    (e: Error) => e.message.includes("requires an Open piece"),
-  );
+    base_sha: service.tip(),
+    notes_append: "drive-by",
+  } as never);
+  assert.ok(!out.doc.body.notes.includes("drive-by"));
+  assert.equal(out.doc.body.notes, w.doc.body.notes);
 });
 
 test("empty-read wipe guard: emptying non-empty Notes requires confirm_empty", () => {
