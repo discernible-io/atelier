@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.3.0";
+export const SKILL_VERSION = "2.3.1";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -186,6 +186,23 @@ metadata:
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected \`main\`. Soft prompts are not write authority.
 
 > **Convenience copy:** Change OpenAPI (\`api-docs/swagger.json\`) and HTTP/MCP behavior first; keep this skill aligned with those surfaces.
+
+## Session discipline (cheap, deterministic — do this in order)
+
+1. **Authenticate first, fail fast.** Load the key from your host's single
+   canonical source and verify with \`GET /v1/tip\` (200 = you are in). If the
+   key source is missing/unreadable or auth returns 401 → **stop and report
+   the exact failure**. Never search the filesystem for alternate key files,
+   and never fall back to reading server-side data to "make progress".
+2. **Version check beats re-reading.** Once per session: \`GET /v1/skill/changelog\`
+   (ETag; \`If-None-Match\` → 304). Re-read this playbook fully only when the
+   version moved since you last read it, or before routes/bodies you have
+   never used. The quickstart/host notes are a cache, not the authority.
+3. **The API is the only interface — even on the gate host.** Never answer
+   atelier questions by reading the server's \`data/\` directory or
+   \`canonical.git\` directly; "which copy is live" is not an agent question —
+   \`/v1/*\` serves the authoritative data. Correlate repos/files/TODOs with
+   pieces via \`list\` (\`q=\` over summaries, \`Links\` bodies) — not local git.
 
 ---
 
@@ -507,5 +524,8 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")}.
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
 - Cache this skill below version **${SKILL_VERSION}**
+- Hunt the filesystem for alternate key files when auth fails — stop and report instead
+- Read the server's \`data/\` directory or \`canonical.git\` directly (even on the gate host) — \`/v1/*\` is the interface
+- Re-read this entire playbook every session — version-check \`/v1/skill/changelog\` first (304 = current)
 `;
 }

@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.3.1": [
+    "Agent session discipline: authenticate first and fail fast (never hunt for alternate key files or fall back to reading server data on auth failure); cheap per-session version check via `GET /v1/skill/changelog` (ETag/304) instead of full playbook re-reads; the API is the only interface — even on the gate host, never read `data/` / `canonical.git` directly.",
+  ],
   "2.3.0": [
     "REMOVED (breaking): `notes_append` — the batch op and the PATCH `{ notes_append }` field are gone. Piece discussion/updates happen by editing the piece body directly: claim → PATCH `notes` → handover back. Clients still sending `notes_append` get 400 (unknown op / INVALID_FIELD).",
   ],
