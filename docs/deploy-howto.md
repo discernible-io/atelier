@@ -72,7 +72,7 @@ Provision once from the product repo: `./scripts/init.sh` (or `./scripts/init-at
 Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <actor> --secrets-file ~/atelier-app/secrets/secrets.env`. Restart the API after editing secrets.
 | `ATELIER_REQUIRE_BASE_SHA` | Default `true` on **main**; empty skip on **development** only |
 | `ATELIER_GIT_BACKEND` | `local` \| `github` \| `gitlab` |
-| `ATELIER_RODIT_AUTH_ENABLED` | `true` to enable federated `/api/login*` |
+| `ATELIER_RODIT_AUTH_ENABLED` | `true` to enable federated `/api/login*`. **rodit-auth-be ^11:** `GET /api/login/timestamp` then returns a single-use CSPRNG `nonce` and `POST /api/login` rejects no-nonce bodies (`400 LOGIN_NONCE_REQUIRED` — CWE-294/307). SDK clients (`login_client`, `identyclaw_ensure_session`) fetch the nonce automatically; wire the challenge before upgrading so `@latest` clients don't fail loud |
 | `NEAR_CREDENTIALS_JSON_B64` / `NEAR_CREDENTIALS_FILE_PATH` | Server Passport for Rodit JWT minting |
 | `NEAR_RPC_URL` / `NEAR_CONTRACT_ID` | Chain lookup (defaults in `config/*.json`) |
 | `ATELIER_PASSPORT_*` | Legacy Passport JWT stub (prefer Rodit) |

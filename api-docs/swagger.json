@@ -1003,9 +1003,10 @@
         "security": [],
         "x-access-level": "public",
         "summary": "Login challenge timestamp for Ed25519 signing",
+        "description": "Returns { timestamp, timestamp_iso, nonce, requestId }. Bind the single-use `nonce` into the signature (identifier + timestamp_iso + nonce) and send it in the POST /api/login body — mandatory since rodit-auth-be 11.0.0.",
         "responses": {
           "200": {
-            "description": "{ timestamp, timestamp_iso, requestId }"
+            "description": "{ timestamp, timestamp_iso, nonce, requestId }"
           }
         }
       }
@@ -1015,6 +1016,7 @@
         "security": [],
         "x-access-level": "public",
         "summary": "Federated peer login (Ed25519 challenge or NEP-413). Returns atelier-scoped jwt_token.",
+        "description": "Ed25519 challenge logins MUST carry `nonce` from GET /api/login/timestamp (sign identifier + timestamp_iso + nonce). No-nonce bodies are rejected 400 LOGIN_NONCE_REQUIRED (rodit-auth-be 11.0.0, CWE-294/307). NEP-413 bodies are exempt — their nonce field is the NEP-413 protocol field.",
         "responses": {
           "200": {
             "description": "{ jwt_token, roditid, requestId }"

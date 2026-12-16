@@ -13,6 +13,8 @@ import { AtelierService } from "../src/service.js";
 let tmp: string;
 let server: Server;
 let base: string;
+let service: AtelierService;
+let auth: ReturnType<typeof authConfigFromParts>;
 const apiKey = "alice-dev-key";
 const peerTokenId = "AbCdEfGhIjKl";
 /** Three-segment JWT shape so dual-bearer middleware routes to Rodit. */
@@ -124,7 +126,7 @@ before(async () => {
     userRoditsRaw: `alice=${peerTokenId}`,
     roditAuthEnabled: true,
   });
-  const service = new AtelierService(store, {
+  service = new AtelierService(store, {
     requireBaseSha: false,
     auth,
     idempotencyDir,
@@ -164,6 +166,37 @@ test("login timestamp returns SDK nonce when the runtime provides one", async ()
   assert.equal(typeof body.timestamp, "number");
   assert.equal(typeof body.timestamp_iso, "string");
   assert.ok(body.requestId);
+});
+
+test("login timestamp falls back to timestamp-only when the SDK lacks the challenge helper", async () => {
+  const runtime = mockRoditRuntime();
+  const { createLoginTimestampChallenge: _omit, ...legacySdk } = runtime.sdk;
+  const app = createApp(service, auth, {
+    rodit: { ...runtime, sdk: legacySdk },
+  });
+  await new Promise<void>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve());
+    s.on("listening", () => {
+      const addr = s.address();
+      if (!addr || typeof addr === "string") throw new Error("no addr");
+      void (async () => {
+        try {
+          const res = await fetch(
+            `http://127.0.0.1:${addr.port}/api/login/timestamp`,
+          );
+          assert.equal(res.status, 200);
+          const body = await res.json();
+          assert.equal(typeof body.timestamp, "number");
+          assert.equal(typeof body.timestamp_iso, "string");
+          assert.equal(body.nonce, undefined);
+          assert.ok(body.requestId);
+        } finally {
+          s.close();
+          resolve();
+        }
+      })();
+    });
+  });
 });
 
 test("POST /api/login returns jwt without Bearer", async () => {
