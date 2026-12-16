@@ -44,7 +44,8 @@ afterEach(() => {
 });
 
 function freshRoot() {
-  if (!tmpRoot) tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "dueempty-root-"));
+  if (!tmpRoot)
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "dueempty-root-"));
 }
 
 test("patch clears time with empty string; due_date stays guarded by anti-zombie", () => {
@@ -174,10 +175,7 @@ test("claim still requires a real due_date (empty string rejected)", () => {
     service.claim("alice", work.doc.frontmatter.id, "", service.tip());
     assert.fail("expected rejection");
   } catch (e) {
-    assert.ok(
-      e instanceof GateError,
-      `expected GateError, got ${String(e)}`,
-    );
+    assert.ok(e instanceof GateError, `expected GateError, got ${String(e)}`);
     assert.ok(
       ["invalid_due_date", "due_date_required_when_owned"].includes(
         (e as GateError).code,
