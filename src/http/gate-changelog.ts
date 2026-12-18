@@ -15,6 +15,13 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.9.0": [
+    "I-1 scope, the queryable half: list `?scope=<value>` exact filter (joins 2.6.0 `scope_set`), and feed event envelopes carry the piece's `scope` tag (null when unscoped) for exact client-side stream filtering. Watches-by-scope is DESIGN-TIER (deferred): filter the feed instead. Field semantics untouched (whole-field replace, backtick-empty-string clears).",
+    "I-3/I-5: `POST /v1/teams/{id}/events/{type}` now exists (same handler as the work events route; teams take status events since 1.9.11; born Closed/Authoritative - reopen via unsatisfactory first), AND no unmatched API route ever returns Express HTML again - every 404 is the standard JSON error envelope with requestId.",
+    "I-6: `GET /api/login/timestamp` responses carry a `hint` field restating the signing recipe (identifier + timestamp_iso + nonce, Ed25519 base64url) at the point of use.",
+    "Feed health `?deep=1`: lifts the walk to full history (walk_cap 5000) for on-demand/cron audits - the default window stays fast and honestly names what it proves (liveness, not deep integrity; the CI gate test keeps the full-depth equality).",
+    "Skill: Closed-target citations documented (citation succeeds, target gains no back-ref, lineage rides the citing piece); list-query table updated to the 2.8.0 unified `q=`; feed self-check row added.",
+  ],
   "2.8.3": [
     "History rows now carry `attested` (fruit-femur-flag round 3, Hermes): GET /v1/pieces/{id}/history commits[] and /v1/history omit the flag the feed events have, so a signed create looked unattested in history while the feed said attested. Same derivation both projections - the commit body carries a `Filesign:` trailer; cryptographic verification stays on /v1/pieces/{id}/attestations (attested=false rows are unsigned; verified=true rows are sound). Cookbook: signed request conflicts need a RE-SIGN per attempt, not just a fresh tip - the envelope addressee binds atelier:<base_sha> (CAS conflict recovery section updated).",
   ],

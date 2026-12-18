@@ -317,10 +317,7 @@ const DEFAULT_STALE_CLAIM_DAYS = 14;
 
 type HistoryTouch = { at: string; actor?: string };
 
-function lastOwnerActivityMs(
-  fm: Frontmatter,
-  history: HistoryTouch[],
-): number {
+function lastOwnerActivityMs(fm: Frontmatter, history: HistoryTouch[]): number {
   if (!fm.owner) return 0;
   let max = 0;
   for (const e of fm.events) {

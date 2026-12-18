@@ -1405,10 +1405,7 @@ export class AtelierService {
     // through to the CAS check and produce a misleading 409 "you expected
     // 12345, latest is ..." — sending clients into a retry loop for what is
     // a request-shape error. Reject at the shape boundary instead.
-    if (
-      sha &&
-      (typeof sha !== "string" || !/^[0-9a-f]{7,40}$/.test(sha))
-    ) {
+    if (sha && (typeof sha !== "string" || !/^[0-9a-f]{7,40}$/.test(sha))) {
       throw new GateError(
         "invalid_field",
         `base_sha / expected_version must be a sha string (7..40 hex chars, from GET /v1/tip); got ${typeof sha} ${JSON.stringify(sha)}`,

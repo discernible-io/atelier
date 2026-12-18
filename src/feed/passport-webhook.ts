@@ -47,9 +47,7 @@ function loadNearRpcTokenLookup(): NearRpcLookup | null {
   }
 }
 
-type PassportWebhookLookup = (
-  actor: string,
-) => Promise<string | undefined>;
+type PassportWebhookLookup = (actor: string) => Promise<string | undefined>;
 
 /**
  * Cached passport webhook URL resolver. Returns a full https URL or undefined.

@@ -147,6 +147,9 @@ export function createLoginRouter(
           timestamp: c.timestamp,
           timestamp_iso: c.timestamp_iso,
           nonce: c.nonce,
+          // I-6: the canonical string at the point of use — first-attempt
+          // logins stop failing on a guessable payload shape.
+          hint: "sign identifier + timestamp_iso + nonce (Ed25519, base64url) and POST /api/login",
           requestId,
         });
         return;

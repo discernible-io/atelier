@@ -19,7 +19,7 @@ import type { RepoStore } from "../git/types.js";
 import { logger } from "../logging/logger.js";
 import type { FeedWatches } from "../store/watches.js";
 import type { AtelierPiece } from "../types.js";
-import { projectFeed, type FeedProjection, type FeedQuery } from "./project.js";
+import { type FeedProjection, type FeedQuery, projectFeed } from "./project.js";
 
 /** Wake bridge contract (satisfied by FeedCommitWaiters). */
 export type FeedWakeBridge = {

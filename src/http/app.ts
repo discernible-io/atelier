@@ -17,12 +17,14 @@ import {
 import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
 import {
+  FEED_HEALTH_WALK_CAP,
   type FeedScope,
+  MAX_WALK_COMMITS,
   feedHealth,
 } from "../feed/project.js";
-import { feedProjectionWithWait } from "../feed/wait.js";
 import type { FeedProjection } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
+import { feedProjectionWithWait } from "../feed/wait.js";
 import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
@@ -593,7 +595,19 @@ export function createApp(
    * src/feed/project.ts feedHealth(); shared with the MCP feed_health tool.
    */
   app.get("/v1/feed/health", (req, res) => {
-    res.json(feedHealth(service.repo, service.listAll(), actorOf(req)));
+    // ?deep=1 lifts the walk to full depth (the CI-grade equality) for
+    // on-demand audits — cronable. Default stays fast: the recent window
+    // proves the projection is live, not that all of history is intact
+    // (fruit-femur-flag: "healthy only proves the last 100 commits").
+    const deep = req.query.deep === "1" || req.query.deep === "true";
+    res.json(
+      feedHealth(
+        service.repo,
+        service.listAll(),
+        actorOf(req),
+        deep ? MAX_WALK_COMMITS : FEED_HEALTH_WALK_CAP,
+      ),
+    );
   });
 
   app.get("/v1/feed/watches", (req, res) => {
@@ -837,12 +851,19 @@ export function createApp(
     }
   });
 
-  app.post("/v1/work/:id/events/:type", (req, res, next) => {
+  // Teams take the same status events as work (1.9.11) through the SAME
+  // handler (skill: "same route for work and team ids") — registered on both
+  // natural URLs (I-3: agents try /v1/teams/{id}/events/{type} first).
+  const firePieceEvent = (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void => {
     try {
       rejectJunkFields(req);
       const out = service.event(
         actorOf(req),
-        req.params.id,
+        String(req.params.id ?? ""),
         String(req.params.type || ""),
         baseShaOf(req),
         req.body.duplicate_of,
@@ -867,7 +888,9 @@ export function createApp(
     } catch (e) {
       next(e);
     }
-  });
+  };
+  app.post("/v1/work/:id/events/:type", firePieceEvent);
+  app.post("/v1/teams/:id/events/:type", firePieceEvent);
 
   /**
    * Multi-op bundle under ONE CAS gate and ONE commit (wishlist #1):
@@ -977,6 +1000,17 @@ export function createApp(
     } catch (e) {
       next(e);
     }
+  });
+
+  // JSON catch-all 404 (I-3/I-5): no unmatched API route may ever answer with
+  // Express's HTML error page — agents parse the error envelope, not HTML.
+  app.use((req: Request, res: Response) => {
+    sendError(res, {
+      statusCode: 404,
+      requestId: (req as Authed).requestId || ensureRequestId(),
+      code: "NOT_FOUND",
+      message: `no route: ${req.method} ${req.originalUrl ?? req.url ?? ""}`,
+    });
   });
 
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {

@@ -29,11 +29,7 @@ export function parseLinkLines(linksSection: string): ParsedLinkLine[] {
   return out;
 }
 
-function linkLine(
-  relation: LinkRelation,
-  id: string,
-  kind = "work",
-): string {
+function linkLine(relation: LinkRelation, id: string, kind = "work"): string {
   const href = kind === "team" ? `../teams/${id}.md` : `../work/${id}.md`;
   return `- ${relation}: [${id}](${href})`;
 }

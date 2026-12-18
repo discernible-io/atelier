@@ -65,11 +65,14 @@ type FeedEvent = {
   /** True when the commit carries a Filesign signature trailer (verify via
    * GET /v1/pieces/{id}/attestations — any user, offline-first). */
   attested?: boolean;
+  /** Doc scope tag at event time (I-1: exact client-side stream filtering). */
+  scope?: string | null;
 };
 
 export type FeedScope = "mine" | "watched" | "all";
 
-export type FeedProjection = {  // re-exported for feed/wait.ts (the shared wait loop consumer)
+export type FeedProjection = {
+  // re-exported for feed/wait.ts (the shared wait loop consumer)
   /** Oldest → newest. */
   events: FeedEvent[];
   /**
@@ -91,7 +94,7 @@ type FeedScopeState = {
   owned: Set<string>;
 };
 
-const MAX_WALK_COMMITS = 5000;
+export const MAX_WALK_COMMITS = 5000; // re-exported: feed/health deep mode is a named consumer
 
 function feedPieceIdFromPath(path: string): string {
   const base = path.split("/").pop() ?? path;
@@ -361,6 +364,7 @@ export function eventsFromWindow(
         tip: commit.sha,
         changed_fields: changedFields,
         summary: state?.summary ?? "",
+        scope: state?.fm.scope ?? null,
         ...(closeReason !== undefined ? { close_reason: closeReason } : {}),
         ...(unparseable ? { unparseable } : {}),
         ...(commit.message.includes("\nFilesign: ") ? { attested: true } : {}),
@@ -437,7 +441,8 @@ function duePassedEvents(
   return out;
 }
 
-export type FeedQuery = {  // re-exported for feed/wait.ts (the shared wait loop consumer)
+export type FeedQuery = {
+  // re-exported for feed/wait.ts (the shared wait loop consumer)
   sinceSha?: string;
   scope: FeedScope;
   limit: number;
