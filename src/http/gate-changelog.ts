@@ -4,7 +4,7 @@ import { SKILL_VERSION } from "./skill-content.js";
  * @deprecated 1.9.5 — skill changelog lives on WORKFLOW Notes (not a separate
  * non-normative piece). Kept for boot migration / dual-read of old files.
  */
-export const GATE_CHANGELOG_ID = "GATE_CHANGELOG";
+const GATE_CHANGELOG_ID = "GATE_CHANGELOG";
 /** @deprecated 1.9.5 — see GATE_CHANGELOG_ID. */
 export const GATE_CHANGELOG_PATH = "meta/gate-changelog.md";
 
@@ -341,7 +341,7 @@ export function catchUpGateChangelogNotes(
 }
 
 /** Insert a new ### version section before the Current deployed skill version line. */
-export function appendReleaseToNotes(notes: string, version: string): string {
+function appendReleaseToNotes(notes: string, version: string): string {
   const section = [`### ${version}`, "", deltaBullets(version), ""].join("\n");
   const line = `Current deployed skill version: ${version}`;
   if (VERSION_LINE_RE.test(notes)) {

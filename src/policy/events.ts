@@ -9,7 +9,7 @@ import {
 export { assertFireableEventType };
 
 /** Human-readable piece state for error messages. */
-export function docStateLabel(fm: Frontmatter): string {
+function docStateLabel(fm: Frontmatter): string {
   if (fm.status === "Open") return "Open";
   return `Closed/${fm.close_reason ?? "unknown"}`;
 }

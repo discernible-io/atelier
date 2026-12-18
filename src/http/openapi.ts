@@ -16,6 +16,6 @@ function loadOpenApiSpec(): Record<string, unknown> {
 
 export const openApiSpec = loadOpenApiSpec();
 
-export function getSwaggerPath(): string {
+function getSwaggerPath(): string {
   return swaggerPath;
 }

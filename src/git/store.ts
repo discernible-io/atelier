@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 
 /** Bare-repo marker authorizing a single gate push to main (token contents). */
-export const GATE_ALLOW_FILE = "atelier-gate.allow";
+const GATE_ALLOW_FILE = "atelier-gate.allow";
 
 export type GitStoreConfig = {
   bareDir: string;
@@ -925,7 +925,7 @@ exec ${shellQuote(runner)} ${shellQuote(cliAbsolutePath)}
   }
 }
 
-export function createLocalStore(cfg: GitStoreConfig): GitStore {
+function createLocalStore(cfg: GitStoreConfig): GitStore {
   return new GitStore(cfg);
 }
 

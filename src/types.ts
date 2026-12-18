@@ -82,7 +82,7 @@ export type AtelierPiece = {
   raw: string;
 };
 
-export type GateErrorCode =
+type GateErrorCode =
   | "unauthorized"
   | "forbidden"
   | "not_found"

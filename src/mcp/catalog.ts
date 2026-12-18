@@ -3,7 +3,7 @@
  * Swagger operations use `x-mcp-tool`; skill.md MCP table follows this list.
  */
 
-export type McpCatalogEntry = {
+type McpCatalogEntry = {
   name: string;
   /** HTTP operation this tool mirrors; null = MCP-only convenience */
   http: string | null;

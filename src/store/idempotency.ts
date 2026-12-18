@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-export type IdemRecord = {
+type IdemRecord = {
   key: string;
   tip: string;
   /** Cached successful response body. */

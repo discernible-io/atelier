@@ -7,9 +7,9 @@ import { spawnSync } from "node:child_process";
 export const EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 export const ZERO_SHA = "0000000000000000000000000000000000000000";
 /** Max blob size for agent-pushed markdown (1 MiB). */
-export const MAX_AGENT_BLOB_BYTES = 1_048_576;
+const MAX_AGENT_BLOB_BYTES = 1_048_576;
 
-export type ContentVerdict = { ok: true } | { ok: false; message: string };
+type ContentVerdict = { ok: true } | { ok: false; message: string };
 
 /** Paths agents may introduce or modify under proposal refs. */
 export function isAllowedAgentPath(relPath: string): boolean {

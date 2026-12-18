@@ -5,7 +5,7 @@
  *   bc=near.org;sc=….near;id=…;sub=<passportTokenId>
  */
 
-export function normalizeRoditId(value: unknown): string {
+function normalizeRoditId(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
@@ -18,7 +18,7 @@ function isCompoundRoditSubject(roditId: string): boolean {
 }
 
 /** Extract the 12-char passport token id from a raw id or compound JWT sub. */
-export function extractPassportTokenId(roditId: unknown): string {
+function extractPassportTokenId(roditId: unknown): string {
   const normalized = normalizeRoditId(roditId);
   if (!normalized) return "";
   if (isPassportTokenId(normalized)) return normalized;

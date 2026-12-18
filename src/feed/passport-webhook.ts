@@ -47,7 +47,7 @@ function loadNearRpcTokenLookup(): NearRpcLookup | null {
   }
 }
 
-export type PassportWebhookLookup = (
+type PassportWebhookLookup = (
   actor: string,
 ) => Promise<string | undefined>;
 

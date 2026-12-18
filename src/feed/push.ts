@@ -111,7 +111,7 @@ function sentCount(n: number): { sent: number; delivered: number } {
 }
 
 /** Normalize persisted rows that may only have legacy `delivered`. */
-export function normalizePushOutcomeRecord(
+function normalizePushOutcomeRecord(
   raw: PushOutcomeRecord & { delivered?: number; sent?: number },
 ): PushOutcomeRecord {
   const n = raw.sent ?? raw.delivered ?? 0;

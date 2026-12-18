@@ -105,7 +105,7 @@ import {
   type PieceBody,
 } from "./types.js";
 
-export type ServiceOptions = {
+type ServiceOptions = {
   requireBaseSha?: boolean;
   auth?: AuthConfig;
   /** Bootstrap: allow creating work before any team exists when true. */
@@ -116,7 +116,7 @@ export type ServiceOptions = {
   watches?: WatchStore;
 };
 
-export type CreateWorkInput = {
+type CreateWorkInput = {
   beneficiary: string;
   /** Optional — defaults to the membership-exempt system team (id "atelier"). */
   team?: string;
@@ -181,7 +181,7 @@ function hasControlChars(s: string): boolean {
 }
 
 /** One batch op — the single mutation surface (create/claim/patch/event). */
-export type BatchOp = {
+type BatchOp = {
   op: "create_work" | "claim" | "patch" | "event";
   due_date?: string;
   type?: string;
@@ -210,8 +210,8 @@ export type BatchOp = {
 };
 
 /** Bundle caps — one commit must not become a commit bomb (threat model T4). */
-export const MAX_BATCH_OPS = 32;
-export const MAX_BATCH_PIECES = 16;
+const MAX_BATCH_OPS = 32;
+const MAX_BATCH_PIECES = 16;
 
 /**
  * Evolving in-bundle state for one touched piece: fm/body mutate op-by-op;
@@ -272,7 +272,7 @@ function idempotencyFingerprint(input: unknown): unknown {
 }
 
 /** Batch ops are strict: unknown keys are rejected by name (no silent-200). */
-export function assertBatchOpShape(op: BatchOp): void {
+function assertBatchOpShape(op: BatchOp): void {
   const unknown = Object.keys(op).filter((k) => !BATCH_OP_KEYS.has(k));
   if (unknown.length) {
     const topLevelHint =
@@ -314,7 +314,7 @@ function batchOpFields(
   return { ...flat, ...(op.fields ?? {}) };
 }
 
-export type PatchWorkInput = {
+type PatchWorkInput = {
   id: string;
   base_sha: string;
   /** Rejected if present and would change immutable rodit_id. */

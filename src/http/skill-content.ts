@@ -10,9 +10,9 @@ export const SKILL_NAME = "atelier";
 export const SKILL_VERSION = "2.8.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
-export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
+const IDENTYCLAW_HOME = "https://api.identyclaw.com";
 
-export type SkillApiBaseOptions = {
+type SkillApiBaseOptions = {
   /**
    * Service RODiT `subjectuniqueidentifier_url` (rodit-auth-be autoconfig).
    * Preferred pin for Canonical / apiEndpoint when Rodit auth is on.
@@ -85,7 +85,7 @@ export function normalizePeerApiBase(
  * Prefer request origin when Rodit peer is same host but portless and the
  * request carries an explicit non-default port (nginx X-Forwarded-Port).
  */
-export function preferRequestPortWhenPeerBare(
+function preferRequestPortWhenPeerBare(
   peer: string,
   requestBase: string,
 ): string | null {

@@ -69,7 +69,7 @@ export function assertCanClaimWork(
   );
 }
 
-export function assertDueDateFormat(due: string | null): void {
+function assertDueDateFormat(due: string | null): void {
   if (due === null) return;
   if (!DUE_RE.test(due)) {
     throw new GateError(
@@ -103,7 +103,7 @@ export function assertDueDateNotPast(due: string | null | undefined): void {
 /** Optional piece clock time: HH:MM 24h (zero-padded), or null/absent. */
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export function assertTimeFormat(time: string | null): void {
+function assertTimeFormat(time: string | null): void {
   if (time === null) return;
   if (!TIME_RE.test(time)) {
     throw new GateError(
@@ -151,7 +151,7 @@ export function assertAntiZombie(fm: Frontmatter): void {
 /** Optional freeform scope tag: a string (bounded), or null/absent. */
 const SCOPE_MAX = 200;
 
-export function assertScopeFormat(scope: string | null | undefined): void {
+function assertScopeFormat(scope: string | null | undefined): void {
   if (scope === null || scope === undefined) return;
   if (typeof scope !== "string" || scope.length > SCOPE_MAX) {
     throw new GateError(
@@ -189,7 +189,7 @@ export function assertApprovedByActor(
   }
 }
 
-export type AuthzAction =
+type AuthzAction =
   | "claim_self"
   | "edit"
   | "event_owner"
@@ -284,7 +284,7 @@ export function peerCardIdMismatchWarning(fm: Frontmatter): string[] {
   return [];
 }
 
-export function utcToday(): string {
+function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
@@ -313,11 +313,11 @@ export function isPlannedOverdue(fm: Frontmatter, today = utcToday()): boolean {
   return isPlannedBacklog(fm) && Boolean(fm.due_date && fm.due_date < today);
 }
 
-export const DEFAULT_STALE_CLAIM_DAYS = 14;
+const DEFAULT_STALE_CLAIM_DAYS = 14;
 
 type HistoryTouch = { at: string; actor?: string };
 
-export function lastOwnerActivityMs(
+function lastOwnerActivityMs(
   fm: Frontmatter,
   history: HistoryTouch[],
 ): number {

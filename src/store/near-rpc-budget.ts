@@ -6,13 +6,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../logging/logger.js";
 
-export type NearBudgetCeilings = {
+type NearBudgetCeilings = {
   monthly: number;
   userDay: number;
   userSession: number;
 };
 
-export type BudgetScope = "monthly" | "user_day" | "user_session";
+type BudgetScope = "monthly" | "user_day" | "user_session";
 
 export class NearRpcBudgetExceededError extends Error {
   readonly scope: BudgetScope;

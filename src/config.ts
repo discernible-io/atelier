@@ -3,16 +3,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { configureLogger, logger } from "./logging/logger.js";
 
-export type DeploymentTier = "development" | "main";
-export type GitBackendKind = "local" | "github" | "gitlab";
+type DeploymentTier = "development" | "main";
+type GitBackendKind = "local" | "github" | "gitlab";
 
-export type ConfigSource =
+type ConfigSource =
   | "environment"
   | "tier file"
   | "sdk default"
   | "call default";
 
-export type ResolvedEntry = {
+type ResolvedEntry = {
   value: unknown;
   source: ConfigSource;
   reason?: string;
@@ -171,7 +171,7 @@ function loadJson(filePath: string): RawBag {
  * Priority: environment (via custom-environment-variables map) → tier file → call default.
  * Call sites must use get()/loadConfig(), not process.env.
  */
-export class ConfigReader {
+class ConfigReader {
   readonly tier: DeploymentTier;
   private tierFile: RawBag;
   private envMap: Record<string, string>;
@@ -374,12 +374,12 @@ export function loadConfig(
   return config;
 }
 
-export function getConfig(): AtelierConfig {
+function getConfig(): AtelierConfig {
   if (!singleton) return loadConfig();
   return singleton.config;
 }
 
-export function getConfigReader(): ConfigReader {
+function getConfigReader(): ConfigReader {
   if (!singleton) loadConfig();
   if (!singleton) throw new Error("configuration not loaded");
   return singleton.reader;

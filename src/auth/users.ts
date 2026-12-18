@@ -9,7 +9,7 @@ import type { AtelierConfig } from "../config.js";
 import { GateError } from "../types.js";
 import { peerRoditIdFromUser } from "./rodit-id.js";
 
-export type HashedApiKey =
+type HashedApiKey =
   | { kind: "sha256"; digest: string; actor: string }
   | {
       kind: "scrypt";
@@ -34,7 +34,7 @@ export type AuthConfig = {
   roditAuthEnabled: boolean;
 };
 
-export type PassportConfig = {
+type PassportConfig = {
   enabled: boolean;
   jwksUrl?: string;
   audience?: string;
@@ -44,7 +44,7 @@ export type PassportConfig = {
   trustUnverified: boolean;
 };
 
-export type AuthResult = {
+type AuthResult = {
   actor: string;
   via: "api_key" | "passport" | "rodit";
   /** Federated peer tokenId when via=rodit */
@@ -69,7 +69,7 @@ export function assertValidActorName(
   }
 }
 
-export function assertValidActorNames(
+function assertValidActorNames(
   actors: Iterable<string>,
   source = "ATELIER_USERS",
 ): void {

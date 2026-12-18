@@ -2,7 +2,7 @@ import type { Response } from "express";
 import { ulid } from "ulid";
 import type { GateError } from "../types.js";
 
-export type ApiErrorBody = {
+type ApiErrorBody = {
   error: {
     code: string;
     message: string;
@@ -13,7 +13,7 @@ export type ApiErrorBody = {
 };
 
 /** Map gate snake codes to SCREAMING_SNAKE API codes. */
-export function toApiErrorCode(code: string): string {
+function toApiErrorCode(code: string): string {
   return code.toUpperCase();
 }
 

@@ -38,7 +38,7 @@ export function isOpenPeerCardForActor(
  * Pick the peer-card for push resolve: Open + owned + id prefix; if several,
  * newest create event wins.
  */
-export function findPeerCardForActor(
+function findPeerCardForActor(
   pieces: AtelierPiece[],
   actor: string,
 ): AtelierPiece | undefined {
@@ -100,7 +100,7 @@ export function normalizePassportWebhookUrl(
 }
 
 /** Loopback hosts allowed for http:// (operator/dev receivers). */
-export function isLoopbackHost(host: string): boolean {
+function isLoopbackHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, "");
   return h === "127.0.0.1" || h === "localhost" || h === "::1";
 }
@@ -109,7 +109,7 @@ export function isLoopbackHost(host: string): boolean {
  * True when an IPv4/IPv6 literal is non-global (RFC1918, link-local, ULA,
  * loopback, multicast, unspecified, CGNAT).
  */
-export function isNonGlobalIp(ip: string): boolean {
+function isNonGlobalIp(ip: string): boolean {
   const v = ip.toLowerCase().replace(/^\[|\]$/g, "");
   if (v === "::" || v === "::1") return true;
   if (v.includes(":")) {

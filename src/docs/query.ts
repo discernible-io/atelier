@@ -22,10 +22,10 @@ export const LIST_SORT_FIELDS = [
   "approved_by",
 ] as const;
 
-export type ListSortField = (typeof LIST_SORT_FIELDS)[number];
+type ListSortField = (typeof LIST_SORT_FIELDS)[number];
 
-export const LIST_INCLUDE_FIELDS = ["notes", "events"] as const;
-export type ListIncludeField = (typeof LIST_INCLUDE_FIELDS)[number];
+const LIST_INCLUDE_FIELDS = ["notes", "events"] as const;
+type ListIncludeField = (typeof LIST_INCLUDE_FIELDS)[number];
 
 export type ListPiecesQuery = {
   kind?: PieceKind;

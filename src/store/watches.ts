@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../logging/logger.js";
 
-export type FeedPush = {
+type FeedPush = {
   /**
    * User wake/webhook URL (federated RODIT `webhook_url` / peer-card `- webhook:`).
    * Prefer this name over legacy `endpoint`.

@@ -5,9 +5,9 @@ import { renderPiece } from "./parse.js";
 const LINK_LINE_RE =
   /^-\s*(inspired|duplicated_by)\s*:\s*\[([^\]]+)\]\(([^)]+)\)\s*$/;
 
-export type LinkRelation = "inspired" | "duplicated_by";
+type LinkRelation = "inspired" | "duplicated_by";
 
-export type ParsedLinkLine = {
+type ParsedLinkLine = {
   relation: LinkRelation;
   id: string;
   href: string;
@@ -29,7 +29,7 @@ export function parseLinkLines(linksSection: string): ParsedLinkLine[] {
   return out;
 }
 
-export function linkLine(
+function linkLine(
   relation: LinkRelation,
   id: string,
   kind = "work",

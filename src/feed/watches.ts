@@ -10,7 +10,7 @@ import {
 import { GateError } from "../types.js";
 import { isAllowedPushUrl } from "./peer-card.js";
 
-export type WatchesParseOptions = {
+type WatchesParseOptions = {
   /** ATELIER_USERS allowlist — each actors[] entry must be listed. */
   knownActors?: ReadonlySet<string>;
 };
@@ -23,7 +23,7 @@ type TeamLister = {
   listAll(): { frontmatter: { id: string; kind: string } }[];
 };
 
-export type ParsedWatchesUpdate = {
+type ParsedWatchesUpdate = {
   watches: FeedWatches;
   rotatePushSecret: boolean;
   clearPushSecret?: boolean;

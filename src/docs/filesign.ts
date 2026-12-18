@@ -76,7 +76,7 @@ export function canonicalizeJson(value: unknown): string {
   return filesignModule().canonicalize(value);
 }
 
-export const FILESIGN_ADDRESSEE_PREFIX = "atelier:";
+const FILESIGN_ADDRESSEE_PREFIX = "atelier:";
 
 /**
  * The canonical request string an actor signs: op + the received body minus
@@ -111,10 +111,10 @@ export function filesignTrailerLine(
     .replace(/=+$/g, "")}`;
 }
 
-export type FilesignTrailerPackage = FilesignPackage & { request?: string };
+type FilesignTrailerPackage = FilesignPackage & { request?: string };
 
 /** Decode a `Filesign:` trailer value back into the package (+ request). */
-export function parseFilesignTrailerValue(
+function parseFilesignTrailerValue(
   value: string,
 ): FilesignTrailerPackage | null {
   try {
@@ -185,7 +185,7 @@ export function claimTypeOf(pkg: FilesignPackage): string | undefined {
  * is not a mutation intent (it belongs to off-gate deliveries). Unknown ops
  * fall back to presence-only so new routes never strand signed callers.
  */
-export const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
+const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
   create_work: ["authorship", "witness"],
   create_team: ["authorship", "witness"],
   claim: ["authorship", "witness"],
@@ -196,7 +196,7 @@ export const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
   transact: ["authorship", "witness", "declaration", "approval"],
 };
 
-export const EVENT_CLAIM_SETS: Record<string, readonly string[]> = {
+const EVENT_CLAIM_SETS: Record<string, readonly string[]> = {
   complete: ["declaration", "approval", "witness"],
   communicate: ["declaration", "approval", "witness"],
   abandon: ["declaration", "witness"],

@@ -6,10 +6,10 @@ import { createRequire } from "node:module";
 import winston from "winston";
 import LokiTransport from "winston-loki";
 
-export type LogLevel = "error" | "warn" | "info" | "debug";
-export type LogResult = "success" | "failure" | "error" | "source_error";
+type LogLevel = "error" | "warn" | "info" | "debug";
+type LogResult = "success" | "failure" | "error" | "source_error";
 
-export type LogContext = {
+type LogContext = {
   component: string;
   requestId?: string;
   operation?: string;
@@ -25,7 +25,7 @@ export type LogContext = {
   [key: string]: unknown;
 };
 
-export type LoggerConfig = {
+type LoggerConfig = {
   logLevel: string;
   serviceName: string;
   lokiUrl?: string;
@@ -144,7 +144,7 @@ export function configureLogger(opts: LoggerConfig): void {
 }
 
 /** Level-only update before full configure (tests / early boot). */
-export function setLogLevel(level: string | undefined): void {
+function setLogLevel(level: string | undefined): void {
   if (isLogLevel(level)) {
     maxLevel = level;
     winstonLogger?.configure({ level });

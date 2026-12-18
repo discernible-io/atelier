@@ -14,13 +14,13 @@
  * - A valid gate token never authorizes non-main refs (tags, other branches).
  */
 
-export type ReceiveUpdate = {
+type ReceiveUpdate = {
   oldSha: string;
   newSha: string;
   ref: string;
 };
 
-export type PolicyEnv = {
+type PolicyEnv = {
   /** @deprecated Ignored — gate authority is token-bound atelier-gate.allow. */
   ATELIER_GATE?: string;
   ATELIER_ACTOR?: string;
@@ -36,7 +36,7 @@ export type PolicyEnv = {
 
 const ZERO = "0000000000000000000000000000000000000000";
 
-export type PolicyVerdict = { ok: true } | { ok: false; message: string };
+type PolicyVerdict = { ok: true } | { ok: false; message: string };
 
 function parseUsers(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -52,7 +52,7 @@ function gateTokenMatches(env: PolicyEnv): boolean {
   return Boolean(fileTok && envTok && fileTok === envTok);
 }
 
-export function evaluateReceiveUpdate(
+function evaluateReceiveUpdate(
   update: ReceiveUpdate,
   env: PolicyEnv,
 ): PolicyVerdict {

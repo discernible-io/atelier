@@ -24,7 +24,7 @@ export function isUlid(value: string): boolean {
   return /^[0-9][0-9A-HJKMNP-TV-Za-z]{25}$/.test(value);
 }
 
-export function wordCount(): number {
+function wordCount(): number {
   return WORDS.length;
 }
 

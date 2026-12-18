@@ -1,13 +1,13 @@
 /** Code-defined workflow authority (option A). meta/workflow.md must mirror this. */
 
-export const WORKFLOW_STATUSES = ["Open", "Closed"] as const;
-export const WORKFLOW_CLOSE_REASONS = [
+const WORKFLOW_STATUSES = ["Open", "Closed"] as const;
+const WORKFLOW_CLOSE_REASONS = [
   "Success",
   "Authoritative",
   "Abandoned",
   "Duplicated",
 ] as const;
-export const WORKFLOW_EVENTS = [
+const WORKFLOW_EVENTS = [
   "create",
   "claim",
   "patch",
@@ -18,7 +18,7 @@ export const WORKFLOW_EVENTS = [
   "unsatisfactory",
 ] as const;
 
-export type WorkflowSpec = {
+type WorkflowSpec = {
   statuses: readonly string[];
   close_reasons: readonly string[];
   events: readonly string[];
@@ -37,7 +37,7 @@ export const WORKFLOW_SPEC: WorkflowSpec = {
   ],
 };
 
-export type DriftFinding = {
+type DriftFinding = {
   severity: "error" | "warn";
   message: string;
 };
