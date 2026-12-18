@@ -1338,6 +1338,16 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
   const f = await feed(t, aliceAuth);
   const ev = f.json.events.find((e: { piece: string }) => e.piece === id);
   assert.equal(ev.attested, true);
+
+  // And so do history rows (fruit-femur-flag round 3: history omitted the
+  // attested flag entirely, so a signed create looked unattested there).
+  const hist = await api("GET", `/v1/pieces/${id}/history`, undefined, aliceAuth);
+  assert.equal(hist.status, 200);
+  const row = (hist.json.commits ?? []).find(
+    (c: { sha: string }) => c.sha === created.json.tip,
+  );
+  assert.ok(row, "create commit present in history");
+  assert.equal(row.attested, true, JSON.stringify(row));
 });
 
 test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", async () => {

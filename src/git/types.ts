@@ -7,6 +7,9 @@ export type HistoryEntry = {
   at: string;
   message: string;
   actor?: string;
+  /** The commit carries a `Filesign:` trailer (fruit-femur-flag round 3:
+   * history rows omitted the feed's attested flag entirely). */
+  attested?: boolean;
 };
 
 /** Per-commit changed path from --name-status (rename detection off: A/M/D only). */

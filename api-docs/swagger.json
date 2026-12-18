@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.8.2",
+    "version": "2.8.3",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -127,7 +127,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.8.2",
+      "version": "2.8.3",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -915,6 +915,10 @@
           "actor": {
             "type": "string",
             "description": "Allowlisted actor parsed from the Actor: commit trailer"
+          },
+          "attested": {
+            "type": "boolean",
+            "description": "True when the commit carries a Filesign: trailer (same derivation as feed events; verify the trailer cryptographically via GET /v1/pieces/{id}/attestations)"
           },
           "type": {
             "type": "string",

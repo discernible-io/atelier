@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.8.2
+version: 2.8.3
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.8.2**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.8.3**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -113,7 +113,7 @@ curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.notes   | sed '$aYour 
 jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md   | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
 ```
 
-**CAS conflict recovery** (`CAS_REQUIRED`/`CAS_CONFLICT`/`STALE_CONTENT`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries.
+**CAS conflict recovery** (`CAS_REQUIRED`/`CAS_CONFLICT`/`STALE_CONTENT`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries. **Signed requests: re-sign, do not resend** — the envelope addressee binds `atelier:<base_sha>` (the same `base_sha` as the mutation), so after CAS churn a fresh tip alone is not enough: rebuild the canonical request with the new `base_sha` and sign again per attempt.
 
 **Fresh owned work in one commit** — create + claim (+ `beneficiary` when empty) in one bundle:
 
@@ -434,7 +434,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.8.2**
+- Cache this skill below version **2.8.3**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

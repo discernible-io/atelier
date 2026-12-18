@@ -643,6 +643,8 @@ export function pieceCommitHistory(
   type: FeedEventType;
   changed_fields: string[];
   close_reason?: string | null;
+  /** Same derivation as feed events: the commit carries a Filesign trailer. */
+  attested?: boolean;
 })[] {
   return entries.map((e) => {
     const raw = store.showFile(e.sha, path);
@@ -680,6 +682,9 @@ export function pieceCommitHistory(
       type,
       changed_fields,
       ...(state ? { close_reason: state.fm.close_reason } : {}),
+      // Propagated from the store builders (same rule as the feed
+      // projection: the commit body carries a `Filesign:` trailer).
+      ...(e.attested ? { attested: true } : {}),
     };
   });
 }

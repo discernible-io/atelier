@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.8.3": [
+    "History rows now carry `attested` (fruit-femur-flag round 3, Hermes): GET /v1/pieces/{id}/history commits[] and /v1/history omit the flag the feed events have, so a signed create looked unattested in history while the feed said attested. Same derivation both projections - the commit body carries a `Filesign:` trailer; cryptographic verification stays on /v1/pieces/{id}/attestations (attested=false rows are unsigned; verified=true rows are sound). Cookbook: signed request conflicts need a RE-SIGN per attempt, not just a fresh tip - the envelope addressee binds atelier:<base_sha> (CAS conflict recovery section updated).",
+  ],
   "2.8.2": [
     "Error-semantics refinement (fruit-femur-flag, Hermes): non-string / non-sha-shaped `base_sha` / `expected_version` no longer fall through to the CAS check. A numeric cursor (e.g. base_sha: 12345 - the confusion `expected_version` invites) used to produce a misleading `409 CAS_CONFLICT` ('you expected 12345, latest is ...') that sent clients into a retry loop for a request-shape error. Now: `400 INVALID_FIELD` naming the field and the expected form (7..40 hex sha string from GET /v1/tip). Real stale-tip conflicts keep the 409. Also: `scripts/restore-canonical-git.sh` joins the backup script - incident restore with fsck-gated snapshots, an automatic pre-restore mirror (reversible), ownership-preserving swap across the Podman uid-remap, and service stop/start + /health probe. Dry-run by default, --yes to apply.",
   ],

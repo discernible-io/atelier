@@ -378,6 +378,9 @@ export class GitStore implements RepoStore {
           at,
           message,
           ...(actorMatch ? { actor: actorMatch[1] } : {}),
+          // Same attested rule as the feed projection: the commit body
+          // carries a `Filesign:` trailer (verify via /attestations).
+          ...(body.includes("\nFilesign: ") ? { attested: true } : {}),
         };
       });
   }
@@ -417,6 +420,9 @@ export class GitStore implements RepoStore {
           at,
           message,
           ...(actorMatch ? { actor: actorMatch[1] } : {}),
+          // Same attested rule as the feed projection: the commit body
+          // carries a `Filesign:` trailer (verify via /attestations).
+          ...(body.includes("\nFilesign: ") ? { attested: true } : {}),
         };
       });
   }

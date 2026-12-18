@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.8.2";
+export const SKILL_VERSION = "2.8.3";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -272,7 +272,7 @@ jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md \
   | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
 \`\`\`
 
-**CAS conflict recovery** (\`CAS_REQUIRED\`/\`CAS_CONFLICT\`/\`STALE_CONTENT\`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries.
+**CAS conflict recovery** (\`CAS_REQUIRED\`/\`CAS_CONFLICT\`/\`STALE_CONTENT\`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries. **Signed requests: re-sign, do not resend** — the envelope addressee binds \`atelier:<base_sha>\` (the same \`base_sha\` as the mutation), so after CAS churn a fresh tip alone is not enough: rebuild the canonical request with the new \`base_sha\` and sign again per attempt.
 
 **Fresh owned work in one commit** — create + claim (+ \`beneficiary\` when empty) in one bundle:
 
