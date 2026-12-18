@@ -18,7 +18,7 @@ import {
   listIncludes,
   parseListPiecesQuery,
 } from "../docs/query.js";
-import { type FeedScope, projectFeed } from "../feed/project.js";
+import { type FeedScope, feedHealth, projectFeed } from "../feed/project.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { createRepoStore } from "../git/forge.js";
@@ -788,6 +788,22 @@ async function main() {
             ? { rewind: true, oldest_available: out.rewind.oldest_available }
             : {}),
         });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
+    "feed_health",
+    desc(
+      "feed_health",
+      "Feed self-observation: projection completeness (doc_changes == events_projected when healthy)",
+    ),
+    {},
+    async () => {
+      try {
+        return ok(feedHealth(service.repo, service.listAll(), actor));
       } catch (e) {
         return toolError(e);
       }

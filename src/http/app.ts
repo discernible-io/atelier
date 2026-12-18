@@ -16,7 +16,12 @@ import {
 } from "../auth/users.js";
 import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
-import { type FeedScope, projectFeed } from "../feed/project.js";
+import {
+  type FeedScope,
+  eventsFromWindow,
+  feedHealth,
+  projectFeed,
+} from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
 import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
@@ -343,6 +348,8 @@ export function createApp(
         ...(page.next !== undefined ? { next: page.next } : {}),
         pieces: page.pieces.map((d) => ({
           ...publicListPiece(d, include),
+          // Search hits cite the exact content rev (tamper-evident citation).
+          ...(query.q !== undefined ? { rev: service.revOfPath(d.path) } : {}),
           team_gated: service.isTeamGated(actor, d.frontmatter, members),
           ...(service.custodyOnly(d.frontmatter) ? { custody_only: true } : {}),
           warnings: service.pieceWarnings(d),
@@ -620,6 +627,15 @@ export function createApp(
     } catch (e) {
       next(e);
     }
+  });
+
+  /**
+   * Feed self-observation — projection completeness as a route (the ask:
+   * "make the feed a contract-tested, self-observable surface"). Logic in
+   * src/feed/project.ts feedHealth(); shared with the MCP feed_health tool.
+   */
+  app.get("/v1/feed/health", (req, res) => {
+    res.json(feedHealth(service.repo, service.listAll(), actorOf(req)));
   });
 
   app.get("/v1/feed/watches", (req, res) => {

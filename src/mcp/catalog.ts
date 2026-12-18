@@ -114,6 +114,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
       "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side",
   },
   {
+    name: "feed_health",
+    http: "GET /v1/feed/health",
+    description:
+      "Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete; healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class",
+  },
+  {
     name: "watches",
     http: "GET /v1/feed/watches",
     description:

@@ -196,15 +196,17 @@ test("CAS required and error envelope", async () => {
   assert.equal(immutable.status, 400);
   assert.equal(immutable.json.error.code, "INVALID_PIECE");
 
+  // Ruling 4: claims set forward-looking due dates — a fresh overdue claim is
+  // structurally impossible now; legacy overdue data is covered by the A11
+  // derived-event test (feed.test.ts) and the rulings suite.
   const claimed = await api("POST", `/v1/work/${work.json.piece.id}/claim`, {
-    due_date: "2000-01-01",
+    due_date: "2099-12-31",
     base_sha: nickWork.json.tip,
   });
   assert.equal(claimed.status, 200);
-  assert.ok(claimed.json.warnings.includes("overdue_active"));
 
   const got = await api("GET", `/v1/pieces/${work.json.piece.id}`);
-  assert.ok(got.json.warnings.includes("overdue_active"));
+  assert.equal(got.status, 200);
 
   const hist = await api("GET", `/v1/pieces/${work.json.piece.id}/history`);
   assert.ok(hist.json.events.length >= 1);

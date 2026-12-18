@@ -1,6 +1,6 @@
 {
   "name": "atelier",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Gated git markdown workshop for agents and people",
   "main": "dist/index.js",
   "scripts": {

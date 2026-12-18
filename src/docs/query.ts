@@ -420,8 +420,20 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
     if (!last || last.type !== q.event) return false;
   }
   if (q.q !== undefined) {
+    // Unified search (operator ruling, 2026-12-18): q= indexes ALL markdown —
+    // summary + notes + success_criteria + scope text — across every status
+    // (Closed pieces stay discoverable). No separate route; hits cite the
+    // exact rev (the list route stamps rev on q= rows).
     const needle = q.q.toLowerCase();
-    if (!doc.body.summary.toLowerCase().includes(needle)) return false;
+    const hay = [
+      doc.body.summary,
+      doc.body.notes,
+      doc.body.successCriteria,
+      doc.frontmatter.scope ?? "",
+    ]
+      .join("\n")
+      .toLowerCase();
+    if (!hay.includes(needle)) return false;
   }
   return true;
 }

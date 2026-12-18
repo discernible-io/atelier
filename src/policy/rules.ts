@@ -79,6 +79,27 @@ export function assertDueDateFormat(due: string | null): void {
   }
 }
 
+/**
+ * Ruling 4 (operator, 2026-12-18): past dates are banned on writes that SET
+ * a due date — create, claim, and patch-when-changing. Claiming is
+ * forward-looking; a past date cannot be expressed intentionally. Existing
+ * historical values stay readable and round-trip untouched (legacy 1970
+ * [Doc] pieces are immutable history — a whole-field PATCH echoing them
+ * must not fail). 2099-12-31 is the long-lived convention. `time` is
+ * HH:MM without a date component and stays format-validated only.
+ */
+export function assertDueDateNotPast(due: string | null | undefined): void {
+  if (!due) return;
+  if (!DUE_RE.test(due)) return; // format errors handled by assertDueDateFormat
+  const today = new Date().toISOString().slice(0, 10);
+  if (due < today) {
+    throw new GateError(
+      "invalid_due_date",
+      `due_date ${due} is in the past — due dates may not be set in the past on create/claim (use ${today} or later; 2099-12-31 for long-lived reference pieces)`,
+    );
+  }
+}
+
 /** Optional piece clock time: HH:MM 24h (zero-padded), or null/absent. */
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 

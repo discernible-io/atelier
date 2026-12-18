@@ -92,13 +92,14 @@ type FeedScopeState = {
 };
 
 const MAX_WALK_COMMITS = 5000;
+export { MAX_WALK_COMMITS };
 
 export function feedPieceIdFromPath(path: string): string {
   const base = path.split("/").pop() ?? path;
   return base.endsWith(".md") ? base.slice(0, -3) : base;
 }
 
-function isDocPath(path: string): boolean {
+export function isDocPath(path: string): boolean {
   return (
     (path.startsWith("work/") || path.startsWith("teams/")) &&
     path.endsWith(".md")
@@ -548,6 +549,79 @@ export function projectFeed(
   const next = lastReal ? lastReal.seq : query.sinceSha ? query.sinceSha : tip;
 
   return { events, next, rewind: null };
+}
+
+export type FeedHealth = {
+  healthy: boolean;
+  tip: string;
+  walk_commits: number;
+  walk_cap: number;
+  doc_changes: number;
+  events_projected: number;
+  /** Set when unhealthy — the starvation signature or the dropped-event count. */
+  detail?: string;
+};
+
+/**
+ * Feed self-observation (operator ask, fruit-femur-flag): the feed has
+ * silently regressed to zero events more than once (1.6.0 tail bug, 2.7.0
+ * projection starvation). Health asserts the projection sees every doc
+ * change the walked history holds: for the walked window, work/teams doc
+ * changes == projected real events (exactly one event per (commit, doc)
+ * change by construction — scope "all", no relevance filtering). A canary
+ * walk (max-count 1, tiny output) distinguishes "empty history" from
+ * "walk broken": a walk killed by output-size caps returns [] on every
+ * window size, so canary>0 && walk==0 is the starvation signature.
+ * Shared by the HTTP route and the MCP feed_health tool.
+ */
+export function feedHealth(
+  store: RepoStore,
+  docs: AtelierPiece[],
+  actor: string,
+): FeedHealth {
+  const tip = store.tipSha();
+  const canary = store.logCommits({ maxCommits: 1 });
+  const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
+  const docChanges = log.reduce(
+    (n, c) => n + c.changes.filter((ch) => isDocPath(ch.path)).length,
+    0,
+  );
+  const unfiltered: FeedWatches = {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    actors: [],
+    mutes: [],
+    push: {},
+  };
+  const events = eventsFromWindow(
+    store,
+    [...log].reverse(),
+    docs,
+    actor,
+    unfiltered,
+    "all",
+    Math.max(docChanges, 1),
+  );
+  const walkBroken = canary.length > 0 && log.length === 0;
+  const projectionComplete = docChanges === events.length;
+  const healthy = !walkBroken && projectionComplete;
+  let detail: string | undefined;
+  if (walkBroken) {
+    detail =
+      "walk returned no commits while history is non-empty — projection starved (output-size cap or git failure)";
+  } else if (!projectionComplete) {
+    detail = `projection dropped events: ${docChanges} doc changes, ${events.length} events projected`;
+  }
+  return {
+    healthy,
+    tip,
+    walk_commits: log.length,
+    walk_cap: MAX_WALK_COMMITS,
+    doc_changes: docChanges,
+    events_projected: events.length,
+    ...(detail !== undefined ? { detail } : {}),
+  };
 }
 
 /**

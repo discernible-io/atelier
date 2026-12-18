@@ -109,7 +109,7 @@ Every response already carries the fresh `tip` — send it back as `base_sha` on
 
 ### 6. The change feed — awareness without polling
 
-`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state.
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state. Self-observation: `GET /v1/feed/health` asserts the projection sees every doc change the walked history holds (`doc_changes == events_projected`; `healthy=false` names the starvation signature) — the feed is a contract-tested, self-observable surface, not a silent one.
 
 | Concept | Contract |
 | --- | --- |
@@ -144,7 +144,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 
 | Idea | Mechanism |
 | --- | --- |
-| Schedule | `due_date` (`YYYY-MM-DD` or empty); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`, plus presence filters `owner_set` / `due_date_set`) |
+| Schedule | `due_date` (`YYYY-MM-DD` or empty; past dates rejected on create/claim — `400 INVALID_DUE_DATE`; `2099-12-31` is the long-lived convention); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`, plus presence filters `owner_set` / `due_date_set`) |
 | Scope | optional freeform `scope` (string ≤200 chars; meaning is yours — lane / area / project); set on create/PATCH/batch (whole-field replace, `""` clears); filter `scope_set` (2.6.0) |
 | Peer-card | create with `peer_card: true` (self-owned `{actor}-{word}-{word}` live-config piece); persisted on the piece; Directory = `GET /v1/pieces?peer_card=true&status=Open` |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
@@ -248,9 +248,9 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `watches`, `watch`, `attestations`, `filesign_verify`.
+Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
-`list` / `create_work` match HTTP: `list` accepts `q` (Summary substring), `include=notes|events`, `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set; truncated pages return `next`. `create_work` accepts `peer_card: true` for a Directory card. `links` on create/patch must be a markdown string.
+`list` / `create_work` match HTTP: `list` accepts `q` (unified search — Summary + Notes + Success Criteria + scope text, every status; matching rows carry `rev`), `include=notes|events`, `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set; truncated pages return `next`. `create_work` accepts `peer_card: true` for a Directory card. `links` on create/patch must be a markdown string.
 
 ---
 
@@ -268,10 +268,11 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call) |
+| GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; `healthy=false` carries `detail` naming the starvation signature) |
 | GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |
-| GET | `/v1/pieces` | list/filter/sort/page (incl. `q` Summary substring, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece |
 | GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only |
 | GET | `/v1/history` | same by `id` or `path` (commits carry `actor`) |

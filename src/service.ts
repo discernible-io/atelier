@@ -71,6 +71,7 @@ import {
   assertApprovedByActor,
   assertCanAct,
   assertCanClaimWork,
+  assertDueDateNotPast,
   assertWorkRequiredFields,
   closedEditWarning,
   isActive,
@@ -167,6 +168,16 @@ function normalizeTimeInput(v: string | null | undefined): string | null {
 }
 function normalizeScopeInput(v: string | null | undefined): string | null {
   return v === "" ? null : (v ?? null);
+}
+
+/** Ids never carry control characters (router decoding must not silently
+ * transform the request shape — see get()). Plain codepoint check: no
+ * control bytes in a regex literal, no RegExp-constructor lint either. */
+function hasControlChars(s: string): boolean {
+  return [...s].some((c) => {
+    const n = c.charCodeAt(0);
+    return n < 0x20 || n === 0x7f;
+  });
 }
 
 /** One batch op — the single mutation surface (create/claim/patch/event). */
@@ -373,6 +384,22 @@ export class AtelierService {
   private assertCanWriteReciprocal(actor: string, target: AtelierPiece): void {
     if (!target.frontmatter.owner) return;
     assertCanAct(actor, target, "edit");
+  }
+
+  /**
+   * P2 (fruit-femur-flag): a Closed target is immutable history — the
+   * reciprocal backlink cannot be written there, but CITING it must not
+   * abort the caller's own mutation (create/patch/duplicate previously
+   * 403-aborted whole). Returns false when the append must degrade: the
+   * citing piece still carries the link one-sided in its own frontmatter
+   * (inspired_by / duplicate_of), so lineage survives; only the Closed
+   * target's Links section goes without the backlink. Owned OPEN targets
+   * still require edit rights (CC-0005 unchanged).
+   */
+  private reciprocalAppend(actor: string, target: AtelierPiece): boolean {
+    if (target.frontmatter.status === "Closed") return false;
+    this.assertCanWriteReciprocal(actor, target);
+    return true;
   }
 
   /**
@@ -1088,6 +1115,9 @@ export class AtelierService {
         if (!step.due_date) {
           throw new GateError("invalid_due_date", "claim op requires due_date");
         }
+        // Ruling 4: a claim sets a forward-looking due date; an unchanged
+        // echo of the piece's existing value is not a new past date.
+        if (step.due_date !== fm.due_date) assertDueDateNotPast(step.due_date);
         fm = this.recordEvent(
           {
             ...fm,
@@ -1261,13 +1291,14 @@ export class AtelierService {
             body: tEvo.body,
             raw: "",
           };
-          this.assertCanWriteReciprocal(actor, tDoc);
-          const merged = parsePiece(
-            tEvo.path,
-            appendReciprocalLink(tDoc, "duplicated_by", fm.id),
-          );
-          tEvo.fm = merged.frontmatter;
-          tEvo.body = merged.body;
+          if (this.reciprocalAppend(actor, tDoc)) {
+            const merged = parsePiece(
+              tEvo.path,
+              appendReciprocalLink(tDoc, "duplicated_by", fm.id),
+            );
+            tEvo.fm = merged.frontmatter;
+            tEvo.body = merged.body;
+          }
           fm.status = "Closed";
           fm.close_reason = "Duplicated";
           fm.duplicate_of = step.duplicate_of;
@@ -1387,6 +1418,17 @@ export class AtelierService {
   }
 
   get(id: string): AtelierPiece {
+    // Control characters (null bytes) in ids are never valid — reject loudly
+    // with 400 instead of letting router decoding silently transform the
+    // request shape (round finding: %00 ids were stripped by the router and
+    // served as a DIFFERENT request than the caller sent).
+    if (id && hasControlChars(id)) {
+      throw new GateError(
+        "invalid_piece",
+        `invalid piece id (control characters): ${JSON.stringify(id)}`,
+        400,
+      );
+    }
     const doc = this.ensureInventory().byId.get(id);
     if (!doc) throw new GateError("not_found", `piece ${id} not found`, 404);
     return doc;
@@ -2043,6 +2085,8 @@ export class AtelierService {
       );
     }
     const now = new Date().toISOString();
+    // Ruling 4: due dates may not be born in the past.
+    assertDueDateNotPast(input.due_date);
     const fm: Frontmatter = {
       id,
       kind: "work",
@@ -2116,11 +2160,12 @@ export class AtelierService {
 
     if (fm.inspired_by) {
       const parent = this.get(fm.inspired_by);
-      this.assertCanWriteReciprocal(actor, parent);
-      changes.push({
-        path: parent.path,
-        content: appendReciprocalLink(parent, "inspired", id),
-      });
+      if (this.reciprocalAppend(actor, parent)) {
+        changes.push({
+          path: parent.path,
+          content: appendReciprocalLink(parent, "inspired", id),
+        });
+      }
     }
 
     return {
@@ -2300,6 +2345,10 @@ export class AtelierService {
         );
       }
       this.checkContentFreshness(doc, if_match);
+      // Ruling 4: a claim sets a forward-looking due date — but keeping the
+      // piece's existing value (echo, e.g. the PATCH-takeover path reusing
+      // claim()) is not setting a new past date.
+      if (due_date !== doc.frontmatter.due_date) assertDueDateNotPast(due_date);
       const fm = this.recordEvent(
         {
           ...doc.frontmatter,
@@ -2514,6 +2563,18 @@ export class AtelierService {
         ) {
           nextBeneficiary = "";
         }
+        // Ruling 4: reject only a patch that CHANGES the due date to a past
+        // one — legacy past values round-trip untouched (whole-field echo).
+        const nextDueDate =
+          input.due_date !== undefined
+            ? normalizeDueDateInput(input.due_date)
+            : doc.frontmatter.due_date;
+        if (
+          input.due_date !== undefined &&
+          nextDueDate !== doc.frontmatter.due_date
+        ) {
+          assertDueDateNotPast(nextDueDate);
+        }
         const fm: Frontmatter = this.recordEvent(
           {
             ...doc.frontmatter,
@@ -2521,10 +2582,7 @@ export class AtelierService {
             owner: nextOwner,
             beneficiary: nextBeneficiary,
             team: input.team !== undefined ? input.team : doc.frontmatter.team,
-            due_date:
-              input.due_date !== undefined
-                ? normalizeDueDateInput(input.due_date)
-                : doc.frontmatter.due_date,
+            due_date: nextDueDate,
             time:
               input.time !== undefined
                 ? normalizeTimeInput(input.time)
@@ -2610,11 +2668,12 @@ export class AtelierService {
           if (oldInspired) {
             try {
               const oldParent = this.get(oldInspired);
-              this.assertCanWriteReciprocal(actor, oldParent);
-              changes.push({
-                path: oldParent.path,
-                content: removeReciprocalLink(oldParent, "inspired", fm.id),
-              });
+              if (this.reciprocalAppend(actor, oldParent)) {
+                changes.push({
+                  path: oldParent.path,
+                  content: removeReciprocalLink(oldParent, "inspired", fm.id),
+                });
+              }
             } catch (e) {
               if (e instanceof GateError && e.code === "not_owner") throw e;
               /* parent may be gone */
@@ -2622,11 +2681,12 @@ export class AtelierService {
           }
           if (newInspired) {
             const parent = this.get(newInspired);
-            this.assertCanWriteReciprocal(actor, parent);
-            changes.push({
-              path: parent.path,
-              content: appendReciprocalLink(parent, "inspired", fm.id),
-            });
+            if (this.reciprocalAppend(actor, parent)) {
+              changes.push({
+                path: parent.path,
+                content: appendReciprocalLink(parent, "inspired", fm.id),
+              });
+            }
           }
         }
 
@@ -2771,11 +2831,12 @@ export class AtelierService {
           ev.duplicate_of = duplicate_of;
           {
             const target = this.get(duplicate_of);
-            this.assertCanWriteReciprocal(actor, target);
-            changes.push({
-              path: target.path,
-              content: appendReciprocalLink(target, "duplicated_by", fm.id),
-            });
+            if (this.reciprocalAppend(actor, target)) {
+              changes.push({
+                path: target.path,
+                content: appendReciprocalLink(target, "duplicated_by", fm.id),
+              });
+            }
           }
           break;
         case "communicate":

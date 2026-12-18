@@ -32,6 +32,14 @@ export type GitStoreConfig = {
   remoteUrl?: string;
 };
 
+/** spawnSync stdout/stderr cap. Node's 1 MiB default silently killed the
+ * feed's full-history walks once the canonical crossed ~1MB of log output
+ * (962-piece boot migration) — logCommits' throw→catch path then returned
+ * an EMPTY window: feed, push ticks and attestations all went blind while
+ * the store stayed healthy. 64 MiB covers max-count walks with large
+ * messages; small calls never allocate near the cap. */
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
 function runGit(
   args: string[],
   opts: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string },
@@ -41,6 +49,7 @@ function runGit(
     env: { ...process.env, ...opts.env },
     encoding: "utf8",
     input: opts.input,
+    maxBuffer: GIT_MAX_BUFFER,
   });
   if (res.status !== 0) {
     const err = (res.stderr || res.stdout || "git failed").trim();

@@ -381,6 +381,61 @@ test("scopes removed 1.6.0: scope= is rejected with a teaching error", async () 
 
 test("due_passed derived events surface stale due dates without cron (A11)", async () => {
   const t = await tip();
+  // Ruling 4: the API no longer creates past-dated pieces — a stale date
+  // arrives as HISTORY (pre-ruling legacy data), which is exactly the class
+  // due_passed exists to surface. Seed one through the store write path.
+  store.writeFiles(
+    [
+      {
+        path: "work/legacy-stale-a11.md",
+        content: `---
+id: legacy-stale-a11
+kind: work
+status: Open
+rodit_id: alice
+owner: alice
+beneficiary: alice
+team: atelier
+due_date: "2020-01-01"
+events:
+  - at: "${new Date().toISOString()}"
+    by: alice
+    type: create
+---
+## Summary
+
+already late (legacy stale date)
+
+## Success Criteria
+
+sc
+
+## Notes
+
+seeded as legacy history for the A11 derived-event contract
+
+## Links
+`,
+      },
+    ],
+    "seed legacy stale piece (A11 fixture)\n\nActor: alice",
+    "alice",
+    t,
+  );
+
+  const f = await feed(t, aliceAuth);
+  const due = f.json.events.filter(
+    (e: { type: string }) => e.type === "due_passed",
+  );
+  assert.equal(due.length, 1);
+  assert.equal(due[0].piece, "legacy-stale-a11");
+  assert.equal(due[0].derived, true);
+  // A derived seq must never become the resume cursor.
+  assert.notEqual(f.json.next, due[0].seq);
+});
+
+test("ruling 4: the API rejects creating a past-dated piece", async () => {
+  const t = await tip();
   const stale = await api(
     "POST",
     "/v1/work",
@@ -395,17 +450,8 @@ test("due_passed derived events surface stale due dates without cron (A11)", asy
     },
     aliceAuth,
   );
-  assert.equal(stale.status, 201);
-
-  const f = await feed(t, aliceAuth);
-  const due = f.json.events.filter(
-    (e: { type: string }) => e.type === "due_passed",
-  );
-  assert.equal(due.length, 1);
-  assert.equal(due[0].piece, stale.json.piece.id);
-  assert.equal(due[0].derived, true);
-  // A derived seq must never become the resume cursor.
-  assert.notEqual(f.json.next, due[0].seq);
+  assert.equal(stale.status, 400);
+  assert.equal(stale.json.error.code, "INVALID_DUE_DATE");
 });
 
 test("watch validation: unknown team/doc rejected", async () => {

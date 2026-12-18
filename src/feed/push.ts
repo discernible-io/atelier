@@ -306,7 +306,14 @@ export class FeedPusher {
       return [];
     }
 
-    const log = store.logCommits({ maxCommits: MAX_PUSH_COMMITS });
+    // Bounded window: pass the last-seen sha so git itself bounds the walk
+    // (O(window) output instead of O(history)); when the cursor is unknown
+    // to git, logCommits falls back to the full walk and the slice below
+    // behaves identically.
+    const log = store.logCommits({
+      maxCommits: MAX_PUSH_COMMITS,
+      sinceSha: lastSha,
+    });
     const window: CommitLogEntry[] = [];
     for (const c of log) {
       if (c.sha === lastSha) break;
