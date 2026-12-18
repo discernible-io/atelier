@@ -241,9 +241,18 @@ test("CAS required and error envelope", async () => {
   });
   assert.equal(forged.status, 403);
 
+  // 4.0.0: communicate closes from Open (a peer of complete). Reopen the
+  // Success-closed piece, approve, then deliver in one closing event.
+  const reopenEarly = await api(
+    "POST",
+    `/v1/work/${work.json.piece.id}/events/unsatisfactory`,
+    { base_sha: done.json.tip },
+  );
+  assert.equal(reopenEarly.status, 200);
+
   const approved = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     approved_by: "alice",
-    base_sha: done.json.tip,
+    base_sha: reopenEarly.json.tip,
   });
   assert.equal(approved.status, 200);
   assert.equal(approved.json.piece.approved_by, "alice");

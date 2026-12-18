@@ -151,3 +151,47 @@ test("clearing beneficiary removes watch", () => {
   });
   assert.ok(!watches.get("bob").pieces.includes(id));
 });
+
+test("shore-ramp-awoke: bare-nickname beneficiary cannot fire unsatisfactory; resolvable one can", () => {
+  freshRoot();
+  const { service } = setup();
+  // bob owns; alice is the beneficiary in both forms.
+  const bare = service.createWork("bob", {
+    beneficiary: "docs", // bare nickname — resolves to no actor
+    team: "atelier",
+    summary: "bare beneficiary fixture",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const resolvable = service.createWork("bob", {
+    beneficiary: "Alice (alice)", // resolvable form
+    team: "atelier",
+    summary: "resolvable beneficiary fixture",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const bareId = bare.doc.frontmatter.id;
+  const resolvableId = resolvable.doc.frontmatter.id;
+
+  // bob claims both (create is unowned), then closes them (unsatisfactory
+  // challenges a CLOSED record).
+  service.claim("bob", bareId, "2099-01-01", service.tip());
+  service.claim("bob", resolvableId, "2099-01-01", service.tip());
+  service.event("bob", bareId, "complete", service.tip());
+  service.event("bob", resolvableId, "complete", service.tip());
+
+  // Bare nickname: alice is NOT the owner and resolves to no actor → 403.
+  assert.throws(
+    () => service.event("alice", bareId, "unsatisfactory", service.tip()),
+    (e: Error) => e.message.includes("only owner, beneficiary"),
+  );
+
+  // Resolvable form: alice fires unsatisfactory (challenge right holds).
+  const reopened = service.event(
+    "alice",
+    resolvableId,
+    "unsatisfactory",
+    service.tip(),
+  );
+  assert.equal(reopened.doc.frontmatter.status, "Open");
+});

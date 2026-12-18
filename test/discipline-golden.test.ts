@@ -244,7 +244,7 @@ test("golden: complete on an unowned piece rejected (claim first)", () => {
   );
 });
 
-test("golden: communicate requires Closed/Success", () => {
+test("golden: communicate closes from Open; Closed is final (4.0.0)", () => {
   freshRoot();
   const { service } = setup();
   const work = service.createWork("alice", {
@@ -255,7 +255,16 @@ test("golden: communicate requires Closed/Success", () => {
     base_sha: service.tip(),
   });
   service.claim("alice", work.doc.frontmatter.id, "2099-01-01", service.tip());
-  // Open → communicate is not a transition (only Closed/Success).
+  // 4.0.0: Open → communicate is a peer closing event → Closed/Authoritative.
+  const closed = service.event(
+    "alice",
+    work.doc.frontmatter.id,
+    "communicate",
+    service.tip(),
+  );
+  assert.equal(closed.doc.frontmatter.status, "Closed");
+  assert.equal(closed.doc.frontmatter.close_reason, "Authoritative");
+  // Closed is final: the two-step sealing (Success → Authoritative) is gone.
   expectError(
     () =>
       service.event(
@@ -459,8 +468,8 @@ test("golden: failed batch on existing piece leaves the piece untouched", () => 
   const id = work.doc.frontmatter.id;
   const revBefore = service.rev(id);
   const tipBefore = service.tip();
-  // Second op violates a transition (communicate on Open) → whole bundle
-  // rejected; the patch must NOT land.
+  // Second op violates a transition (communicate after complete closed the
+  // piece — Closed is final) → whole bundle rejected; the patch must NOT land.
   expectError(
     () =>
       service.batch(
@@ -469,6 +478,7 @@ test("golden: failed batch on existing piece leaves the piece untouched", () => 
           id,
           ops: [
             { op: "patch", fields: { summary: "updated" } as never },
+            { op: "event", type: "complete" },
             { op: "event", type: "communicate" },
           ],
         },

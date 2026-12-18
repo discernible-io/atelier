@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.0": [
+    "BREAKING (shore-ramp-awoke, operator ruling): the state machine collapses to ONE Closed state — `communicate` is now a PEER closing event fired from **Open** (→ Closed/Authoritative), removing the two-step sealing (`Closed/Success → Authoritative` is gone; a Closed piece is final and reopens only via `unsatisfactory`). `close_reason` records WHICH closing event fired, not a state. Delivery is expressed by closing with communicate; `complete` leaves the outcome with the worker. Closing rights unchanged (owner); unsatisfactory fires by owner or RESOLVABLE beneficiary (bare nicknames like `docs` cannot challenge — use `Name (actorId)`). Workflow mirror text + skill + README rewritten; boot re-seal audited (state-based, order-agnostic). Stored bytes unchanged — no migration.",
+  ],
   "3.0.0": [
     "BREAKING: `GET /v1/feed/health?deep=1` is REMOVED — a full-depth walk is minutes of synchronous event-loop blockage (the 2.8.2 502 class behind a query param). The periodic full-history guarantee moved to BOOT: every boot walks all history and logs deep health (warn with detail when the projection is incomplete). Opt out on slow hosts with ATELIER_BOOT_DEEP_HEALTH=false. The per-call probe keeps the fast recent window and now honestly names what it proves (liveness, not deep integrity).",
     "PERF (duo-scam-cozy on the hot read path): logCommits' full walk is tip-keyed memoized — feed bootstrap, pathsTouchedByActor (every scope=mine read), the attestations route and health re-project the same walk between commits (the common case) without re-paying O(history) git output. Invalidates on any tip move; the bounded `since..HEAD` fast path bypasses the cache.",

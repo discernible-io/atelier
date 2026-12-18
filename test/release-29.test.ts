@@ -97,18 +97,27 @@ test("I-3: teams events alias fires status transitions on the natural URL", asyn
     },
   );
   assert.equal(reopen.status, 200, JSON.stringify(reopen.json.error ?? {}));
-  // Open team (boot re-seals) -> complete -> communicate via the alias.
-  const done = await api("POST", `/v1/teams/${teamId}/events/complete`, {
-    base_sha: await tip(),
-  });
-  assert.equal(done.status, 200, JSON.stringify(done.json.error ?? {}));
-  assert.equal(done.json.piece.status, "Closed");
-  assert.equal(done.json.piece.close_reason, "Success");
+  // Open team -> communicate via the alias (4.0.0: a peer closing event —
+  // one step; complete-then-communicate is no longer a transition).
   const auth = await api("POST", `/v1/teams/${teamId}/events/communicate`, {
     base_sha: await tip(),
   });
-  assert.equal(auth.status, 200);
+  assert.equal(auth.status, 200, JSON.stringify(auth.json.error ?? {}));
+  assert.equal(auth.json.piece.status, "Closed");
   assert.equal(auth.json.piece.close_reason, "Authoritative");
+  // complete also still closes (to Success) from a fresh reopen.
+  const reopen2 = await api(
+    "POST",
+    `/v1/teams/${teamId}/events/unsatisfactory`,
+    { base_sha: await tip() },
+  );
+  assert.equal(reopen2.status, 200);
+  const done = await api("POST", `/v1/teams/${teamId}/events/complete`, {
+    base_sha: await tip(),
+  });
+  assert.equal(done.status, 200);
+  assert.equal(done.json.piece.status, "Closed");
+  assert.equal(done.json.piece.close_reason, "Success");
 });
 
 test("I-5: unmatched routes answer the JSON error envelope, never HTML", async () => {

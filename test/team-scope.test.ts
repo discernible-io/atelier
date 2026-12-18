@@ -183,6 +183,10 @@ test("T5: unsatisfactory reopens Authoritative team; boot does not re-seal", () 
 
   const sealed = service.event("alice", id, "complete", service.tip());
   assert.equal(sealed.doc.frontmatter.close_reason, "Success");
+  // 4.0.0: Closed is final — no two-step reseal. Deliver by closing with
+  // communicate from Open instead.
+  const reopened2 = service.event("alice", id, "unsatisfactory", service.tip());
+  assert.equal(reopened2.doc.frontmatter.status, "Open");
   const auth = service.event("alice", id, "communicate", service.tip());
   assert.equal(auth.doc.frontmatter.close_reason, "Authoritative");
 });

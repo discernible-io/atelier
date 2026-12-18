@@ -52,10 +52,15 @@ export function assertWorkEventTransition(
   }
 
   if (eventType === "communicate") {
-    if (fm.status !== "Closed" || fm.close_reason !== "Success") {
+    // 4.0.0 (shore-ramp-awoke): communicate is a CLOSING event — a peer of
+    // complete/abandon/duplicate, fired from Open. The two-step sealing
+    // (Closed/Success → Authoritative) is removed: a Closed piece is final,
+    // and delivery is expressed by closing with communicate in the first
+    // place. Reopening runs through unsatisfactory.
+    if (fm.status !== "Open") {
       throw new GateError(
         "invalid_event",
-        `communicate requires Closed/Success (current: ${state})`,
+        `communicate closes from Open (current: ${state}) — a Closed piece is final; reopen via unsatisfactory to change it (Duplicated never reopens)`,
         400,
       );
     }

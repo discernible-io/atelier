@@ -31,9 +31,8 @@ export const WORKFLOW_SPEC: WorkflowSpec = {
   events: WORKFLOW_EVENTS,
   transitions: [
     "create → Open",
-    "complete|abandon|duplicate → Closed",
-    "communicate: Success → Authoritative",
-    "unsatisfactory: Success|Authoritative|Abandoned → Open",
+    "complete|abandon|duplicate|communicate → Closed (peers; close_reason records which fired)",
+    "unsatisfactory: Success|Authoritative|Abandoned → Open (Duplicated never)",
   ],
 };
 

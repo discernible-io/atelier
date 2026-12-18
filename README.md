@@ -151,11 +151,11 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
 | Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
-| Done | `## Success Criteria` → event `complete` (close reason: `Success`) |
+| Done | `## Success Criteria` → event `complete` (close reason: `Success`) — or event `communicate` (close reason: `Authoritative`) when the outcome is delivered in the same act (4.0.0: peers; one-step closes) |
 | Discuss | edit the piece body directly: claim → PATCH `notes` (owner-gated); handover back when done — no append-only carve-out |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id |
-| Authoritative | event `communicate` (`Success` → `Authoritative`) for work and teams; teams start Authoritative; `WORKFLOW` is gate-sealed |
+| Authoritative | event `communicate` fired from **Open** (4.0.0: a peer closing event — no two-step) for work and teams; teams start Authoritative; `WORKFLOW` is gate-sealed |
 | Reopen | `unsatisfactory` on work **or** team (`Success`\|`Authoritative`\|`Abandoned` → `Open`) |
 | Priority | earlier `due_date` wins (no priority field) |
 | Backlog | `Open` + empty `owner` |

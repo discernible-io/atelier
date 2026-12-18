@@ -26,14 +26,21 @@ function fm(
   };
 }
 
-test("teaching: communicate on Open states required state", () => {
+test("teaching: communicate from Open is a peer close; from Closed it teaches finality", () => {
+  // 4.0.0 (shore-ramp-awoke): communicate is a peer closing event from Open.
+  assertWorkEventTransition("communicate", fm({ status: "Open" }));
+  // From Closed it is rejected with the finality teaching message.
   assert.throws(
-    () => assertWorkEventTransition("communicate", fm({ status: "Open" })),
+    () =>
+      assertWorkEventTransition(
+        "communicate",
+        fm({ status: "Closed", close_reason: "Success" }),
+      ),
     (e: unknown) =>
       e instanceof GateError &&
       e.code === "invalid_event" &&
-      /communicate requires Closed\/Success/.test(e.message) &&
-      /current: Open/.test(e.message),
+      /communicate closes from Open/.test(e.message) &&
+      /reopen via unsatisfactory/.test(e.message),
   );
 });
 

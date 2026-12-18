@@ -155,9 +155,11 @@ test("Success rename: complete -> close_reason Success; legacy Completed normali
   const done = service.event("alice", id, "complete", service.tip());
   assert.equal(done.doc.frontmatter.close_reason, "Success");
 
-  // communicate: Success -> Authoritative
-  const auth = service.event("alice", id, "communicate", service.tip());
-  assert.equal(auth.doc.frontmatter.close_reason, "Authoritative");
+  // 4.0.0: communicate from Closed/Success is gone — Closed is final.
+  assert.throws(
+    () => service.event("alice", id, "communicate", service.tip()),
+    (e: Error) => e.message.includes("communicate closes from Open"),
+  );
 
   // unsatisfactory reopens Success -> Open
   const reopened = service.event("alice", id, "unsatisfactory", service.tip());
