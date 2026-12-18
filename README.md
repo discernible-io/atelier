@@ -274,7 +274,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |
 | GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece |
-| GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only |
+| GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only; commits carry `attested: true` when they have a `Filesign:` trailer (same rule as feed events; verify via `/attestations`) |
 | GET | `/v1/history` | same by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
