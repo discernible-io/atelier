@@ -256,6 +256,7 @@ export class GitStore implements RepoStore {
     const res = spawnSync("git", ["rev-parse", "--verify", "origin/main"], {
       cwd: this.cfg.workTree,
       encoding: "utf8",
+      maxBuffer: GIT_MAX_BUFFER,
     });
     if (res.status === 0) {
       runGit(["checkout", "-B", "main", "origin/main"], {
@@ -266,7 +267,7 @@ export class GitStore implements RepoStore {
     const master = spawnSync(
       "git",
       ["rev-parse", "--verify", "origin/master"],
-      { cwd: this.cfg.workTree, encoding: "utf8" },
+      { cwd: this.cfg.workTree, encoding: "utf8", maxBuffer: GIT_MAX_BUFFER },
     );
     if (master.status === 0) {
       runGit(["checkout", "-B", "main", "origin/master"], {
@@ -576,6 +577,7 @@ export class GitStore implements RepoStore {
     const res = spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {
       cwd: this.cfg.workTree,
       encoding: "utf8",
+      maxBuffer: GIT_MAX_BUFFER,
     });
     return res.status === 0;
   }

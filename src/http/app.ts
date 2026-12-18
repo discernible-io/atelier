@@ -47,7 +47,7 @@ type Authed = Request & {
   roditId?: string;
 };
 
-export type CreateAppOptions = {
+type CreateAppOptions = {
   rodit?: RoditRuntime | null;
   /** Feed watch store; defaults to data/watches on the local mount. */
   watches?: WatchStore;

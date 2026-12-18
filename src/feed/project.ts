@@ -24,7 +24,7 @@ import type { CommitLogEntry, HistoryEntry, RepoStore } from "../git/types.js";
 import type { FeedWatches } from "../store/watches.js";
 import type { AtelierPiece, Frontmatter, PieceBody } from "../types.js";
 
-export type FeedEventType =
+type FeedEventType =
   | "create"
   | "claim"
   | "handover"
@@ -38,7 +38,7 @@ export type FeedEventType =
   | "restored"
   | "due_passed";
 
-export type FeedEvent = {
+type FeedEvent = {
   /** Resume cursor component: the commit sha (derived events use `due:<id>`). */
   seq: string;
   at: string;
@@ -69,7 +69,7 @@ export type FeedEvent = {
 
 export type FeedScope = "mine" | "watched" | "all";
 
-export type FeedProjection = {
+type FeedProjection = {
   /** Oldest → newest. */
   events: FeedEvent[];
   /**
@@ -92,14 +92,13 @@ type FeedScopeState = {
 };
 
 const MAX_WALK_COMMITS = 5000;
-export { MAX_WALK_COMMITS };
 
-export function feedPieceIdFromPath(path: string): string {
+function feedPieceIdFromPath(path: string): string {
   const base = path.split("/").pop() ?? path;
   return base.endsWith(".md") ? base.slice(0, -3) : base;
 }
 
-export function isDocPath(path: string): boolean {
+function isDocPath(path: string): boolean {
   return (
     (path.startsWith("work/") || path.startsWith("teams/")) &&
     path.endsWith(".md")
@@ -438,7 +437,7 @@ function duePassedEvents(
   return out;
 }
 
-export type FeedQuery = {
+type FeedQuery = {
   sinceSha?: string;
   scope: FeedScope;
   limit: number;
@@ -551,7 +550,7 @@ export function projectFeed(
   return { events, next, rewind: null };
 }
 
-export type FeedHealth = {
+type FeedHealth = {
   healthy: boolean;
   tip: string;
   walk_commits: number;
