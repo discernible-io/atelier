@@ -572,16 +572,22 @@ export type FeedHealth = {
  * walk (max-count 1, tiny output) distinguishes "empty history" from
  * "walk broken": a walk killed by output-size caps returns [] on every
  * window size, so canary>0 && walk==0 is the starvation signature.
+ * The walk is BOUNDED to a recent window (FEED_HEALTH_WALK_CAP): a health
+ * probe must never block the event loop for minutes on a 4k-commit walk
+ * (2.8.0 deploy finding — full-depth equality is CI's job on fixtures).
  * Shared by the HTTP route and the MCP feed_health tool.
  */
+export const FEED_HEALTH_WALK_CAP = 500;
+
 export function feedHealth(
   store: RepoStore,
   docs: AtelierPiece[],
   actor: string,
+  walkCap = FEED_HEALTH_WALK_CAP,
 ): FeedHealth {
   const tip = store.tipSha();
   const canary = store.logCommits({ maxCommits: 1 });
-  const log = store.logCommits({ maxCommits: MAX_WALK_COMMITS });
+  const log = store.logCommits({ maxCommits: walkCap });
   const docChanges = log.reduce(
     (n, c) => n + c.changes.filter((ch) => isDocPath(ch.path)).length,
     0,
@@ -611,13 +617,13 @@ export function feedHealth(
     detail =
       "walk returned no commits while history is non-empty — projection starved (output-size cap or git failure)";
   } else if (!projectionComplete) {
-    detail = `projection dropped events: ${docChanges} doc changes, ${events.length} events projected`;
+    detail = `projection dropped events in the walked window: ${docChanges} doc changes, ${events.length} events projected`;
   }
   return {
     healthy,
     tip,
     walk_commits: log.length,
-    walk_cap: MAX_WALK_COMMITS,
+    walk_cap: walkCap,
     doc_changes: docChanges,
     events_projected: events.length,
     ...(detail !== undefined ? { detail } : {}),

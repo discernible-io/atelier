@@ -109,7 +109,7 @@ Every response already carries the fresh `tip` — send it back as `base_sha` on
 
 ### 6. The change feed — awareness without polling
 
-`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state. Self-observation: `GET /v1/feed/health` asserts the projection sees every doc change the walked history holds (`doc_changes == events_projected`; `healthy=false` names the starvation signature) — the feed is a contract-tested, self-observable surface, not a silent one.
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state. Self-observation: `GET /v1/feed/health` asserts the projection sees every doc change in its walked (bounded) window (`doc_changes == events_projected`; `healthy=false` names the starvation signature) — the feed is a contract-tested, self-observable surface, not a silent one.
 
 | Concept | Contract |
 | --- | --- |
@@ -268,7 +268,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call) |
-| GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; `healthy=false` carries `detail` naming the starvation signature) |
+| GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; bounded recent window — `walk_cap`; `healthy=false` carries `detail` naming the starvation signature) |
 | GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |

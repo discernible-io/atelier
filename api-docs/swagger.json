@@ -98,7 +98,7 @@
       {
         "name": "feed_health",
         "http": "GET /v1/feed/health",
-        "description": "Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete; healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class"
+        "description": "Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 500); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class"
       },
       {
         "name": "watches",
@@ -1679,7 +1679,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Feed self-observation (2.8.0)",
-        "description": "Asserts the projection sees every doc change the walked history holds: work/teams doc_changes == events_projected (one event per (commit, doc) change by construction). walk_commits vs walk_cap bounds the window; a canary walk distinguishes empty history from a starved walk (output-size caps / git failure, healthy=false with detail). CI gate test: drive a mutation and require it on the next tail read.",
+        "description": "Asserts the projection sees every doc change the walked history holds: work/teams doc_changes == events_projected (one event per (commit, doc) change by construction). The walk is bounded to a recent window (walk_cap, 500 commits - the probe never blocks the event loop; full-depth equality is the CI gate test's job). A canary walk distinguishes empty history from a starved walk (output-size caps / git failure, healthy=false with detail).",
         "operationId": "getFeedHealth",
         "x-mcp-tool": "feed_health",
         "tags": ["feed"],
