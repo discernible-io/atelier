@@ -37,6 +37,8 @@ export type ListPiecesQuery = {
   due_date_set?: boolean;
   /** true → only with time; false → only without. */
   time_set?: boolean;
+  /** true → only with scope; false → only without. */
+  scope_set?: boolean;
   /** true → peer-cards only; false → non-cards only. */
   peer_card?: boolean;
   status?: Status;
@@ -124,6 +126,7 @@ const LIST_QUERY_KEYS = new Set<string>([
   "owner_set",
   "due_date_set",
   "time_set",
+  "scope_set",
   "peer_card",
   "status",
   "close_reason",
@@ -188,6 +191,10 @@ export function parseListPiecesQuery(
   const timeSet = firstString(raw.time_set);
   if (timeSet !== undefined) {
     q.time_set = timeSet === "true" || timeSet === "1";
+  }
+  const scopeSet = firstString(raw.scope_set);
+  if (scopeSet !== undefined) {
+    q.scope_set = scopeSet === "true" || scopeSet === "1";
   }
 
   // Accept boolean (MCP) or string (HTTP query).
@@ -396,6 +403,10 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   if (q.time_set !== undefined) {
     const has = fm.time !== null;
     if (q.time_set !== has) return false;
+  }
+  if (q.scope_set !== undefined) {
+    const has = fm.scope !== null;
+    if (q.scope_set !== has) return false;
   }
   if (q.peer_card !== undefined && fm.peer_card !== q.peer_card) return false;
   if (q.time_before !== undefined) {

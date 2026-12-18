@@ -31,6 +31,7 @@ function fm(partial: Partial<Frontmatter>): Frontmatter {
     team: "t",
     due_date: null,
     time: null,
+    scope: null,
     approved_by: null,
     inspired_by: null,
     duplicate_of: null,
@@ -96,6 +97,32 @@ test("optional time must be HH:MM 24h when set", () => {
         fm({ owner: "alice", due_date: "2099-01-01", time: "12:60" }),
       ),
     (e: unknown) => e instanceof GateError && e.code === "invalid_time",
+  );
+});
+
+test("2.6.0 scope: string ok, empty clears, non-string/oversized → invalid_scope", () => {
+  assert.doesNotThrow(() =>
+    assertAntiZombie(
+      fm({ owner: "alice", due_date: "2099-01-01", scope: "D1-lane" }),
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertAntiZombie(fm({ owner: "alice", due_date: "2099-01-01", scope: "" })),
+  );
+  // @ts-expect-error non-string scope must be rejected
+  assert.throws(
+    () =>
+      assertAntiZombie(
+        fm({ owner: "alice", due_date: "2099-01-01", scope: 7 }),
+      ),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_scope",
+  );
+  assert.throws(
+    () =>
+      assertAntiZombie(
+        fm({ owner: "alice", due_date: "2099-01-01", scope: "x".repeat(201) }),
+      ),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_scope",
   );
 });
 

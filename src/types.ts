@@ -50,6 +50,11 @@ export type Frontmatter = {
    * complete-by, etc.). Independent of due_date; searchable via list filters.
    */
   time: string | null;
+  /**
+   * Optional freeform scope tag (2.6.0). Meaning is caller-defined (lane,
+   * area, project); searchable via the `scope_set` list filter.
+   */
+  scope: string | null;
   /** Actor id attestation; persists across owner transfer until voluntarily changed. */
   approved_by: string | null;
   inspired_by: string | null;
@@ -91,6 +96,7 @@ export type GateErrorCode =
   | "duplicate_of_required"
   | "invalid_due_date"
   | "invalid_time"
+  | "invalid_scope"
   | "unknown_actor"
   | "unknown_team"
   | "not_team_member"

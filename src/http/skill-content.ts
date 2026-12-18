@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.5.0";
+export const SKILL_VERSION = "2.6.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -265,7 +265,7 @@ Every mutation response already carries the fresh \`tip\` — send it back as \`
 | Deployed skill deltas | \`GET /v1/skill/changelog\` — machine-readable release notes for this binary (\`ETag\` / \`If-None-Match\` → 304 when unchanged) |
 | List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`/\`next\`), \`GET /v1/pieces/{id}\` — **list rows are slim by default** (no \`notes\`/\`events\`; pass \`include=notes,events\` or read by id). Rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch). Discover teams with \`?kind=team\` (there is no \`GET /v1/teams\`) |
 | History | \`GET /v1/pieces/{id}/history\` (or \`GET /v1/history?id=\`/\`path=\`) — \`before\` / \`next_before\` page \`commits[]\`; \`events[]\` is the frontmatter window **at the selected tip** (\`before\` loads that revision; omit \`before\` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. |
-| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`peer_card\`, \`event\` (latest), \`q\` (case-insensitive Summary substring), \`include\` (\`notes\`/\`events\`), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\`, \`limit\`, \`offset\` — unknown keys → \`INVALID_FIELD\` |
+| List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`scope_set\` (2.6.0), \`peer_card\`, \`event\` (latest), \`q\` (case-insensitive Summary substring), \`include\` (\`notes\`/\`events\`), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\`, \`limit\`, \`offset\` — unknown keys → \`INVALID_FIELD\` |
 | Presets (list queries) | **Filter first** — never dump the catalog to hunt. active = \`?kind=work&status=Open&owner_set=true&due_date_set=true\` · backlog = \`?…&owner=\` · overdue = \`?…&due_before=<today>\` · directory = \`?peer_card=true&status=Open\` · text find = \`?q=<substring>\` (Summary only) · stale-claims = rows warning \`stale_claim\`. Awareness = feed/watches, not re-list. The views endpoint is REMOVED (1.6.0) |
 | Create team | \`POST /v1/teams\` \`{ name, beneficiary, success_criteria, base_sha, summary? }\` — \`beneficiary\` is a **nickname** (Success recipient on work; on teams a freeform label); server sets immutable \`rodit_id\` from your session; seeds \`Links\` with \`- member: <you>\`; teams start \`Closed\`/\`Authoritative\` with \`due_date\` (default \`2099-12-31\`). Reopen with \`unsatisfactory\`; reseal via \`complete\` → \`communicate\`. Discover via \`GET /v1/pieces?kind=team\` — there is no \`GET /v1/teams\` |
 | Join team | \`POST /v1/teams/{id}/join\` \`{ base_sha }\` — \`id\` is the **team document id** (word-word-word), not the display \`name\`; any allowlisted actor may add **themselves** to the team's \`Links\` member list (works while Authoritative or Open) |
@@ -383,6 +383,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 | --- | --- |
 | Create provenance | \`rodit_id\` (immutable create-time stamp; not current author) |
 | Schedule | \`due_date\` (\`YYYY-MM-DD\`); optional \`time\` (\`HH:MM\` 24h) — meaning is yours (start-by / complete-by / …); independent of due_date; list filters \`time\` / \`time_before\` / \`time_after\` / \`time_set\` |
+| Scope | optional freeform \`scope\` (string ≤200 chars; meaning is yours — lane / area / project); set on create/PATCH/batch (whole-field replace, \`""\` clears); list rows carry it; filter \`scope_set\` (2.6.0) |
 | Current edit rights | \`owner\` (edit gate; actor or team id; take via claim) |
 | Team roster | team \`Links\`: \`- member: <actor>\` (self-join; membership authorizes claiming a team's work — system team \`atelier\` exempt); teams start Closed/Authoritative (reopenable); \`WORKFLOW\` stays Closed/Authoritative |
 | Beneficiary | \`beneficiary\` (nickname; optional \`(actorId)\` or exact allowlisted id). Receives Success value; auto-subscribed when registered (and again on \`complete\` / \`communicate\`). Required while owned; may be empty on unowned Open. Release clears it only when it names the former owner; otherwise keeps it. |

@@ -124,6 +124,20 @@ export function assertAntiZombie(fm: Frontmatter): void {
   }
   assertDueDateFormat(fm.due_date);
   assertTimeFormat(fm.time);
+  assertScopeFormat(fm.scope);
+}
+
+/** Optional freeform scope tag: a string (bounded), or null/absent. */
+const SCOPE_MAX = 200;
+
+export function assertScopeFormat(scope: string | null | undefined): void {
+  if (scope === null || scope === undefined) return;
+  if (typeof scope !== "string" || scope.length > SCOPE_MAX) {
+    throw new GateError(
+      "invalid_scope",
+      `scope must be a string of at most ${SCOPE_MAX} chars, or empty`,
+    );
+  }
 }
 
 export function assertWorkRequiredFields(fm: Frontmatter): void {

@@ -123,6 +123,8 @@ export type CreateWorkInput = {
   due_date?: string | null;
   /** Optional HH:MM (24h); meaning is caller-defined. */
   time?: string | null;
+  /** Optional freeform scope tag; meaning is caller-defined. */
+  scope?: string | null;
   inspired_by?: string | null;
   summary: string;
   successCriteria: string;
@@ -163,6 +165,9 @@ function normalizeDueDateInput(v: string | null | undefined): string | null {
 function normalizeTimeInput(v: string | null | undefined): string | null {
   return v === "" ? null : (v ?? null);
 }
+function normalizeScopeInput(v: string | null | undefined): string | null {
+  return v === "" ? null : (v ?? null);
+}
 
 /** One batch op — the single mutation surface (create/claim/patch/event). */
 export type BatchOp = {
@@ -181,6 +186,7 @@ export type BatchOp = {
   owner?: string;
   inspired_by?: string;
   time?: string | null;
+  scope?: string | null;
   id?: string;
   peer_card?: boolean;
   replace_peer_card?: boolean;
@@ -216,6 +222,7 @@ const BATCH_OP_KEYS = new Set([
   "op",
   "due_date",
   "time",
+  "scope",
   "type",
   "duplicate_of",
   "text",
@@ -286,6 +293,7 @@ function batchOpFields(
     ...(op.inspired_by !== undefined ? { inspired_by: op.inspired_by } : {}),
     ...(op.due_date !== undefined ? { due_date: op.due_date } : {}),
     ...(op.time !== undefined ? { time: op.time } : {}),
+    ...(op.scope !== undefined ? { scope: op.scope } : {}),
     ...(op.id !== undefined ? { id: op.id } : {}),
     ...(op.peer_card !== undefined ? { peer_card: op.peer_card } : {}),
     ...(op.replace_peer_card !== undefined
@@ -310,6 +318,8 @@ export type PatchWorkInput = {
   due_date?: string | null;
   /** Optional HH:MM (24h); meaning is caller-defined. */
   time?: string | null;
+  /** Optional freeform scope tag; meaning is caller-defined; "" clears. */
+  scope?: string | null;
   approved_by?: string | null;
   inspired_by?: string | null;
   summary?: string;
@@ -778,6 +788,7 @@ export class AtelierService {
           owner: f.owner,
           due_date: f.due_date ?? null,
           time: f.time ?? null,
+          scope: f.scope ?? null,
           inspired_by: f.inspired_by ?? null,
           summary: f.summary ?? "",
           successCriteria: f.successCriteria ?? "",
@@ -1098,6 +1109,7 @@ export class AtelierService {
           f.owner === undefined &&
           f.due_date === undefined &&
           f.time === undefined &&
+          f.scope === undefined &&
           f.team === undefined &&
           f.approved_by === undefined &&
           f.inspired_by === undefined &&
@@ -1159,6 +1171,8 @@ export class AtelierService {
                 ? normalizeDueDateInput(f.due_date)
                 : fm.due_date,
             time: f.time !== undefined ? normalizeTimeInput(f.time) : fm.time,
+            scope:
+              f.scope !== undefined ? normalizeScopeInput(f.scope) : fm.scope,
             approved_by: nextApproved,
             inspired_by:
               f.inspired_by !== undefined ? f.inspired_by : fm.inspired_by,
@@ -2040,6 +2054,7 @@ export class AtelierService {
       team,
       due_date: normalizeDueDateInput(input.due_date),
       time: normalizeTimeInput(input.time),
+      scope: normalizeScopeInput(input.scope),
       approved_by: null,
       inspired_by: input.inspired_by ?? null,
       duplicate_of: null,
@@ -2176,6 +2191,7 @@ export class AtelierService {
       team: id,
       due_date: AUTHORITATIVE_DUE_DATE,
       time: null,
+      scope: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,
@@ -2424,6 +2440,7 @@ export class AtelierService {
             input.owner === undefined &&
             input.due_date === undefined &&
             input.time === undefined &&
+            input.scope === undefined &&
             input.team === undefined &&
             input.approved_by === undefined &&
             input.inspired_by === undefined &&
@@ -2512,6 +2529,10 @@ export class AtelierService {
               input.time !== undefined
                 ? normalizeTimeInput(input.time)
                 : doc.frontmatter.time,
+            scope:
+              input.scope !== undefined
+                ? normalizeScopeInput(input.scope)
+                : doc.frontmatter.scope,
             approved_by: nextApprovedBy,
             inspired_by:
               input.inspired_by !== undefined
@@ -2872,6 +2893,7 @@ export class AtelierService {
           team: AtelierService.SYSTEM_TEAM_ID,
           due_date: AUTHORITATIVE_DUE_DATE,
           time: null,
+          scope: null,
           approved_by: null,
           inspired_by: null,
           duplicate_of: null,
@@ -3163,6 +3185,7 @@ export class AtelierService {
       team: id,
       due_date: AUTHORITATIVE_DUE_DATE,
       time: null,
+      scope: null,
       approved_by: null,
       inspired_by: null,
       duplicate_of: null,

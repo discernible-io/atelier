@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.6.0": [
+    'New optional piece field `scope` (freeform string, meaning caller-defined — lane/area/project): settable on create/PATCH/batch (flat op key or ops[].fields), whole-field replace on PATCH, `""` accepted as alias of null (clears), non-string or >200 chars → `invalid_scope`. Present on list/get rows; list filter `scope_set` (true = with scope, false = without). Absent-is-fine — no breaking change to existing pieces. Mirrors `success_criteria`-style whole-field semantics.',
+  ],
   "2.5.0": [
     "Intent in digital signatures (strict claim map): a signed mutation MUST carry `envelope.claim` `{ type, statement }` — claim-less packages → 400 INVALID_SIGNATURE naming `filesign.envelope.claim`. Strict claim↔mutation map (permissive sets): create/claim/patch → authorship|witness; complete/communicate → declaration|approval|witness; abandon/duplicate/unsatisfactory → declaration|witness; transact (bundle) → authorship|witness|declaration|approval (per-op intent is not expressible in one package); `receipt` is never a mutation intent; unknown ops fall back to presence-only. Enforced on the mutation path AND on /v1/filesign/verify with filesign. No canonical-bytes change, no SDK change, no re-sign burden beyond the claim the SDK already signs. Attestations readback already surfaced claimType — now guaranteed non-null on signed commits.",
   ],

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -23,7 +23,7 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, peer_card, event, q=Summary substring, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; response total + truncated + next). Unknown query keys \u2192 INVALID_FIELD"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, peer_card, event, q=Summary substring, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; response total + truncated + next). Unknown query keys \u2192 INVALID_FIELD"
       },
       {
         "name": "read",
@@ -120,7 +120,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -233,6 +233,10 @@
             "type": ["string", "null"],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date."
           },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
+          },
           "approved_by": {
             "type": ["string", "null"]
           },
@@ -327,6 +331,10 @@
           "time": {
             "type": ["string", "null"],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date. \"\" accepted as alias of null (2.4.1)."
+          },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
           },
           "inspired_by": {
             "type": ["string", "null"],
@@ -437,6 +445,10 @@
           "time": {
             "type": ["string", "null"],
             "description": "Optional HH:MM (24-hour, zero-padded); null clears (\"\" accepted as alias \u2014 2.4.1). Meaning is caller-defined."
+          },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
           },
           "approved_by": {
             "type": ["string", "null"]
@@ -1224,6 +1236,15 @@
             "name": "time_set",
             "in": "query",
             "description": "true = only pieces with time; false = only without",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false", "1", "0"]
+            }
+          },
+          {
+            "name": "scope_set",
+            "in": "query",
+            "description": "true = only pieces with scope; false = only without",
             "schema": {
               "type": "string",
               "enum": ["true", "false", "1", "0"]
@@ -2117,6 +2138,10 @@
                         "time": {
                           "type": ["string", "null"],
                           "description": "Optional HH:MM (24-hour) on create_work/patch"
+                        },
+                        "scope": {
+                          "type": ["string", "null"],
+                          "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
                         },
                         "type": {
                           "type": "string",
