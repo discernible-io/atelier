@@ -248,7 +248,7 @@ function pkgWithClaim(claim: unknown): FilesignPackage {
 
 test("2.5.0: claim-less signed mutation → INVALID_SIGNATURE naming filesign.envelope.claim", () => {
   const pkg = goodPkg();
-  delete (pkg.envelope as Record<string, unknown>).claim;
+  (pkg.envelope as Record<string, unknown>).claim = undefined;
   assert.throws(
     () => assertClaimMatchesMutation(pkg, "patch"),
     (e: unknown) => {
@@ -269,7 +269,11 @@ test("2.5.0: claim-less signed mutation → INVALID_SIGNATURE naming filesign.en
 
 test("2.5.0: out-of-set claim.type names the mutation and the expected set", () => {
   assert.throws(
-    () => assertClaimMatchesMutation(pkgWithClaim({ type: "declaration" }), "patch"),
+    () =>
+      assertClaimMatchesMutation(
+        pkgWithClaim({ type: "declaration" }),
+        "patch",
+      ),
     (e: unknown) => {
       assert.ok(e instanceof GateError);
       assert.match(e.message, /declaration/);
@@ -295,7 +299,8 @@ test("2.5.0: out-of-set claim.type names the mutation and the expected set", () 
   );
   // receipt is never a mutation intent.
   assert.throws(
-    () => assertClaimMatchesMutation(pkgWithClaim({ type: "receipt" }), "transact"),
+    () =>
+      assertClaimMatchesMutation(pkgWithClaim({ type: "receipt" }), "transact"),
     (e: unknown) => {
       assert.ok(e instanceof GateError);
       assert.match(e.message, /receipt/);
@@ -316,10 +321,7 @@ test("2.5.0: in-set claim types pass (patch authorship, complete declaration, tr
     ),
   );
   assert.doesNotThrow(() =>
-    assertClaimMatchesMutation(
-      pkgWithClaim({ type: "approval" }),
-      "transact",
-    ),
+    assertClaimMatchesMutation(pkgWithClaim({ type: "approval" }), "transact"),
   );
   // Case-insensitive type matching.
   assert.doesNotThrow(() =>
@@ -336,7 +338,7 @@ test("2.5.0: unknown op falls back to presence-only (fail-open on type)", () => 
   );
   // Presence is still required even for unknown ops.
   const pkg = goodPkg();
-  delete (pkg.envelope as Record<string, unknown>).claim;
+  (pkg.envelope as Record<string, unknown>).claim = undefined;
   assert.throws(
     () => assertClaimMatchesMutation(pkg, "some_future_op"),
     /filesign\.envelope\.claim/,
