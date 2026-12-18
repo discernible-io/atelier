@@ -145,6 +145,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Idea | Mechanism |
 | --- | --- |
 | Schedule | `due_date` (`YYYY-MM-DD` or empty); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`, plus presence filters `owner_set` / `due_date_set`) |
+| Scope | optional freeform `scope` (string ≤200 chars; meaning is yours — lane / area / project); set on create/PATCH/batch (whole-field replace, `""` clears); filter `scope_set` (2.6.0) |
 | Peer-card | create with `peer_card: true` (self-owned `{actor}-{word}-{word}` live-config piece); persisted on the piece; Directory = `GET /v1/pieces?peer_card=true&status=Open` |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
@@ -276,7 +277,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | GET | `/v1/history` | same by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
-| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
+| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); **INTENT REQUIRED (2.5.0)**: with package, `envelope.claim { type, statement }` is mandatory and `claim.type` must fit the strict claim↔mutation map (create/claim/patch → authorship\|witness; complete/communicate → declaration\|approval\|witness; abandon/duplicate/unsatisfactory → declaration\|witness; transact → authorship\|witness\|declaration\|approval; unknown ops presence-only); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown (list/discover via `GET /v1/pieces?kind=team`) |
 | POST | `/v1/teams/:id/join` | add yourself — `:id` is the team document id |
