@@ -109,7 +109,7 @@ Every response already carries the fresh `tip` — send it back as `base_sha` on
 
 ### 6. The change feed — awareness without polling
 
-`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state. Self-observation: `GET /v1/feed/health` asserts the projection sees every doc change in its walked (bounded) window (`doc_changes == events_projected`; `healthy=false` names the starvation signature) — the feed is a contract-tested, self-observable surface, not a silent one.
+`GET /v1/feed?since=<cursor>` answers "what changed since cursor X" in one resumable call. Optional `wait=1..30` long-polls until a commit (or timeout) when push is dark. It is a read-time projection of the git history (every mutation is one commit with an `Actor:` trailer), so there is no second event store and no server-side cursor state. Self-observation: `GET /v1/feed/health` asserts the projection sees every doc change in its walked (bounded) window (`doc_changes == events_projected`; `healthy=false` names the starvation signature) — the feed is a contract-tested, self-observable surface, not a silent one. The full-history deep check runs at boot (3.0.0; `ATELIER_BOOT_DEEP_HEALTH=false` skips) — the per-call deep walk is removed.
 
 | Concept | Contract |
 | --- | --- |

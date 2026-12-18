@@ -42,6 +42,8 @@ export type AtelierConfig = {
   lokiTlsSkipVerify: boolean;
   /** When true, mutating routes require a non-empty base_sha. */
   requireBaseSha: boolean;
+  /** Boot-time full-depth feed health walk (default true; slow-boot opt-out). */
+  bootDeepHealth: boolean;
   gitBackend: GitBackendKind;
   users: string;
   /** name=tokenId pairs mapping readable actors to Passport token ids */
@@ -288,6 +290,10 @@ export function loadConfig(
     requireBaseSha: truthy(
       reader.get("ATELIER_REQUIRE_BASE_SHA", requireDefault ? "true" : "false"),
       requireDefault,
+    ),
+    bootDeepHealth: truthy(
+      reader.get("ATELIER_BOOT_DEEP_HEALTH", "true"),
+      true,
     ),
     gitBackend: backend,
     users: asString(reader.get("ATELIER_USERS", "")),

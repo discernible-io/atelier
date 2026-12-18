@@ -15,6 +15,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "3.0.0": [
+    "BREAKING: `GET /v1/feed/health?deep=1` is REMOVED — a full-depth walk is minutes of synchronous event-loop blockage (the 2.8.2 502 class behind a query param). The periodic full-history guarantee moved to BOOT: every boot walks all history and logs deep health (warn with detail when the projection is incomplete). Opt out on slow hosts with ATELIER_BOOT_DEEP_HEALTH=false. The per-call probe keeps the fast recent window and now honestly names what it proves (liveness, not deep integrity).",
+    "PERF (duo-scam-cozy on the hot read path): logCommits' full walk is tip-keyed memoized — feed bootstrap, pathsTouchedByActor (every scope=mine read), the attestations route and health re-project the same walk between commits (the common case) without re-paying O(history) git output. Invalidates on any tip move; the bounded `since..HEAD` fast path bypasses the cache.",
+    "FIX: backup-canonical-git.sh retention pruning can no longer delete canonical-pre-restore-*.git rollback mirrors (they matched the old prune glob).",
+    "Derived `due_passed` events now carry the piece's `scope` like real events — client-side stream filters no longer silently drop overdue notices for scoped pieces.",
+  ],
   "2.9.0": [
     "I-1 scope, the queryable half: list `?scope=<value>` exact filter (joins 2.6.0 `scope_set`), and feed event envelopes carry the piece's `scope` tag (null when unscoped) for exact client-side stream filtering. Watches-by-scope is DESIGN-TIER (deferred): filter the feed instead. Field semantics untouched (whole-field replace, backtick-empty-string clears).",
     "I-3/I-5: `POST /v1/teams/{id}/events/{type}` now exists (same handler as the work events route; teams take status events since 1.9.11; born Closed/Authoritative - reopen via unsatisfactory first), AND no unmatched API route ever returns Express HTML again - every 404 is the standard JSON error envelope with requestId.",

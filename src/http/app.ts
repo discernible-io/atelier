@@ -19,7 +19,6 @@ import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
 import {
   FEED_HEALTH_WALK_CAP,
   type FeedScope,
-  MAX_WALK_COMMITS,
   feedHealth,
 } from "../feed/project.js";
 import type { FeedProjection } from "../feed/project.js";
@@ -595,17 +594,17 @@ export function createApp(
    * src/feed/project.ts feedHealth(); shared with the MCP feed_health tool.
    */
   app.get("/v1/feed/health", (req, res) => {
-    // ?deep=1 lifts the walk to full depth (the CI-grade equality) for
-    // on-demand audits — cronable. Default stays fast: the recent window
-    // proves the projection is live, not that all of history is intact
-    // (fruit-femur-flag: "healthy only proves the last 100 commits").
-    const deep = req.query.deep === "1" || req.query.deep === "true";
+    // 3.0.0: the 2.9.0 `?deep=1` per-call walk is REMOVED — a full-depth
+    // walk is minutes of synchronous event-loop blockage (the 2.8.2 502
+    // class). The periodic full-history guarantee lives at boot
+    // (boot.deepHealth, ATELIER_BOOT_DEEP_HEALTH=false to skip).
+    void req;
     res.json(
       feedHealth(
         service.repo,
         service.listAll(),
         actorOf(req),
-        deep ? MAX_WALK_COMMITS : FEED_HEALTH_WALK_CAP,
+        FEED_HEALTH_WALK_CAP,
       ),
     );
   });

@@ -154,8 +154,9 @@ mv "$PARTIAL" "$DEST"
 
 echo "wrote: $DEST${HEAD_SHA:+ (HEAD ${HEAD_SHA})}"
 
-# Retain newest BACKUP_KEEP snapshots; delete the rest (lexicographic = chronological for STAMP).
-mapfile -t EXISTING < <(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'canonical-*.git' | sort)
+# Retain newest BACKUP_KEEP snapshots (canonical-2*.git — the date-stamped
+# mirrors; canonical-pre-restore-*.git rollback mirrors are NEVER pruned).
+mapfile -t EXISTING < <(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'canonical-2*.git' | sort)
 COUNT="${#EXISTING[@]}"
 if (( COUNT > BACKUP_KEEP )); then
   REMOVE_COUNT=$((COUNT - BACKUP_KEEP))
@@ -165,5 +166,5 @@ if (( COUNT > BACKUP_KEEP )); then
   done
 fi
 
-REMAINING="$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'canonical-*.git' | wc -l | tr -d ' ')"
+REMAINING="$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'canonical-2*.git' | wc -l | tr -d ' ')"
 echo "==> done (${REMAINING} snapshot(s) under ${BACKUP_DIR})"

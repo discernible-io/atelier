@@ -438,72 +438,38 @@ export class GitStore implements RepoStore {
    * Falls back to the full walk when the cursor is missing/unknown (rewind
    * semantics unchanged: callers treat "cursor never seen" as full window).
    */
+  private logCache: { key: string; entries: CommitLogEntry[] } | null = null;
+
   logCommits(
     opts: { sinceSha?: string; maxCommits?: number } = {},
   ): CommitLogEntry[] {
     const max = Math.max(1, Math.min(opts.maxCommits ?? 5000, 20_000));
-    const END = "@@ATELIER_FEED_END@@";
-    const format = `%H%x09%aI%x09%P%x09%B%x09${END}`;
-    const flags = [
-      "--first-parent",
-      "--diff-merges=first-parent",
-      "--name-status",
-      `--max-count=${max}`,
-      `--format=${format}`,
-    ];
-    const parse = (raw: string): CommitLogEntry[] => {
-      const entries: CommitLogEntry[] = [];
-      let current: CommitLogEntry | null = null;
-      let inChanges = false;
-      const flush = () => {
-        if (current) entries.push(current);
-      };
-      for (const line of raw.split("\n")) {
-        if (line === `\t${END}`) {
-          inChanges = true;
-          continue;
+    // 3.0.0 tip-keyed memo (duo-scam-cozy on the hot read path): the full
+    // walk is O(history) output, and between commits — the common case —
+    // callers (feed bootstrap, pathsTouchedByActor, attestations, health)
+    // re-project the same walk over and over. Cache keyed on tip:max;
+    // commits only append, so any tip move invalidates. The bounded
+    // `since..HEAD` fast path bypasses the cache (output depends on `since`).
+    if (!opts.sinceSha) {
+      try {
+        const key = `${this.tipSha()}:${max}`;
+        if (this.logCache && this.logCache.key === key) {
+          return this.logCache.entries;
         }
-        if (/^[0-9a-f]{40}\t/.test(line)) {
-          flush();
-          inChanges = false;
-          const [sha, at, parents = "", firstBody = ""] = line.split("\t");
-          current = {
-            sha,
-            at,
-            message: firstBody,
-            parents: parents ? parents.split(" ").filter(Boolean).length : 1,
-            changes: [],
-          };
-          continue;
-        }
-        if (!current) continue;
-        if (inChanges) {
-          const m = /^([AMD])\t(.+)$/.exec(line);
-          if (m) {
-            current.changes.push({
-              status: m[1] as CommitChange["status"],
-              path: m[2],
-            });
-          }
-          continue;
-        }
-        current.message += (current.message ? "\n" : "") + line;
+        const entries = this.walkLog(max);
+        this.logCache = { key, entries };
+        return entries;
+      } catch {
+        /* tipSha unavailable — fall through to the direct walk */
       }
-      flush();
-
-      for (const e of entries) {
-        const actorMatch = /Actor:\s*(\S+)/.exec(e.message);
-        if (actorMatch) e.actor = actorMatch[1];
-      }
-      return entries;
-    };
+    }
 
     // Fast path: bounded walk when the cursor is sha-shaped and known to git.
     const since = opts.sinceSha;
     if (since && /^[0-9a-f]{7,40}$/.test(since)) {
       try {
-        return parse(
-          runGit(["log", ...flags, `${since}..HEAD`, "--"], {
+        return this.parseLog(
+          runGit(["log", ...this.logFlags(max), `${since}..HEAD`, "--"], {
             cwd: this.cfg.workTree,
           }),
         );
@@ -512,9 +478,32 @@ export class GitStore implements RepoStore {
       }
     }
 
+    const entries = this.walkLog(max);
+    const window: CommitLogEntry[] = [];
+    for (const e of entries) {
+      if (e.sha === opts.sinceSha) break;
+      window.push(e);
+    }
+    return window;
+  }
+
+  private logFlags(max: number): string[] {
+    return [
+      "--first-parent",
+      "--diff-merges=first-parent",
+      "--name-status",
+      `--max-count=${max}`,
+      "--format=%H%x09%aI%x09%P%x09%B%x09@@ATELIER_FEED_END@@",
+    ];
+  }
+
+  /** Full newest-first walk + parse — the memoizable no-since path. */
+  private walkLog(max: number): CommitLogEntry[] {
     let out: string;
     try {
-      out = runGit(["log", ...flags, "--"], { cwd: this.cfg.workTree });
+      out = runGit(["log", ...this.logFlags(max), "--"], {
+        cwd: this.cfg.workTree,
+      });
     } catch {
       // Older git without --diff-merges: -m + --first-parent is equivalent.
       try {
@@ -525,7 +514,7 @@ export class GitStore implements RepoStore {
             "-m",
             "--name-status",
             `--max-count=${max}`,
-            `--format=${format}`,
+            "--format=%H%x09%aI%x09%P%x09%B%x09@@ATELIER_FEED_END@@",
             "--",
           ],
           { cwd: this.cfg.workTree },
@@ -534,16 +523,55 @@ export class GitStore implements RepoStore {
         return [];
       }
     }
+    return this.parseLog(out);
+  }
 
-    const entries = parse(out);
-
-    if (!opts.sinceSha) return entries;
-    const window: CommitLogEntry[] = [];
-    for (const e of entries) {
-      if (e.sha === opts.sinceSha) break;
-      window.push(e);
+  private parseLog(raw: string): CommitLogEntry[] {
+    const END = "@@ATELIER_FEED_END@@";
+    const entries: CommitLogEntry[] = [];
+    let current: CommitLogEntry | null = null;
+    let inChanges = false;
+    const flush = () => {
+      if (current) entries.push(current);
+    };
+    for (const line of raw.split("\n")) {
+      if (line === `\t${END}`) {
+        inChanges = true;
+        continue;
+      }
+      if (/^[0-9a-f]{40}\t/.test(line)) {
+        flush();
+        inChanges = false;
+        const [sha, at, parents = "", firstBody = ""] = line.split("\t");
+        current = {
+          sha,
+          at,
+          message: firstBody,
+          parents: parents ? parents.split(" ").filter(Boolean).length : 1,
+          changes: [],
+        };
+        continue;
+      }
+      if (!current) continue;
+      if (inChanges) {
+        const m = /^([AMD])\t(.+)$/.exec(line);
+        if (m) {
+          current.changes.push({
+            status: m[1] as CommitChange["status"],
+            path: m[2],
+          });
+        }
+        continue;
+      }
+      current.message += (current.message ? "\n" : "") + line;
     }
-    return window;
+    flush();
+
+    for (const e of entries) {
+      const actorMatch = /Actor:\s*(\S+)/.exec(e.message);
+      if (actorMatch) e.actor = actorMatch[1];
+    }
+    return entries;
   }
 
   pathsTouchedByActor(actor: string, maxCommits = 20_000): string[] {

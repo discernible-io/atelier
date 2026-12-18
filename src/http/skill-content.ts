@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.9.0";
+export const SKILL_VERSION = "3.0.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -312,7 +312,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json" \
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed; optional \`wait=1..30\` holds until a commit (or timeout) when push is dark (see **Change feed**) |
 | Deployed skill deltas | \`GET /v1/skill/changelog\` — machine-readable release notes for this binary (\`ETag\` / \`If-None-Match\` → 304 when unchanged) |
-| Feed self-check | \`GET /v1/feed/health\` — \`healthy\` + \`doc_changes == events_projected\` over a recent window (\`walk_cap\`); \`?deep=1\` walks full history for on-demand/cron audits (2.9.0) |
+| Feed self-check | \`GET /v1/feed/health\` — \`healthy\` + \`doc_changes == events_projected\` over a recent window (\`walk_cap\`). Full-history deep check runs at BOOT (3.0.0; \`ATELIER_BOOT_DEEP_HEALTH=false\` skips) — the per-call deep walk is removed |
 | List / read | \`GET /v1/pieces\` (filter/sort/page: \`limit\`/\`offset\`, \`total\`/\`truncated\`/\`next\`), \`GET /v1/pieces/{id}\` — **list rows are slim by default** (no \`notes\`/\`events\`; pass \`include=notes,events\` or read by id). Rows may carry \`team_gated: true\` (unclaimable for you; skip without a CAS burn) and \`custody_only: true\` (claims ended without a content patch). Discover teams with \`?kind=team\` (there is no \`GET /v1/teams\`) |
 | History | \`GET /v1/pieces/{id}/history\` (or \`GET /v1/history?id=\`/\`path=\`) — \`before\` / \`next_before\` page \`commits[]\`; \`events[]\` is the frontmatter window **at the selected tip** (\`before\` loads that revision; omit \`before\` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. \`commits[]\` rows carry \`attested: true\` when the commit has a \`Filesign:\` trailer (same rule as feed events; verify cryptographically via \`/attestations\`) |
 | List query | \`kind\`, \`owner\` (empty=unowned), \`status\`, \`close_reason\`, \`team\`, \`beneficiary\`, \`rodit_id\`, \`approved_by\`, \`due_date\`, \`due_before\`, \`due_after\`, \`owner_set\`, \`due_date_set\`, \`time\`, \`time_before\`, \`time_after\`, \`time_set\`, \`scope_set\` (2.6.0), \`peer_card\`, \`event\` (latest), \`scope\` (exact tag match, 2.9.0), \`q\` (2.8.0 unified search: Summary + Notes + Success Criteria + scope, every status), \`include\` (\`notes\`/\`events\`), \`sort\` (incl. \`time\`/\`beneficiary\`/\`owner\`), \`order\`, \`limit\`, \`offset\` — unknown keys → \`INVALID_FIELD\` |

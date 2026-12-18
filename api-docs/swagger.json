@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "2.9.0",
+    "version": "3.0.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -127,7 +127,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "2.9.0",
+      "version": "3.0.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -1840,7 +1840,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Feed self-observation (2.8.0)",
-        "description": "Asserts the projection sees every doc change the walked history holds: work/teams doc_changes == events_projected (one event per (commit, doc) change by construction). The walk is bounded to a recent window (walk_cap, 100 commits - the probe never blocks the event loop; full-depth equality is the CI gate test's job). A canary walk distinguishes empty history from a starved walk (output-size caps / git failure, healthy=false with detail). `?deep=1` lifts the walk to full history (walk_cap 5000) for on-demand/cron audits - the default window proves liveness, not deep integrity.",
+        "description": "Asserts the projection sees every doc change the walked history holds: work/teams doc_changes == events_projected (one event per (commit, doc) change by construction). The walk is bounded to a recent window (walk_cap, 100 commits - the probe never blocks the event loop; full-depth equality is the CI gate test's job). A canary walk distinguishes empty history from a starved walk (output-size caps / git failure, healthy=false with detail). 3.0.0: the per-call deep walk is REMOVED (event-loop blockage) - the full-history guarantee lives at BOOT (ATELIER_BOOT_DEEP_HEALTH=false skips); this probe's window proves liveness, not deep integrity.",
         "operationId": "getFeedHealth",
         "x-mcp-tool": "feed_health",
         "tags": [

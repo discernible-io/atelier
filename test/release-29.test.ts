@@ -187,11 +187,9 @@ test("I-1: feed event envelopes carry scope for exact client-side filtering", as
   assert.equal(ev2.scope, null);
 });
 
-test("deep health: ?deep=1 raises the walk cap to full history", async () => {
+test("3.0.0: ?deep=1 removed — the deep walk lives at boot, probe stays fast", async () => {
   const h = await api("GET", "/v1/feed/health?deep=1");
   assert.equal(h.json.healthy, true);
-  assert.equal(h.json.walk_cap, 5000);
+  assert.equal(h.json.walk_cap, 100, "deep param must not lift the walk (boot owns it now)");
   assert.equal(h.json.doc_changes, h.json.events_projected);
-  const fast = await api("GET", "/v1/feed/health");
-  assert.equal(fast.json.walk_cap, 100);
 });

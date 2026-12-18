@@ -9,6 +9,7 @@ import { createPassportWebhookLookup } from "./feed/passport-webhook.js";
 import { FeedPusher } from "./feed/push.js";
 import { createRoditFeedPushDeliver } from "./feed/rodit-push.js";
 import { FeedCommitWaiters } from "./feed/waiters.js";
+import { feedHealth, MAX_WALK_COMMITS } from "./feed/project.js";
 import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
@@ -226,6 +227,43 @@ async function main(): Promise<void> {
     feedWaiters.notify();
   };
   let shuttingDown = false;
+
+  // Boot-time deep feed health (3.0.0): the 2.9.0 per-call `?deep=1` walk
+  // blocked the event loop (the 2.8.2 502 class again). The periodic
+  // full-history guarantee now lives at boot — the one moment blocking is
+  // free — and the per-call param is removed. Opt out for slow hosts via
+  // ATELIER_BOOT_DEEP_HEALTH=false.
+  if (cfg.bootDeepHealth) {
+    try {
+      const deep = feedHealth(store, service.listAll(), "atelier", MAX_WALK_COMMITS);
+      const log = {
+        component: "feed",
+        operation: "boot.deepHealth",
+        sourceId: "index",
+        walkCommits: deep.walk_commits,
+        walkCap: deep.walk_cap,
+        docChanges: deep.doc_changes,
+        eventsProjected: deep.events_projected,
+      };
+      if (deep.healthy) {
+        logger.info("deep feed health at boot: projection complete", log);
+      } else {
+        logger.warn("deep feed health UNHEALTHY at boot", {
+          ...log,
+          result: "failure",
+          resultText: deep.detail ?? "projection incomplete",
+        });
+      }
+    } catch (e) {
+      logger.warn("boot deep feed health failed", {
+        component: "feed",
+        operation: "boot.deepHealth",
+        sourceId: "index",
+        result: "failure",
+        resultText: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
 
   const server: Server = app.listen(cfg.port, () => {
     logger.info("Server started", {

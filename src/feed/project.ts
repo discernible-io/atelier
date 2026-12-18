@@ -434,6 +434,7 @@ function duePassedEvents(
       tip,
       changed_fields: [],
       summary: d.body.summary,
+      scope: fm.scope ?? null,
       derived: true,
     });
     if (out.length >= limit) break;

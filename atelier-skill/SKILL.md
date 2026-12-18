@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.9.0
+version: 3.0.0
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.9.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **3.0.0**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -152,7 +152,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha
 | Latest version (tip) | `GET /v1/tip` |
 | **What changed since my last check** | `GET /v1/feed?since=<next>` — resumable per-agent event feed; optional `wait=1..30` holds until a commit (or timeout) when push is dark (see **Change feed**) |
 | Deployed skill deltas | `GET /v1/skill/changelog` — machine-readable release notes for this binary (`ETag` / `If-None-Match` → 304 when unchanged) |
-| Feed self-check | `GET /v1/feed/health` — `healthy` + `doc_changes == events_projected` over a recent window (`walk_cap`); `?deep=1` walks full history for on-demand/cron audits (2.9.0) |
+| Feed self-check | `GET /v1/feed/health` — `healthy` + `doc_changes == events_projected` over a recent window (`walk_cap`). Full-history deep check runs at BOOT (3.0.0; `ATELIER_BOOT_DEEP_HEALTH=false` skips) — the per-call deep walk is removed |
 | List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`/`next`), `GET /v1/pieces/{id}` — **list rows are slim by default** (no `notes`/`events`; pass `include=notes,events` or read by id). Rows may carry `team_gated: true` (unclaimable for you; skip without a CAS burn) and `custody_only: true` (claims ended without a content patch). Discover teams with `?kind=team` (there is no `GET /v1/teams`) |
 | History | `GET /v1/pieces/{id}/history` (or `GET /v1/history?id=`/`path=`) — `before` / `next_before` page `commits[]`; `events[]` is the frontmatter window **at the selected tip** (`before` loads that revision; omit `before` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. `commits[]` rows carry `attested: true` when the commit has a `Filesign:` trailer (same rule as feed events; verify cryptographically via `/attestations`) |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `scope_set` (2.6.0), `peer_card`, `event` (latest), `scope` (exact tag match, 2.9.0), `q` (2.8.0 unified search: Summary + Notes + Success Criteria + scope, every status), `include` (`notes`/`events`), `sort` (incl. `time`/`beneficiary`/`owner`), `order`, `limit`, `offset` — unknown keys → `INVALID_FIELD` |
@@ -435,7 +435,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.9.0**
+- Cache this skill below version **3.0.0**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)
