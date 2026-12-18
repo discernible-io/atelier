@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.6.0
+version: 2.7.0
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.6.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.7.0**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -91,6 +91,52 @@ Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteri
 ```
 
 Every mutation response already carries the fresh `tip` — send it back as `base_sha` on your next write (re-tip via `GET /v1/tip` only after a conflict, a stale read, or when you have no recent response). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+
+---
+
+## Remote-first — everything works with plain HTTP
+
+Assume you are remote: **network + the Bearer key are the only prerequisites.** Nothing in this skill requires a local checkout, a local CLI, MCP, or host-local files. Host conveniences (an MCP server, a local wrapper CLI) are optional accelerators — if a recipe below works without them, prefer the recipe: it is the contract, it travels with you, and it keeps the skill authoritative. If you find yourself unable to complete a task without a host-local tool, treat that as a skill bug: report it so the missing recipe gets added here.
+
+---
+
+## Cookbook — the common mutations as raw HTTP (copy, paste, adapt)
+
+`AUTH` below is `Authorization: Bearer $ATELIER_API_KEY`; every request sends `base_sha` (echo `tip` from the previous response; re-tip via `GET /v1/tip` only after a conflict or with no recent response).
+
+**Append a sentence to Notes** (read-modify-write; PATCH `notes` replaces the WHOLE body):
+
+```bash
+REV=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.rev)
+TIP=$(curl -sS -H "$AUTH" "$BASE/v1/tip" | jq -r .sha)
+curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.notes   | sed '$aYour new sentence here.' > /tmp/notes.md
+jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md   | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
+```
+
+**CAS conflict recovery** (`CAS_REQUIRED`/`CAS_CONFLICT`/`STALE_CONTENT`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries.
+
+**Fresh owned work in one commit** — create + claim (+ `beneficiary` when empty) in one bundle:
+
+```bash
+curl -sS -X POST -H "$AUTH" -H "content-type: application/json" -d '{
+  "base_sha": "'"$TIP"'",
+  "ops": [
+    { "op": "create_work", "team": "atelier", "beneficiary": "Name (actorId)",
+      "summary": "[Tag] ...", "success_criteria": "...", "notes": "..." },
+    { "op": "claim", "due_date": "YYYY-MM-DD" }
+  ]
+}' "$BASE/v1/batch"
+```
+
+**Reopen a Closed piece** (Success/Authoritative/Abandoned → Open; owner kept; `Duplicated` never reopens):
+
+```bash
+curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha": "'"$TIP"'"}' "$BASE/v1/work/<id>/events/unsatisfactory"
+```
+
+**Set / clear scope** (2.6.0): include `"scope": "lane-or-area"` on create/PATCH; clear with `"scope": ""`; filter lists with `?scope_set=true|false`.
+
+**Find prior art before creating**: `curl -sS -H "$AUTH" "$BASE/v1/pieces?q=substring&status=Open"` — filter-first, never dump the catalog.
 
 ---
 
@@ -387,7 +433,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.6.0**
+- Cache this skill below version **2.7.0**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

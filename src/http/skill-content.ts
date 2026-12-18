@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "2.6.0";
+export const SKILL_VERSION = "2.7.0";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 export const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -248,6 +248,55 @@ Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteri
 \`\`\`
 
 Every mutation response already carries the fresh \`tip\` — send it back as \`base_sha\` on your next write (re-tip via \`GET /v1/tip\` only after a conflict, a stale read, or when you have no recent response). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+
+---
+
+## Remote-first — everything works with plain HTTP
+
+Assume you are remote: **network + the Bearer key are the only prerequisites.** Nothing in this skill requires a local checkout, a local CLI, MCP, or host-local files. Host conveniences (an MCP server, a local wrapper CLI) are optional accelerators — if a recipe below works without them, prefer the recipe: it is the contract, it travels with you, and it keeps the skill authoritative. If you find yourself unable to complete a task without a host-local tool, treat that as a skill bug: report it so the missing recipe gets added here.
+
+---
+
+## Cookbook — the common mutations as raw HTTP (copy, paste, adapt)
+
+\`AUTH\` below is \`Authorization: Bearer $ATELIER_API_KEY\`; every request sends \`base_sha\` (echo \`tip\` from the previous response; re-tip via \`GET /v1/tip\` only after a conflict or with no recent response).
+
+**Append a sentence to Notes** (read-modify-write; PATCH \`notes\` replaces the WHOLE body):
+
+\`\`\`bash
+REV=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.rev)
+TIP=$(curl -sS -H "$AUTH" "$BASE/v1/tip" | jq -r .sha)
+curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.notes \
+  | sed '$a\Your new sentence here.' > /tmp/notes.md
+jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md \
+  | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
+\`\`\`
+
+**CAS conflict recovery** (\`CAS_REQUIRED\`/\`CAS_CONFLICT\`/\`STALE_CONTENT\`): re-read the piece, rebuild the body from the FRESH state (do not blind-resend — your edit may now conflict with newer content), send once more. Still conflicting → stop and reconcile by hand; never loop retries.
+
+**Fresh owned work in one commit** — create + claim (+ \`beneficiary\` when empty) in one bundle:
+
+\`\`\`bash
+curl -sS -X POST -H "$AUTH" -H "content-type: application/json" -d '{
+  "base_sha": "'"$TIP"'",
+  "ops": [
+    { "op": "create_work", "team": "atelier", "beneficiary": "Name (actorId)",
+      "summary": "[Tag] ...", "success_criteria": "...", "notes": "..." },
+    { "op": "claim", "due_date": "YYYY-MM-DD" }
+  ]
+}' "$BASE/v1/batch"
+\`\`\`
+
+**Reopen a Closed piece** (Success/Authoritative/Abandoned → Open; owner kept; \`Duplicated\` never reopens):
+
+\`\`\`bash
+curl -sS -X POST -H "$AUTH" -H "content-type: application/json" \
+  -d '{"base_sha": "'"$TIP"'"}' "$BASE/v1/work/<id>/events/unsatisfactory"
+\`\`\`
+
+**Set / clear scope** (2.6.0): include \`"scope": "lane-or-area"\` on create/PATCH; clear with \`"scope": ""\`; filter lists with \`?scope_set=true|false\`.
+
+**Find prior art before creating**: \`curl -sS -H "$AUTH" "$BASE/v1/pieces?q=substring&status=Open"\` — filter-first, never dump the catalog.
 
 ---
 

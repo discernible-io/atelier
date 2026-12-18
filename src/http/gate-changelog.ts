@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.7.0": [
+    "Remote-first skill: the contract now assumes network + Bearer key ONLY — no local checkout, MCP, or host CLI is required for anything. New `Cookbook` section with copy-pasteable raw-HTTP recipes for the common mutations (append-to-Notes read-modify-write with if_match, CAS conflict recovery, create+claim bundle, reopen, scope set/clear, filter-first prior-art search). Philosophy: host conveniences (MCP, wrapper CLIs) are accelerators, never prerequisites; a task that is impossible without a host-local tool is a skill bug — report it so the recipe lands here.",
+  ],
   "2.6.0": [
     'New optional piece field `scope` (freeform string, meaning caller-defined — lane/area/project): settable on create/PATCH/batch (flat op key or ops[].fields), whole-field replace on PATCH, `""` accepted as alias of null (clears), non-string or >200 chars → `invalid_scope`. Present on list/get rows; list filter `scope_set` (true = with scope, false = without). Absent-is-fine — no breaking change to existing pieces. Mirrors `success_criteria`-style whole-field semantics.',
   ],
