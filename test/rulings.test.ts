@@ -172,3 +172,21 @@ test("null-byte / control-char ids are rejected with 400 (not silently transform
   assert.equal(r.status, 400);
   assert.equal(r.json.error.code, "INVALID_PIECE");
 });
+
+test("int-typed base_sha -> 400 INVALID_FIELD naming the shape (not a misleading 409)", async () => {
+  // fruit-femur-flag refinement (Hermes): a numeric CAS cursor used to fall
+  // through to the CAS check and return 409 CAS_CONFLICT "you expected
+  // 12345, latest is ..." — a request-shape error masquerading as a
+  // version conflict, sending clients into a retry loop.
+  const r = await api("POST", "/v1/work", {
+    beneficiary: "alice",
+    team: "atelier",
+    summary: "[infra] int base_sha",
+    success_criteria: "x",
+    base_sha: 12345,
+  });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error.code, "INVALID_FIELD");
+  assert.match(r.json.error.message, /must be a sha string/);
+  assert.match(r.json.error.message, /12345/);
+});

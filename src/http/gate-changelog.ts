@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.8.2": [
+    "Error-semantics refinement (fruit-femur-flag, Hermes): non-string / non-sha-shaped `base_sha` / `expected_version` no longer fall through to the CAS check. A numeric cursor (e.g. base_sha: 12345 - the confusion `expected_version` invites) used to produce a misleading `409 CAS_CONFLICT` ('you expected 12345, latest is ...') that sent clients into a retry loop for a request-shape error. Now: `400 INVALID_FIELD` naming the field and the expected form (7..40 hex sha string from GET /v1/tip). Real stale-tip conflicts keep the 409. Also: `scripts/restore-canonical-git.sh` joins the backup script - incident restore with fsck-gated snapshots, an automatic pre-restore mirror (reversible), ownership-preserving swap across the Podman uid-remap, and service stop/start + /health probe. Dry-run by default, --yes to apply.",
+  ],
   "2.8.1": [
     "stud-ice-cinch fix: the feed long-poll wait loop is ONE implementation again (src/feed/wait.ts feedProjectionWithWait). The HTTP route and the MCP `feed` tool had drifted - the tool polled every 400ms with no wake bridge and no drift heal. MCP long-polls now wake on own-process commits (the MCP server wires its own FeedCommitWaiters to store.onCommit), reconcile out-of-band drift before projecting (heal-before-announce parity with the route), and share the abort/deadline semantics verbatim. HTTP behavior unchanged (same loop, now shared code). Repo hygiene riding the same version: 79 unused export keywords removed (movie-plus-civic whole-repo scrub, gauge ramp-clear-clump finding) and the three inline spawnSync call sites carry declared maxBuffer budgets (duo-scam-cozy).",
   ],

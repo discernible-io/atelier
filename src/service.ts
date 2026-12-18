@@ -1400,6 +1400,21 @@ export class AtelierService {
         400,
       );
     }
+    // Type validation (fruit-femur-flag refinement): the CAS cursor is a git
+    // sha STRING. A number (or other non-string/non-sha value) used to fall
+    // through to the CAS check and produce a misleading 409 "you expected
+    // 12345, latest is ..." — sending clients into a retry loop for what is
+    // a request-shape error. Reject at the shape boundary instead.
+    if (
+      sha &&
+      (typeof sha !== "string" || !/^[0-9a-f]{7,40}$/.test(sha))
+    ) {
+      throw new GateError(
+        "invalid_field",
+        `base_sha / expected_version must be a sha string (7..40 hex chars, from GET /v1/tip); got ${typeof sha} ${JSON.stringify(sha)}`,
+        400,
+      );
+    }
     return sha;
   }
 
