@@ -18,7 +18,6 @@ import { canonicalEventRequest, canonicalRequest } from "../docs/filesign.js";
 import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
 import {
   type FeedScope,
-  eventsFromWindow,
   feedHealth,
   projectFeed,
 } from "../feed/project.js";
