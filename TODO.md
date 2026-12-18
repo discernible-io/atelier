@@ -1,6 +1,6 @@
 # TODO
 
-Authority: atelier piece **`flame-dowry-math`** (this file is a pointer only).
+Authority: atelier piece **`wreck-curvy-sadly`** (this file is a pointer only).
 
 **Open (gate):** one minor row — unfiltered list truncation (polish `next_cursor` or document filter-first).
 
