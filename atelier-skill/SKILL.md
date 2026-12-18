@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 2.8.0
+version: 2.8.1
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.8.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **2.8.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -434,7 +434,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Expect `PATCH` to take ownership — use `POST /v1/work/{id}/claim`
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **2.8.0**
+- Cache this skill below version **2.8.1**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

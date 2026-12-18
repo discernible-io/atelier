@@ -69,7 +69,7 @@ type FeedEvent = {
 
 export type FeedScope = "mine" | "watched" | "all";
 
-type FeedProjection = {
+export type FeedProjection = {  // re-exported for feed/wait.ts (the shared wait loop consumer)
   /** Oldest → newest. */
   events: FeedEvent[];
   /**
@@ -437,7 +437,7 @@ function duePassedEvents(
   return out;
 }
 
-type FeedQuery = {
+export type FeedQuery = {  // re-exported for feed/wait.ts (the shared wait loop consumer)
   sinceSha?: string;
   scope: FeedScope;
   limit: number;

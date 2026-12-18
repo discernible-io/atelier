@@ -18,7 +18,9 @@ import {
   listIncludes,
   parseListPiecesQuery,
 } from "../docs/query.js";
-import { type FeedScope, feedHealth, projectFeed } from "../feed/project.js";
+import { feedHealth, type FeedScope } from "../feed/project.js";
+import { FeedCommitWaiters } from "../feed/waiters.js";
+import { feedProjectionWithWait } from "../feed/wait.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
 import { hexPushSecretToWhsec } from "../feed/webhook-sign.js";
 import { createRepoStore } from "../git/forge.js";
@@ -38,6 +40,7 @@ function bootService(): {
   actor: string;
   auth: AuthConfig;
   watches: WatchStore;
+  feedWaiters: FeedCommitWaiters;
 } {
   const cfg = loadConfig();
   const store = createRepoStore(cfg);
@@ -55,6 +58,11 @@ function bootService(): {
     idempotencyDir: cfg.idempotencyDir,
     watches,
   });
+  // Own-process wake bridge for the shared feed wait loop: commits made via
+  // this MCP session wake its long-polls directly. Commits landing in the
+  // HTTP process are still caught by the first-slice tip probe + sync.
+  const feedWaiters = new FeedCommitWaiters();
+  store.onCommit = () => feedWaiters.notify();
   try {
     service.ensureWorkflowMirror("atelier", service.tip() || "");
     service.ensureGateChangelog("atelier", service.tip() || "");
@@ -118,6 +126,7 @@ function bootService(): {
     actor,
     auth,
     watches,
+    feedWaiters,
   };
 }
 
@@ -162,7 +171,7 @@ function desc(name: string, fallback: string): string {
 }
 
 async function main() {
-  const { service, actor, auth, watches } = bootService();
+  const { service, actor, auth, watches, feedWaiters } = bootService();
   const server = new McpServer({ name: "atelier", version: SKILL_VERSION });
 
   server.tool("skill", desc("skill", "Agent skill playbook"), {}, async () =>
@@ -754,32 +763,19 @@ async function main() {
       try {
         const scope: FeedScope = "mine";
         const sinceSha = input.since?.trim() || undefined;
-        const projectOnce = () =>
-          projectFeed(
-            service.repo,
-            service.listAll(),
-            actor,
-            watches.get(actor),
-            {
-              sinceSha,
-              scope,
-              limit: input.limit ?? 50,
-            },
-          );
-        let out = projectOnce();
-        if (
-          input.wait !== undefined &&
-          !out.events.some((e) => !e.derived) &&
-          !out.rewind
-        ) {
-          const tip0 = service.tip();
-          const deadline = Date.now() + input.wait * 1000;
-          while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 400));
-            if (service.tip() !== tip0) break;
-          }
-          out = projectOnce();
-        }
+        // Shared projection + wait path (2.8.1): the route and this tool had
+        // drifted (route wake-driven, tool 400ms polling). Same helper now,
+        // with this process's own wake bridge + heal-before-announce parity.
+        const out = await feedProjectionWithWait({
+          store: service.repo,
+          docs: () => service.listAll(),
+          actor,
+          watches: watches.get(actor),
+          query: { sinceSha, scope, limit: input.limit ?? 50 },
+          waitSec: input.wait,
+          wake: feedWaiters,
+          reconcile: () => service.repo.reconcile(),
+        });
         return ok({
           tip: service.tip(),
           events: out.events,

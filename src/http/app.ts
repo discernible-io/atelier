@@ -19,8 +19,9 @@ import { listIncludes, parseListPiecesQuery } from "../docs/query.js";
 import {
   type FeedScope,
   feedHealth,
-  projectFeed,
 } from "../feed/project.js";
+import { feedProjectionWithWait } from "../feed/wait.js";
+import type { FeedProjection } from "../feed/project.js";
 import type { PushOutcomeRecord } from "../feed/push.js";
 import type { FeedCommitWaiters } from "../feed/waiters.js";
 import { parseWatchesUpdate, publicWatches } from "../feed/watches.js";
@@ -548,66 +549,24 @@ export function createApp(
         waitSec = n;
       }
       const query = parseFeedQuery(req);
-      const projectOnce = () => {
-        // Heal-before-announce: reconcile out-of-band drift so the feed carries
-        // tombstones at teardown time, not whenever someone next runs sanity.
-        try {
-          service.repo.reconcile();
-        } catch (e) {
-          logger.warn("feed reconcile failed", {
-            component: "feed",
-            operation: "feed.reconcile",
-            sourceId: "http/app",
-            result: "failure",
-            resultText: e instanceof Error ? e.message : String(e),
-          });
-        }
-        return projectFeed(
-          service.repo,
-          service.listAll(),
+      let out: FeedProjection;
+      try {
+        out = await feedProjectionWithWait({
+          store: service.repo,
+          docs: () => service.listAll(),
           actor,
-          watches.get(actor),
+          watches: watches.get(actor),
           query,
-        );
-      };
-      let out = projectOnce();
-      // Long-poll when there are no non-derived events (due_passed alone must
-      // not skip the wait — agents still need a wake on the next real commit).
-      const hasRealEvents = (events: { derived?: boolean }[]) =>
-        events.some((e) => !e.derived);
-      if (waitSec !== undefined && !hasRealEvents(out.events) && !out.rewind) {
-        const tip0 = service.tip();
-        const deadline = Date.now() + waitSec * 1000;
-        let firstSlice = true;
-        while (Date.now() < deadline) {
-          if (res.writableEnded || req.aborted) break;
-          const remaining = deadline - Date.now();
-          if (remaining <= 0) break;
-          const slice = Math.min(400, remaining);
-          if (options.feedWaiters) {
-            try {
-              const woken = await options.feedWaiters.wait(slice);
-              // Wake path: a commit landed — re-project directly, no tip
-              // probe. Timeout slices do NOT probe the tip either (the old
-              // loop burned one rev-parse per 400ms slice, ~75 per wait=30);
-              // a single probe on the first slice catches a commit that
-              // landed between projecting and waiting.
-              if (woken === "commit") break;
-              if (firstSlice && service.tip() !== tip0) break;
-            } catch (e) {
-              if (e instanceof GateError && e.status === 503) {
-                res.setHeader("Retry-After", "2");
-                throw e;
-              }
-              throw e;
-            }
-          } else {
-            await new Promise((r) => setTimeout(r, slice));
-            if (service.tip() !== tip0) break;
-          }
-          firstSlice = false;
+          waitSec,
+          wake: options.feedWaiters,
+          reconcile: () => service.repo.reconcile(),
+          shouldAbort: () => res.writableEnded || req.aborted,
+        });
+      } catch (e) {
+        if (e instanceof GateError && e.status === 503) {
+          res.setHeader("Retry-After", "2");
         }
-        out = projectOnce();
+        throw e;
       }
       res.json({
         tip: service.tip(),
