@@ -577,7 +577,7 @@ export type FeedHealth = {
  * (2.8.0 deploy finding — full-depth equality is CI's job on fixtures).
  * Shared by the HTTP route and the MCP feed_health tool.
  */
-export const FEED_HEALTH_WALK_CAP = 500;
+export const FEED_HEALTH_WALK_CAP = 100;
 
 export function feedHealth(
   store: RepoStore,

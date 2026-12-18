@@ -28,7 +28,10 @@ let base: string;
 let auth: Record<string, string>;
 let seederAuth: Record<string, string>;
 
-const SEED_COMMITS = 200;
+// 80 commits × 15KB ≈ 1.2MB of walk output — over the old 1 MiB cap, and
+// small enough that the whole history fits inside the bounded health
+// window (FEED_HEALTH_WALK_CAP = 100) so the sliding-window delta tests hold.
+const SEED_COMMITS = 80;
 const FILLER = "x".repeat(15_000); // walk output ≈ 3MB — decisively over the old 1 MiB cap
 
 before(async () => {

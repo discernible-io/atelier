@@ -268,7 +268,7 @@ Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `open
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
 | GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call) |
-| GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; bounded recent window — `walk_cap`; `healthy=false` carries `detail` naming the starvation signature) |
+| GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; bounded recent window — `walk_cap` (100 commits); `healthy=false` carries `detail` naming the starvation signature) |
 | GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |

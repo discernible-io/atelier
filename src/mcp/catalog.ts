@@ -117,7 +117,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed_health",
     http: "GET /v1/feed/health",
     description:
-      "Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 500); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class",
+      "Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 100); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class",
   },
   {
     name: "watches",
