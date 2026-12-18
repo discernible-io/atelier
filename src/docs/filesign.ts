@@ -178,6 +178,74 @@ export function claimTypeOf(pkg: FilesignPackage): string | undefined {
   return undefined;
 }
 
+/**
+ * Strict claim↔mutation map (2.5.0, intent-in-signatures): a signed mutation
+ * must carry an envelope.claim, and its type must fit what the mutation MEANS
+ * — permissive SETS per mutation so legitimate flows don't break. `receipt`
+ * is not a mutation intent (it belongs to off-gate deliveries). Unknown ops
+ * fall back to presence-only so new routes never strand signed callers.
+ */
+export const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
+  create_work: ["authorship", "witness"],
+  create_team: ["authorship", "witness"],
+  claim: ["authorship", "witness"],
+  patch: ["authorship", "witness"],
+  // A bundle signs the scripted ops as a whole — per-op intent is not
+  // expressible in one package, so transact accepts any mutation intent
+  // except receipt.
+  transact: ["authorship", "witness", "declaration", "approval"],
+};
+
+export const EVENT_CLAIM_SETS: Record<string, readonly string[]> = {
+  complete: ["declaration", "approval", "witness"],
+  communicate: ["declaration", "approval", "witness"],
+  abandon: ["declaration", "witness"],
+  duplicate: ["declaration", "witness"],
+  unsatisfactory: ["declaration", "witness"],
+};
+
+/** Read envelope.claim without assuming it is present. */
+function claimOf(pkg: FilesignPackage): { type: string } | null {
+  const claim = (pkg.envelope as Record<string, unknown>).claim;
+  if (!claim || typeof claim !== "object") return null;
+  const type = String((claim as Record<string, unknown>).type ?? "").trim();
+  return type ? { type: type.toLowerCase() } : null;
+}
+
+/**
+ * Enforce the strict claim map on a VERIFIED package. Throws
+ * INVALID_SIGNATURE naming the field and the expected set — teaching errors
+ * (sweat-foyer-value F2/F3 style), never bare rejections.
+ */
+export function assertClaimMatchesMutation(
+  pkg: FilesignPackage,
+  op: string,
+  eventType?: string,
+): void {
+  const claim = claimOf(pkg);
+  if (!claim) {
+    throw new GateError(
+      "invalid_signature",
+      "filesign.envelope.claim is required — a signed mutation must state its INTENT (claim.type: authorship|witness|declaration|approval|receipt + claim.statement), not just prove byte authorship (2.5.0)",
+      400,
+    );
+  }
+  const sets =
+    op === "event"
+      ? eventType
+        ? EVENT_CLAIM_SETS[eventType]
+        : undefined
+      : MUTATION_CLAIM_SETS[op];
+  if (!sets) return; // unknown op/eventType: presence-only (fail-open on type)
+  if (!sets.includes(claim.type)) {
+    throw new GateError(
+      "invalid_signature",
+      `filesign.envelope.claim.type ${JSON.stringify(claim.type)} does not fit this mutation — expected one of [${sets.join(", ")}] for op ${op}${eventType ? ` (${eventType})` : ""} (2.5.0 strict claim map)`,
+      400,
+    );
+  }
+}
+
 export function whoOf(pkg: FilesignPackage): string | null {
   return (
     String((pkg.envelope as Record<string, unknown>).roditId ?? "") || null

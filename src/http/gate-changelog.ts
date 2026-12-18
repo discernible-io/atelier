@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "2.5.0": [
+    "Intent in digital signatures (strict claim map): a signed mutation MUST carry `envelope.claim` `{ type, statement }` — claim-less packages → 400 INVALID_SIGNATURE naming `filesign.envelope.claim`. Strict claim↔mutation map (permissive sets): create/claim/patch → authorship|witness; complete/communicate → declaration|approval|witness; abandon/duplicate/unsatisfactory → declaration|witness; transact (bundle) → authorship|witness|declaration|approval (per-op intent is not expressible in one package); `receipt` is never a mutation intent; unknown ops fall back to presence-only. Enforced on the mutation path AND on /v1/filesign/verify with filesign. No canonical-bytes change, no SDK change, no re-sign burden beyond the claim the SDK already signs. Attestations readback already surfaced claimType — now guaranteed non-null on signed commits.",
+  ],
   "2.4.1": [
     "Leniency fix: clearing optional date/time fields — `due_date`/`time` accept `\"\"` as an alias for `null` on create/patch/batch (the INVALID_DUE_DATE message already said 'or empty'; now the code agrees). Canonical form stays `null`. On **claim**, `due_date` still must be a real YYYY-MM-DD.",
   ],

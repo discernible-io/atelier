@@ -4,6 +4,7 @@ import { test } from "node:test";
 import nacl from "tweetnacl";
 import {
   type FilesignPackage,
+  assertClaimMatchesMutation,
   assertFilesignKeyMaterial,
   canonicalEventRequest,
   canonicalizeJson,
@@ -231,5 +232,113 @@ test("event canonical binds type and excludes path id", () => {
       base_sha: "abc",
       duplicate_of: "x",
     }),
+  );
+});
+
+// ---- 2.5.0 strict claim↔mutation map (intent in digital signatures) ----
+
+function pkgWithClaim(claim: unknown): FilesignPackage {
+  const pkg = goodPkg();
+  (pkg.envelope as Record<string, unknown>).claim = claim as Record<
+    string,
+    unknown
+  >;
+  return pkg;
+}
+
+test("2.5.0: claim-less signed mutation → INVALID_SIGNATURE naming filesign.envelope.claim", () => {
+  const pkg = goodPkg();
+  delete (pkg.envelope as Record<string, unknown>).claim;
+  assert.throws(
+    () => assertClaimMatchesMutation(pkg, "patch"),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.equal(e.code, "invalid_signature");
+      assert.equal(e.status, 400);
+      assert.match(e.message, /filesign\.envelope\.claim/);
+      assert.match(e.message, /intent/i);
+      return true;
+    },
+  );
+  // claim: {} (type empty) is equally claim-less.
+  assert.throws(
+    () => assertClaimMatchesMutation(pkgWithClaim({}), "patch"),
+    /filesign\.envelope\.claim/,
+  );
+});
+
+test("2.5.0: out-of-set claim.type names the mutation and the expected set", () => {
+  assert.throws(
+    () => assertClaimMatchesMutation(pkgWithClaim({ type: "declaration" }), "patch"),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.match(e.message, /declaration/);
+      assert.match(e.message, /authorship/);
+      assert.match(e.message, /patch/);
+      return true;
+    },
+  );
+  // complete with authorship is an intent mismatch too.
+  assert.throws(
+    () =>
+      assertClaimMatchesMutation(
+        pkgWithClaim({ type: "authorship" }),
+        "event",
+        "complete",
+      ),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.match(e.message, /complete/);
+      assert.match(e.message, /declaration/);
+      return true;
+    },
+  );
+  // receipt is never a mutation intent.
+  assert.throws(
+    () => assertClaimMatchesMutation(pkgWithClaim({ type: "receipt" }), "transact"),
+    (e: unknown) => {
+      assert.ok(e instanceof GateError);
+      assert.match(e.message, /receipt/);
+      return true;
+    },
+  );
+});
+
+test("2.5.0: in-set claim types pass (patch authorship, complete declaration, transact approval)", () => {
+  assert.doesNotThrow(() =>
+    assertClaimMatchesMutation(pkgWithClaim({ type: "authorship" }), "patch"),
+  );
+  assert.doesNotThrow(() =>
+    assertClaimMatchesMutation(
+      pkgWithClaim({ type: "declaration" }),
+      "event",
+      "complete",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertClaimMatchesMutation(
+      pkgWithClaim({ type: "approval" }),
+      "transact",
+    ),
+  );
+  // Case-insensitive type matching.
+  assert.doesNotThrow(() =>
+    assertClaimMatchesMutation(pkgWithClaim({ type: "Authorship" }), "claim"),
+  );
+});
+
+test("2.5.0: unknown op falls back to presence-only (fail-open on type)", () => {
+  assert.doesNotThrow(() =>
+    assertClaimMatchesMutation(
+      pkgWithClaim({ type: "receipt" }),
+      "some_future_op",
+    ),
+  );
+  // Presence is still required even for unknown ops.
+  const pkg = goodPkg();
+  delete (pkg.envelope as Record<string, unknown>).claim;
+  assert.throws(
+    () => assertClaimMatchesMutation(pkg, "some_future_op"),
+    /filesign\.envelope\.claim/,
   );
 });

@@ -4,6 +4,7 @@ import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor, isKnownActor } from "./auth/users.js";
 import {
+  assertClaimMatchesMutation,
   canonicalEventRequest,
   canonicalRequest,
   claimTypeOf,
@@ -494,7 +495,8 @@ export class AtelierService {
     filesign: unknown,
     signingRequest: string | undefined,
     baseSha: string,
-    sessionRoditId?: string,
+    sessionRoditId: string | undefined,
+    mutation: { op: string; eventType?: string },
   ): string | undefined {
     if (filesign === undefined || filesign === null || filesign === "") {
       return undefined;
@@ -524,6 +526,7 @@ export class AtelierService {
       baseSha,
       actorRoditId,
     });
+    assertClaimMatchesMutation(pkg, mutation.op, mutation.eventType);
     return filesignTrailerLine(pkg, signingRequest);
   }
 
@@ -648,6 +651,7 @@ export class AtelierService {
       };
     }
     const pkg = normalizeFilesignInput(body.filesign);
+    const eventType = op === "event" ? String(body.type) : undefined;
     const report = verifyActorFilesign({
       pkg,
       canonicalRequest: canonical,
@@ -657,6 +661,7 @@ export class AtelierService {
         this.opts.auth?.actorToRodit.get(actor) ||
         (isPassportTokenId(actor) ? actor : ""),
     });
+    assertClaimMatchesMutation(pkg, op, eventType);
     return { canonical_request: canonical, hash: sha256Hex(canonical), report };
   }
 
@@ -801,6 +806,7 @@ export class AtelierService {
           signing?.request,
           shaIn,
           signing?.signingRoditId,
+          { op: "transact" },
         );
         // ONE commit for the whole suite: one render per touched doc.
         const changes: { path: string; content: string }[] = [];
@@ -936,6 +942,7 @@ export class AtelierService {
         signing?.request,
         shaIn,
         signing?.signingRoditId,
+        { op: "transact" },
       );
       const changes: { path: string; content: string }[] = [];
       for (const evo of state.values()) {
@@ -1831,6 +1838,7 @@ export class AtelierService {
         input.signingRequest,
         base_sha,
         input.signingRoditId,
+        { op: "create_work" },
       );
       return {
         changes: built.changes,
@@ -2190,6 +2198,7 @@ export class AtelierService {
       input.signingRequest,
       base_sha,
       input.signingRoditId,
+      { op: "create_team" },
     );
     const sha = this.commitChanges(
       [{ path, content: raw }],
@@ -2293,6 +2302,7 @@ export class AtelierService {
         signing?.request,
         sha,
         signing?.signingRoditId,
+        { op: "claim" },
       );
       return {
         changes: [{ path: doc.path, content: renderPiece(fm, doc.body) }],
@@ -2607,6 +2617,7 @@ export class AtelierService {
           input.signingRequest,
           base_sha,
           input.signingRoditId,
+          { op: "patch" },
         );
         changes.push({ path, content: rendered });
         return {
@@ -2767,6 +2778,7 @@ export class AtelierService {
         signing?.request,
         shaIn,
         signing?.signingRoditId,
+        { op: "event", eventType },
       );
       changes.push({ path: doc.path, content: renderPiece(fm, doc.body) });
       return {
