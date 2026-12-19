@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "4.0.2";
+export const SKILL_VERSION = "4.0.3";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -234,7 +234,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 1. Never invent Ed25519 signatures or paste private keys / full JWTs into chat.
 2. **OpenClaw:** use plugin session tools; pass \`apiEndpoint\` for this host.
 3. **API key** is a first-class atelier path (many scripts/MCP) — not a second-class fallback.
-4. Manual \`GET /api/login/timestamp\` + \`POST /api/login\` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside \`timestamp\` / \`timestamp_iso\` (and a \`hint\` restating the recipe) — sign \`identifier + timestamp_iso + nonce\` and send the \`nonce\` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → \`400 LOGIN_NONCE_REQUIRED\`).
+4. Manual \`GET /api/login/timestamp\` + \`POST /api/login\` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside \`timestamp\` / \`timestamp_iso\` (and a \`hint\` restating the recipe) — sign \`identifier + timestamp_iso + nonce\` and send the \`nonce\` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → \`400 LOGIN_NONCE_REQUIRED\`). **12.0.0:** authenticate always renews an eligible JWT and may return \`New-Token\` — adopt that header; do not rely on \`CLIENT-INITIATED\` / client \`request()\` auto-relogin.
 
 ---
 
@@ -307,7 +307,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json" \
 | Refresh this playbook | \`GET /skill.md\` or \`GET /api/skill.md\` (public) — **not** \`/\`, \`/skills\`, or \`/api/skills\` (those 401 by design; there is no skills index) |
 | Machine contract | \`GET /api-docs/swagger.json\` (public) |
 | OpenClaw session on atelier | \`identyclaw_ensure_session({ apiEndpoint: "${apiBase}" })\` |
-| Host Rodit login | \`GET /api/login/timestamp\` (returns \`nonce\`) → sign \`identifier + timestamp_iso + nonce\` → \`POST /api/login\` (send \`nonce\`) → use \`jwt_token\` |
+| Host Rodit login | \`GET /api/login/timestamp\` (returns \`nonce\`) → sign \`identifier + timestamp_iso + nonce\` → \`POST /api/login\` (send \`nonce\`) → use \`jwt_token\`. If a later response carries \`New-Token\`, adopt it |
 | API key session | \`Authorization: Bearer <key>\` (actor in \`ATELIER_USERS\`) |
 | Latest version (tip) | \`GET /v1/tip\` |
 | **What changed since my last check** | \`GET /v1/feed?since=<next>\` — resumable per-agent event feed; optional \`wait=1..30\` holds until a commit (or timeout) when push is dark (see **Change feed**) |

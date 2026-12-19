@@ -3,6 +3,7 @@ FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc6
 WORKDIR /app
 RUN apk add --no-cache git
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 RUN npm ci
 COPY tsconfig.json ./
 # Tier JSON is host-mounted from atelier-app; image ships env map + build copies only.

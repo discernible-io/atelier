@@ -67,6 +67,19 @@ function main() {
     if (MINIMUM_AGE_EXCEPTIONS.has(dependency.name)) {
       continue;
     }
+    // GitHub-vendored tarballs are not on the npm registry; age is the
+    // source commit, not a publish timestamp. Skip the registry lookup.
+    if (
+      typeof dependency.range === "string" &&
+      (dependency.range.startsWith("file:") ||
+        dependency.range.startsWith("git+") ||
+        dependency.range.startsWith("github:"))
+    ) {
+      console.log(
+        `[minimum-package-age] skip ${dependency.name}@${dependency.range} (non-registry spec)`,
+      );
+      continue;
+    }
     try {
       const version = resolveVersion(dependency.name, dependency.range);
       const publishedAt = getPublishTime(dependency.name, version);

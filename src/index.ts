@@ -6,10 +6,10 @@ import { initRoditAuth } from "./auth/rodit.js";
 import { loadAuthFromConfig } from "./auth/users.js";
 import { loadConfig, logResolvedStartupSnapshot } from "./config.js";
 import { createPassportWebhookLookup } from "./feed/passport-webhook.js";
+import { MAX_WALK_COMMITS, feedHealth } from "./feed/project.js";
 import { FeedPusher } from "./feed/push.js";
 import { createRoditFeedPushDeliver } from "./feed/rodit-push.js";
 import { FeedCommitWaiters } from "./feed/waiters.js";
-import { feedHealth, MAX_WALK_COMMITS } from "./feed/project.js";
 import { createRepoStore } from "./git/forge.js";
 import { createApp } from "./http/app.js";
 import { logger } from "./logging/logger.js";
@@ -235,7 +235,12 @@ async function main(): Promise<void> {
   // ATELIER_BOOT_DEEP_HEALTH=false.
   if (cfg.bootDeepHealth) {
     try {
-      const deep = feedHealth(store, service.listAll(), "atelier", MAX_WALK_COMMITS);
+      const deep = feedHealth(
+        store,
+        service.listAll(),
+        "atelier",
+        MAX_WALK_COMMITS,
+      );
       const log = {
         component: "feed",
         operation: "boot.deepHealth",

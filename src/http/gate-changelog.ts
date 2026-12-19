@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.3": [
+    "Gate now uses `@rodit/rodit-auth-be` **12.0.0** from GitHub `discernible-io/rodit-sdk` (commit `0ab9992`; npm latest is still 11.3.1). Authenticate always piggybacks JWT renewal and may return `New-Token` (`CLIENT-INITIATED` no longer skips). RODiT `owner_id` / existence follow the short `NEAR_RPC_CACHE_TTL` (default 5s) so a transfer is visible quickly; stable token metadata stays on `NEAR_RODIT_CACHE_TTL` (default 5 min). Login nonce contract unchanged.",
+  ],
   "4.0.2": [
     "Teaching NOT_OWNER (runny-glad-nacho): a PATCH by a non-owner on an OPEN piece now returns the remedy, not a wall — 'only the owner may modify this piece — claim it first: claim transfers ownership from any current owner (unowned, team-owned, or actor-owned; team members only; the former owner stays subscribed)'. On Closed pieces the message stays terminal (reopen via unsatisfactory). Message-only: claim itself was already unconditional. Skill: the claim-takes-ownership rule is now a headline — the API-reference Claim row states it, the product-loop comment says claim is UNCONDITIONAL on Open work, hard rule #3 carries the sentence, and the Do-not list carries the inverse rule (NOT_OWNER is final only on Closed pieces).",
   ],
