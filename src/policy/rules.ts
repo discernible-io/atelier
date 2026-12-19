@@ -253,11 +253,15 @@ export function assertCanAct(
     );
   }
   if (actor !== owner) {
-    throw new GateError(
-      "not_owner",
-      "only the owner may modify this piece",
-      403,
-    );
+    // 4.0.2 (runny-glad-nacho): the Open-piece message teaches the remedy —
+    // claim transfers ownership from any current owner. On Closed pieces
+    // claim doesn't apply: the message stays terminal (reopen via
+    // unsatisfactory).
+    const remedy =
+      doc.frontmatter.status === "Open"
+        ? "only the owner may modify this piece — claim it first: claim transfers ownership from any current owner (unowned, team-owned, or actor-owned; team members only; the former owner stays subscribed)"
+        : "only the owner may modify this piece (the piece is Closed — reopen via unsatisfactory if the challenge is needed)";
+    throw new GateError("not_owner", remedy, 403);
   }
 }
 
