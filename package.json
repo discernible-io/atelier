@@ -26,7 +26,7 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@rodit/rodit-auth-be": "file:vendor/rodit-auth-be-12.0.0.tgz",
     "@rodit/sign-file": "0.2.0",
     "@rodit/verify-signature": "0.3.0",
@@ -46,6 +46,6 @@
     "@types/express-session": "^1.19.0",
     "@types/node": "26.6.11",
     "tsx": "4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "7.0.2"
   }
 }
