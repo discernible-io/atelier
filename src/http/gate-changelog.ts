@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.4": [
+    "Gate installs `@rodit/rodit-auth-be` **12.0.0** from the npm registry (same `0ab9992` build previously vendored from GitHub). Login nonce, New-Token piggyback, and owner-cache contract unchanged.",
+  ],
   "4.0.3": [
     "Gate now uses `@rodit/rodit-auth-be` **12.0.0** from GitHub `discernible-io/rodit-sdk` (commit `0ab9992`; npm latest is still 11.3.1). Authenticate always piggybacks JWT renewal and may return `New-Token` (`CLIENT-INITIATED` no longer skips). RODiT `owner_id` / existence follow the short `NEAR_RPC_CACHE_TTL` (default 5s) so a transfer is visible quickly; stable token metadata stays on `NEAR_RODIT_CACHE_TTL` (default 5 min). Login nonce contract unchanged.",
   ],
