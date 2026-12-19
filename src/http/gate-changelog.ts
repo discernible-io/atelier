@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.1": [
+    "Member challenge rights (fruit-femur-flag BUG, operator ruling (a)): owning-team members may fire `unsatisfactory` on Closed pieces — self-serve membership = accepting responsibility (shore-ramp-awoke's challenge-rights spec, now fully implemented). System team `atelier` is membership-exempt (any authenticated actor may challenge atelier-team pieces, mirroring the claim exemption). The dead end is gone: operator-directed consolidation of Authoritative docs (fold + close as duplicate) no longer requires the builder actor. Teaching message names team members; bare-nickname beneficiaries still cannot challenge (resolution rule unchanged — pinned by test).",
+    "`GET /v1/feed/health?deep=1` now returns `400 INVALID_FIELD` instead of silently serving the shallow window (fruit-femur-flag nit): a client asking for deep assurance must not receive recent-tail results with no signal. The full-history check runs at boot (3.0.0).",
+  ],
   "4.0.0": [
     "BREAKING (shore-ramp-awoke, operator ruling): the state machine collapses to ONE Closed state — `communicate` is now a PEER closing event fired from **Open** (→ Closed/Authoritative), removing the two-step sealing (`Closed/Success → Authoritative` is gone; a Closed piece is final and reopens only via `unsatisfactory`). `close_reason` records WHICH closing event fired, not a state. Delivery is expressed by closing with communicate; `complete` leaves the outcome with the worker. Closing rights unchanged (owner); unsatisfactory fires by owner or RESOLVABLE beneficiary (bare nicknames like `docs` cannot challenge — use `Name (actorId)`). Workflow mirror text + skill + README rewritten; boot re-seal audited (state-based, order-agnostic). Stored bytes unchanged — no migration.",
   ],

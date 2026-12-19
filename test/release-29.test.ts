@@ -196,9 +196,13 @@ test("I-1: feed event envelopes carry scope for exact client-side filtering", as
   assert.equal(ev2.scope, null);
 });
 
-test("3.0.0: ?deep=1 removed — the deep walk lives at boot, probe stays fast", async () => {
+test("4.0.1: ?deep=1 rejected loudly (400 INVALID_FIELD), not silently ignored", async () => {
   const h = await api("GET", "/v1/feed/health?deep=1");
-  assert.equal(h.json.healthy, true);
-  assert.equal(h.json.walk_cap, 100, "deep param must not lift the walk (boot owns it now)");
-  assert.equal(h.json.doc_changes, h.json.events_projected);
+  assert.equal(h.status, 400);
+  assert.equal(h.json.error.code, "INVALID_FIELD");
+  assert.match(h.json.error.message, /deep= was removed in 3.0.0/);
+  const fast = await api("GET", "/v1/feed/health");
+  assert.equal(fast.json.healthy, true);
+  assert.equal(fast.json.walk_cap, 100);
+  assert.equal(fast.json.doc_changes, fast.json.events_projected);
 });

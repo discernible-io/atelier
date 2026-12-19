@@ -598,7 +598,16 @@ export function createApp(
     // walk is minutes of synchronous event-loop blockage (the 2.8.2 502
     // class). The periodic full-history guarantee lives at boot
     // (boot.deepHealth, ATELIER_BOOT_DEEP_HEALTH=false to skip).
-    void req;
+    // 4.0.1 (fruit-femur-flag nit): a client asking for deep assurance gets
+    // shallow results with no signal — reject the removed param loudly
+    // instead of silently ignoring it.
+    if (req.query.deep !== undefined) {
+      throw new GateError(
+        "invalid_field",
+        "deep= was removed in 3.0.0 (a per-call full-depth walk blocked the event loop) — the full-history check runs at boot; filter client-side",
+        400,
+      );
+    }
     res.json(
       feedHealth(
         service.repo,

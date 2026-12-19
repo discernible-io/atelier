@@ -211,6 +211,7 @@ export function assertCanAct(
   doc: AtelierPiece,
   action: AuthzAction,
   allow: string[] = [],
+  membershipExempt = false,
 ): void {
   const { owner, beneficiary } = doc.frontmatter;
 
@@ -219,11 +220,16 @@ export function assertCanAct(
   }
 
   if (action === "event_unsatisfactory") {
+    // 4.0.1 (fruit-femur-flag BUG, operator ruling (a)): owning-team members
+    // may challenge Closed records — self-serve membership = accepting
+    // responsibility (shore-ramp-awoke). membershipExempt = the system team
+    // atelier (claim-exempt ⇒ challenge-exempt).
+    if (membershipExempt) return;
     if (actor === owner || actor === beneficiary || allow.includes(actor))
       return;
     throw new GateError(
       "not_owner",
-      "only owner, beneficiary (or the actor resolved from beneficiary) may fire unsatisfactory",
+      "only the owner, the beneficiary (or the actor resolved from it), or the owning team's members may fire unsatisfactory",
       403,
     );
   }

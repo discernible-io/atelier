@@ -152,20 +152,29 @@ test("clearing beneficiary removes watch", () => {
   assert.ok(!watches.get("bob").pieces.includes(id));
 });
 
-test("shore-ramp-awoke: bare-nickname beneficiary cannot fire unsatisfactory; resolvable one can", () => {
+test("shore-ramp-awoke: challenge rights on a non-system team (4.0.1)", () => {
   freshRoot();
   const { service } = setup();
+  // bob creates a fixture team (non-system) and owns both pieces in it.
+  const team = service.createTeam("bob", {
+    name: "challengers",
+    beneficiary: "bob",
+    summary: "challenge-rights fixture",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const teamId = team.doc.frontmatter.id;
   // bob owns; alice is the beneficiary in both forms.
   const bare = service.createWork("bob", {
     beneficiary: "docs", // bare nickname — resolves to no actor
-    team: "atelier",
+    team: teamId,
     summary: "bare beneficiary fixture",
     successCriteria: "sc",
     base_sha: service.tip(),
   });
   const resolvable = service.createWork("bob", {
     beneficiary: "Alice (alice)", // resolvable form
-    team: "atelier",
+    team: teamId,
     summary: "resolvable beneficiary fixture",
     successCriteria: "sc",
     base_sha: service.tip(),
@@ -180,10 +189,11 @@ test("shore-ramp-awoke: bare-nickname beneficiary cannot fire unsatisfactory; re
   service.event("bob", bareId, "complete", service.tip());
   service.event("bob", resolvableId, "complete", service.tip());
 
-  // Bare nickname: alice is NOT the owner and resolves to no actor → 403.
+  // Bare nickname + alice is NOT a team member: not owner, resolves to no
+  // actor, not on the roster → 403.
   assert.throws(
     () => service.event("alice", bareId, "unsatisfactory", service.tip()),
-    (e: Error) => e.message.includes("only owner, beneficiary"),
+    (e: Error) => e.message.includes("only the owner, the beneficiary"),
   );
 
   // Resolvable form: alice fires unsatisfactory (challenge right holds).
@@ -194,4 +204,16 @@ test("shore-ramp-awoke: bare-nickname beneficiary cannot fire unsatisfactory; re
     service.tip(),
   );
   assert.equal(reopened.doc.frontmatter.status, "Open");
+
+  // 4.0.1 member right: alice self-joins the fixture team → now even the
+  // bare-beneficiary Closed piece challenges (membership = responsibility).
+  const join = service.joinTeam("alice", teamId, service.tip());
+  assert.equal(join.doc.frontmatter.status, "Closed");
+  const memberFired = service.event(
+    "alice",
+    bareId,
+    "unsatisfactory",
+    service.tip(),
+  );
+  assert.equal(memberFired.doc.frontmatter.status, "Open");
 });

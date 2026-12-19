@@ -1243,11 +1243,15 @@ export class AtelierService {
             fm.beneficiary,
             this.opts.auth,
           );
+          // 4.0.1: owning-team members may challenge Closed records.
+          const team = this.findTeam(fm.team);
+          const members = team ? parseMembers(team.body.links) : [];
           assertCanAct(
             actor,
             current,
             "event_unsatisfactory",
-            beneficiaryActor ? [beneficiaryActor] : [],
+            beneficiaryActor ? [beneficiaryActor, ...members] : members,
+            fm.team === "atelier",
           );
         } else {
           assertCanAct(actor, current, "event_owner");
@@ -2796,11 +2800,17 @@ export class AtelierService {
           doc.frontmatter.beneficiary,
           this.opts.auth,
         );
+        // 4.0.1: owning-team members may challenge Closed records
+        // (self-serve membership = accepting responsibility). System team
+        // atelier is membership-exempt (any authenticated actor).
+        const team = this.findTeam(doc.frontmatter.team);
+        const members = team ? parseMembers(team.body.links) : [];
         assertCanAct(
           actor,
           doc,
           "event_unsatisfactory",
-          beneficiaryActor ? [beneficiaryActor] : [],
+          beneficiaryActor ? [beneficiaryActor, ...members] : members,
+          doc.frontmatter.team === "atelier",
         );
       } else {
         assertCanAct(actor, doc, "event_owner");

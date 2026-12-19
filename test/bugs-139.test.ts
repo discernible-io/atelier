@@ -76,17 +76,17 @@ test("B1: beneficiary may fire unsatisfactory without being the owner", () => {
   assert.equal(out.doc.frontmatter.status, "Open");
   assert.equal(out.doc.frontmatter.owner, "bob");
 
-  // carol (no relation) is still rejected.
-  assert.throws(
-    () =>
-      service.event(
-        "carol",
-        work.doc.frontmatter.id,
-        "unsatisfactory",
-        service.tip(),
-      ),
-    (e: Error) => (e as { code?: string }).code === "not_owner",
+  // 4.0.1: on system-team pieces the challenge right is membership-exempt —
+  // carol (no relation) may fire it too. The member/non-member distinction
+  // is pinned on a non-system team fixture in beneficiary.test.ts.
+  service.event("bob", work.doc.frontmatter.id, "complete", service.tip());
+  const carolFired = service.event(
+    "carol",
+    work.doc.frontmatter.id,
+    "unsatisfactory",
+    service.tip(),
   );
+  assert.equal(carolFired.doc.frontmatter.status, "Open");
 });
 
 test("B2a: fresh-state mutation — foreign patch rejected, owner's patch merges on fresh state", () => {
