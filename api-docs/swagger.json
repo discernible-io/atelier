@@ -28,7 +28,7 @@
       {
         "name": "read",
         "http": "GET /v1/pieces/{id}",
-        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision)"
+        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision; unsigned revisions may include last_signed)"
       },
       {
         "name": "diff",
@@ -93,7 +93,7 @@
       {
         "name": "feed",
         "http": "GET /v1/feed",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side"
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false"
       },
       {
         "name": "feed_health",
@@ -113,7 +113,7 @@
       {
         "name": "attestations",
         "http": "GET /v1/pieces/{id}/attestations",
-        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history; rows carry claimStatement when present"
+        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons. type is git A/M/D — join seq to history sha"
       },
       {
         "name": "filesign_verify",
@@ -558,7 +558,16 @@
       "FeedEvent": {
         "type": "object",
         "description": "One projected mutation: envelope of a first-parent main commit × changed doc. seq/tip is the commit sha (tip doubles as base_sha for immediate action).",
-        "required": ["seq", "at", "by", "type", "piece", "path", "tip"],
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "type",
+          "piece",
+          "path",
+          "tip",
+          "attested"
+        ],
         "properties": {
           "seq": {
             "type": "string",
@@ -577,6 +586,7 @@
             "enum": [
               "create",
               "claim",
+              "handover",
               "patch",
               "complete",
               "abandon",
@@ -791,6 +801,7 @@
       },
       "HistoryCommit": {
         "type": "object",
+        "required": ["sha", "at", "message", "attested"],
         "properties": {
           "sha": {
             "type": "string"
@@ -1433,7 +1444,7 @@
         ],
         "responses": {
           "200": {
-            "description": "piece"
+            "description": "tip + piece + signature for the viewed revision (attested/verified/who/claimType/claimStatement; unsigned revisions may include last_signed) + warnings"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1669,7 +1680,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 holds until a commit (or timeout); overload → 503 + Retry-After. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields) Self-observation: GET /v1/feed/health asserts the projection is complete.",
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 holds until a commit (or timeout); overload → 503 + Retry-After. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields). Events always carry attested: true|false (verify signed commits via history or /attestations). Self-observation: GET /v1/feed/health asserts the projection is complete.",
         "parameters": [
           {
             "name": "since",
@@ -1701,7 +1712,7 @@
         ],
         "responses": {
           "200": {
-            "description": "tip, events (oldest→newest), next cursor; rewind+oldest_available when since is unknown Event envelopes carry the piece's `scope` tag (null when unscoped) for exact client-side stream filtering."
+            "description": "tip, events (oldest→newest), next cursor; rewind+oldest_available when since is unknown. Event envelopes carry the piece's `scope` tag (null when unscoped) and always carry attested: true|false."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"

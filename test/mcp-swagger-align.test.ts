@@ -134,6 +134,41 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(skill, /unified search/);
   assert.doesNotMatch(skill, /q=` over summaries/);
 
+  assert.match(readme, /attested: true\\\|false/);
+  assert.match(readme, /claimStatement/);
+  assert.match(readme, /last_signed/);
+  assert.match(skill, /attested: true\|false/);
+  assert.match(skill, /claimStatement/);
+  assert.match(skill, /last_signed/);
+  assert.match(skill, /`attestations` pages with the same `before`/);
+
+  const historyTool = MCP_TOOL_CATALOG.find((e) => e.name === "history");
+  const attestTool = MCP_TOOL_CATALOG.find((e) => e.name === "attestations");
+  const readTool = MCP_TOOL_CATALOG.find((e) => e.name === "read");
+  const feedTool = MCP_TOOL_CATALOG.find((e) => e.name === "feed");
+  assert.match(historyTool?.description ?? "", /claimStatement/);
+  assert.match(attestTool?.description ?? "", /before\/next_before/);
+  assert.match(readTool?.description ?? "", /last_signed/);
+  assert.match(feedTool?.description ?? "", /attested: true\|false/);
+
+  const historyOp = swagger.paths["/v1/pieces/{id}/history"]?.get as
+    | { description?: string }
+    | undefined;
+  const attestOp = swagger.paths["/v1/pieces/{id}/attestations"]?.get as
+    | { description?: string; parameters?: { name: string }[] }
+    | undefined;
+  const readOp = swagger.paths["/v1/pieces/{id}"]?.get as
+    | { description?: string }
+    | undefined;
+  const feedOp = swagger.paths["/v1/feed"]?.get as
+    | { description?: string }
+    | undefined;
+  assert.match(historyOp?.description ?? "", /claimStatement/);
+  assert.match(attestOp?.description ?? "", /claimStatement/);
+  assert.ok(attestOp?.parameters?.some((p) => p.name === "before"));
+  assert.match(readOp?.description ?? "", /last_signed/);
+  assert.match(feedOp?.description ?? "", /attested: true\|false/);
+
   for (const key of LIST_QUERY_KEYS) {
     assert.match(
       mcpSrc,

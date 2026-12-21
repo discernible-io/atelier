@@ -36,7 +36,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "read",
     http: "GET /v1/pieces/{id}",
     description:
-      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision)",
+      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision; unsigned revisions may include last_signed)",
   },
   {
     name: "diff",
@@ -111,7 +111,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed",
     http: "GET /v1/feed",
     description:
-      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side",
+      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false",
   },
   {
     name: "feed_health",
@@ -135,7 +135,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "attestations",
     http: "GET /v1/pieces/{id}/attestations",
     description:
-      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history; rows carry claimStatement when present",
+      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons. type is git A/M/D — join seq to history sha",
   },
   {
     name: "filesign_verify",
