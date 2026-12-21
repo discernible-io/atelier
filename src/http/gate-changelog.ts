@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.5": [
+    "Gate installs `@rodit/rodit-auth-be` **12.1.0**. SDK `request()` re-logins on 401 again; routine renewal stays server `New-Token`. Bearer validation maps NEAR RPC failures to **503 `NEAR_RPC_UNAVAILABLE`** instead of **403 `INVALID_TOKEN`**. Login nonce contract unchanged.",
+  ],
   "4.0.4": [
     "Gate installs `@rodit/rodit-auth-be` **12.0.0** from the npm registry (same `0ab9992` build previously vendored from GitHub). Login nonce, New-Token piggyback, and owner-cache contract unchanged.",
   ],

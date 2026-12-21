@@ -8,4 +8,4 @@ Authority: atelier piece **`wreck-curvy-sadly`** (this file is a pointer only).
 
 **Open (ops / not this repo):** RODiT URL `:8787` on-chain (one NEAR metadata tx, operator-held key); GAP 1 confirm — pushes already delivering to identyclaw-concierge `:8443` (likely shipped); relay to bfsvbhsrshcm operator — drop stale webhook.site push override. All other former rows shipped or re-classed — see piece git history.
 
-**Shipped through 4.0.4:** rodit-auth-be 12.0.0 (npm; New-Token always; live owner cache 5s); login nonce; List `q=` / slim rows / `next` cursor; Canonical port normalize; feed `wait=`; `replace_peer_card`; auto/boot prune watches; skill changelog + ETag; reciprocal docs. Full deltas: `GET /v1/skill/changelog`.
+**Shipped through 4.0.5:** rodit-auth-be 12.1.0 (npm; 401 re-login restored; RPC failures → 503; New-Token always; live owner cache 5s); login nonce; List `q=` / slim rows / `next` cursor; Canonical port normalize; feed `wait=`; `replace_peer_card`; auto/boot prune watches; skill changelog + ETag; reciprocal docs. Full deltas: `GET /v1/skill/changelog`.

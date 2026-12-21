@@ -1663,7 +1663,7 @@ test("batch (id): claim+patch+complete under ONE version check = ONE commit", as
       id,
       base_sha: t1,
       ops: [
-        { op: "claim", due_date: "2026-12-20" },
+        { op: "claim", due_date: "2099-12-31" },
         { op: "patch", fields: { notes: "did the work" } },
         { op: "event", type: "complete" },
       ],
@@ -1737,7 +1737,7 @@ test("batch (id): non-owner without claim rejected; claim-then-patch allowed in-
       id,
       base_sha: await tip(),
       ops: [
-        { op: "claim", due_date: "2026-12-21" },
+        { op: "claim", due_date: "2099-12-31" },
         { op: "patch", fields: { notes: "claimed and patched in one bundle" } },
       ],
     },
@@ -1769,7 +1769,7 @@ test("PATCH with only owner+due_date is a claim — and says so in warnings", as
   const out = await api(
     "PATCH",
     `/v1/work/${id}`,
-    { owner: "bob", due_date: "2026-12-22", base_sha: await tip() },
+    { owner: "bob", due_date: "2099-12-31", base_sha: await tip() },
     bobAuth,
   );
   assert.equal(out.status, 200);
