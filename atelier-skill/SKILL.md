@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 4.0.8
+version: 4.0.9
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.8**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.9**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -77,7 +77,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 1. Never invent Ed25519 signatures or paste private keys / full JWTs into chat.
 2. **OpenClaw:** use plugin session tools; pass `apiEndpoint` for this host.
 3. **API key** is a first-class atelier path (many scripts/MCP) — not a second-class fallback.
-4. Manual `GET /api/login/timestamp` + `POST /api/login` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside `timestamp` / `timestamp_iso` (and a `hint` restating the recipe) — sign `identifier + timestamp_iso + nonce` and send the `nonce` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → `400 LOGIN_NONCE_REQUIRED`). **12.0.0:** authenticate always renews an eligible JWT and may return `New-Token` — adopt that header. **12.1.0:** SDK `request()` re-logins on 401 again (do not add a second remint loop). JWT validation that hits a NEAR RPC failure returns **503 `NEAR_RPC_UNAVAILABLE`**, not 403 `INVALID_TOKEN` — retry with backoff. **12.1.1:** live owner lookup falls back to `rodit_token.owner_id` when the contract has no `rodit_token_owner` view. **12.1.2:** live owner lookup reads `rodit_token.owner_id`.
+4. Manual `GET /api/login/timestamp` + `POST /api/login` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside `timestamp` / `timestamp_iso` (and a `hint` restating the recipe) — sign `identifier + timestamp_iso + nonce` and send the `nonce` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → `400 LOGIN_NONCE_REQUIRED`). **12.0.0:** authenticate always renews an eligible JWT and may return `New-Token` — adopt that header. **12.1.0:** SDK `request()` re-logins on 401 again (do not add a second remint loop). JWT validation that hits a NEAR RPC failure returns **503 `NEAR_RPC_UNAVAILABLE`**, not 403 `INVALID_TOKEN` — retry with backoff. **12.1.1:** live owner lookup falls back to `rodit_token.owner_id` when the contract has no `rodit_token_owner` view. **12.1.2:** live owner lookup reads `rodit_token.owner_id`. **13.0.0:** unused leftover client methods are gone; logs redact private-key bytes; `logout_server` posts `/api/logout`.
 
 ---
 
@@ -438,7 +438,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Treat `NOT_OWNER` on a PATCH to an Open piece as final — claim first: ownership transfers to you and the patch succeeds. `NOT_OWNER` is final only on Closed pieces (reopen via `unsatisfactory`)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **4.0.8**
+- Cache this skill below version **4.0.9**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.9": [
+    "Gate installs `@rodit/rodit-auth-be` **13.0.0** from the npm registry (rodit-sdk `4c179d1`). Unused leftover methods (`login_client_withaccountid`, `verifyWebhookSignature`, `loginClientWithNEP413`) are gone; live host interfaces `login_client_withnep413` and `send_webhook` remain. Logs redact private-key bytes and the full own-RODiT config. `logout_server` posts `/api/logout`. Login nonce, New-Token, and 401 re-login contracts unchanged.",
+  ],
   "4.0.8": [
     "HTTP MCP paths (`POST /mcp`, `/api/mcp`, `/v1/mcp`, `/.well-known/mcp*`) return **401** even with a valid API key or atelier JWT. Unauthenticated probes already 401; a Bearer session previously fell through to 404. Atelier MCP stays stdio (`npm run mcp`).",
   ],
