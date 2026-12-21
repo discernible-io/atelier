@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.0.10",
+    "version": "4.0.12",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -23,12 +23,12 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, peer_card, event, q=Summary substring, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; response total + truncated + next). Unknown query keys → INVALID_FIELD"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD"
       },
       {
         "name": "read",
         "http": "GET /v1/pieces/{id}",
-        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev)"
+        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision)"
       },
       {
         "name": "diff",
@@ -38,7 +38,7 @@
       {
         "name": "history",
         "http": "GET /v1/history",
-        "description": "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail"
+        "description": "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons"
       },
       {
         "name": "workflow_drift",
@@ -113,7 +113,7 @@
       {
         "name": "attestations",
         "http": "GET /v1/pieces/{id}/attestations",
-        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature)"
+        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history; rows carry claimStatement when present"
       },
       {
         "name": "filesign_verify",
@@ -125,7 +125,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "4.0.10",
+      "version": "4.0.12",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -240,7 +240,7 @@
           },
           "scope": {
             "type": ["string", "null"],
-            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "approved_by": {
             "type": ["string", "null"]
@@ -339,7 +339,7 @@
           },
           "scope": {
             "type": ["string", "null"],
-            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "inspired_by": {
             "type": ["string", "null"],
@@ -453,7 +453,7 @@
           },
           "scope": {
             "type": ["string", "null"],
-            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
+            "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "approved_by": {
             "type": ["string", "null"]
@@ -626,7 +626,7 @@
           },
           "attested": {
             "type": "boolean",
-            "description": "True when the commit carries a Filesign signature trailer (verify via GET /v1/pieces/{id}/attestations)"
+            "description": "Always present. True when the commit carries a Filesign signature trailer (history/attestations verify cryptographically)"
           }
         }
       },
@@ -782,6 +782,10 @@
           "clear_push_secret": {
             "type": "boolean",
             "description": "F2: release this actor's legacy HMAC pin — delivery falls back to RODiT (honored at body level or inside push{})"
+          },
+          "confirm_wipe": {
+            "type": "boolean",
+            "description": "Required when the PUT would clear ALL existing watch sets (pieces/teams/prefixes)"
           }
         }
       },
@@ -803,19 +807,41 @@
           },
           "attested": {
             "type": "boolean",
-            "description": "True when the commit carries a Filesign: trailer (same derivation as feed events; verify the trailer cryptographically via GET /v1/pieces/{id}/attestations)"
+            "description": "Always present. True when the commit carries a Filesign: trailer (same derivation as feed events)"
+          },
+          "who": {
+            "type": ["string", "null"],
+            "description": "Signer roditId from the Filesign envelope (signed rows only)"
+          },
+          "claimType": {
+            "type": ["string", "null"],
+            "description": "envelope.claim.type (signed rows only)"
+          },
+          "claimStatement": {
+            "type": "string",
+            "description": "envelope.claim.statement when the signed package carried one"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "True when the stored Filesign package is cryptographically sound (signed rows only)"
+          },
+          "reasons": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Verification reasons. When verified is true, an offline-unchecked API-challenge reason is informational"
           },
           "type": {
             "type": "string",
             "enum": [
               "create",
               "claim",
+              "handover",
               "patch",
-              "event:complete",
-              "event:abandon",
-              "event:duplicate",
-              "event:communicate",
-              "event:unsatisfactory",
+              "complete",
+              "abandon",
+              "duplicate",
+              "communicate",
+              "unsatisfactory",
               "restored",
               "deleted"
             ],
@@ -1103,7 +1129,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "List pieces with optional filter/sort/pagination (includes warnings)",
-        "description": "Response carries tip, echoed query, total (filtered count before page), truncated, next (resume offset when truncated), pieces[], and broken[] (on-disk docs failing strict parse — they 404 by id; repair via git; do not treat as deleted). List rows are slim by default (omit notes + events); pass include=notes,events (or either alone) for fat rows, or GET by id. Each list row may include team_gated: true (team-scoped claiming and caller is not a member — skip without a CAS burn) and custody_only: true (claims ended without a content patch). stale_claim warnings use frontmatter events[] server-side (no per-row git log). Omit limit to return the full filtered set. q= case-insensitive Summary substring. Filter peer_card=true|false (persisted create-time flag; legacy actor-prefixed ids derive on read). Also owner_set / due_date_set (boolean presence filters). Unknown query keys (e.g. inspired_by) → 400 INVALID_FIELD naming the key and the allowlist.",
+        "description": "Response carries tip, echoed query, total (filtered count before page), truncated, next (resume offset when truncated), pieces[], and broken[] (on-disk docs failing strict parse — they 404 by id; repair via git; do not treat as deleted). List rows are slim by default (omit notes + events); pass include=notes,events (or either alone) for fat rows, or GET by id. Each list row may include team_gated: true (team-scoped claiming and caller is not a member — skip without a CAS burn) and custody_only: true (claims ended without a content patch). q= hits carry rev (exact content citation). stale_claim warnings use frontmatter events[] server-side (no per-row git log). Omit limit to return the full filtered set. q= unified search (2.8.0): Summary + Notes + Success Criteria + scope. Filter peer_card=true|false (persisted create-time flag; legacy actor-prefixed ids derive on read). Also owner_set / due_date_set / scope_set (boolean presence filters) and scope=<value> exact tag match (2.9.0). Unknown query keys (e.g. inspired_by) → 400 INVALID_FIELD naming the key and the allowlist.",
         "parameters": [
           {
             "name": "kind",
@@ -1253,10 +1279,18 @@
           {
             "name": "scope_set",
             "in": "query",
-            "description": "true = only pieces with scope; false = only without. `scope=<value>` exact-matches the tag (2.9.0)",
+            "description": "true = only pieces with scope; false = only without",
             "schema": {
               "type": "string",
               "enum": ["true", "false", "1", "0"]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Exact scope tag match (2.9.0)",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -1409,7 +1443,7 @@
           }
         },
         "x-mcp-tool": "read",
-        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet) — historical reads, no more tip-blindness."
+        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet). Response includes signature for THAT revision only: attested/verified/who/claimType/claimStatement; unsigned revisions may carry last_signed for the newest older signed commit. Later unsigned commits never inherit an older signature."
       }
     },
     "/v1/pieces/{id}/history": {
@@ -1463,7 +1497,7 @@
           }
         },
         "x-mcp-tool": "history",
-        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
+        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/history": {
@@ -1522,7 +1556,7 @@
           }
         },
         "x-mcp-tool": "history",
-        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
+        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/pieces/{id}/attestations": {
@@ -1534,7 +1568,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Verify a piece's Filesign commit signatures (anyone can verify)",
-        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
+        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. Signed rows carry who, claimType, claimStatement, verified, reasons. before/next_before page like history (limit max 200). type is git A/M/D — join seq to history sha, not type. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
         "parameters": [
           {
             "name": "id",
@@ -1552,11 +1586,19 @@
               "default": 50,
               "maximum": 200
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Page-back cursor: attestation rows strictly OLDER than this commit sha (exclusive), same semantics as history before"
           }
         ],
         "responses": {
           "200": {
-            "description": "path + per-commit attestation rows (seq, at, by, type, attested, who, claimType, verified, reasons)"
+            "description": "tip + path + per-commit attestation rows (seq, at, by, type A/M/D, attested, who, claimType, claimStatement, verified, reasons) + optional before/next_before"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1775,7 +1817,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
-        "description": "Creates a kind:team piece seeded Closed/Authoritative with due_date default 2099-12-31 (normative roster). Seeds `## Links` with `- member: <caller>`. Reopen via unsatisfactory; reseal via complete → communicate (same status events as work). Membership has no separate roles plane — roster is markdown only.",
+        "description": "Creates a kind:team piece seeded Closed/Authoritative with due_date default 2099-12-31 (normative roster). Seeds `## Links` with `- member: <caller>`. Reopen via unsatisfactory; close again with complete or communicate from Open (4.0.0: peer closing events — no two-step sealing). Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2001,7 +2043,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Fire status event on work or team id (communicate: Success→Authoritative; unsatisfactory reopens Success|Authoritative|Abandoned → Open; WORKFLOW rejected)",
+        "summary": "Fire status event on work or team id (4.0.0: complete/communicate close from Open; unsatisfactory reopens Success|Authoritative|Abandoned → Open; WORKFLOW rejected)",
         "parameters": [
           {
             "name": "id",
@@ -2170,7 +2212,7 @@
                         },
                         "scope": {
                           "type": ["string", "null"],
-                          "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set."
+                          "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
                         },
                         "type": {
                           "type": "string",
@@ -2349,7 +2391,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Team status events (alias of the work events route, 2.9.0)",
-        "description": "Same handler and transitions as POST /v1/work/{id}/events/{type} - teams take status events (1.9.11). Teams are born Closed/Authoritative; reopen via unsatisfactory, reseal via complete -> communicate.",
+        "description": "Same handler and transitions as POST /v1/work/{id}/events/{type} - teams take status events (1.9.11). Teams are born Closed/Authoritative; reopen via unsatisfactory, then close again with complete or communicate from Open (4.0.0 peer closing events).",
         "operationId": "fireTeamEvent",
         "x-mcp-tool": "event",
         "tags": ["teams"],

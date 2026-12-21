@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { commitHasFilesignTrailer } from "../docs/filesign.js";
 import { parseMembers } from "../docs/links.js";
 import { parsePiece } from "../docs/parse.js";
 import { logger } from "../logging/logger.js";
@@ -349,7 +350,7 @@ export class GitStore implements RepoStore {
   }
 
   pathHistory(relPath: string, limit = 20): HistoryEntry[] {
-    const n = Math.max(1, Math.min(limit, 100));
+    const n = Math.max(1, Math.min(limit, 200));
     // %B (full body) so the `Actor:` commit trailer is parseable — the
     // subject alone never contains it, which left history commits
     // unattributed (bug: /v1/history commits had no actor).
@@ -362,27 +363,7 @@ export class GitStore implements RepoStore {
     } catch {
       return [];
     }
-    if (!out) return [];
-    return out
-      .split("\x1e")
-      .filter((rec) => rec.trim().length > 0)
-      .map((record) => {
-        const parts = record.replace(/^\n/, "").split("\t");
-        const sha = parts[0] ?? "";
-        const at = parts[1] ?? "";
-        const message = parts[2] ?? "";
-        const body = parts.slice(3).join("\t");
-        const actorMatch = /Actor:\s*(\S+)/.exec(body);
-        return {
-          sha,
-          at,
-          message,
-          ...(actorMatch ? { actor: actorMatch[1] } : {}),
-          // Same attested rule as the feed projection: the commit body
-          // carries a `Filesign:` trailer (verify via /attestations).
-          ...(body.includes("\nFilesign: ") ? { attested: true } : {}),
-        };
-      });
+    return parsePathHistory(out);
   }
 
   pathHistoryBefore(
@@ -391,7 +372,7 @@ export class GitStore implements RepoStore {
     limit = 20,
   ): HistoryEntry[] {
     if (!/^[0-9a-f]{7,40}$/.test(before)) return [];
-    const n = Math.max(1, Math.min(limit, 100));
+    const n = Math.max(1, Math.min(limit, 200));
     const format = "%H%x09%cI%x09%s%x09%b%x1e";
     let out: string;
     try {
@@ -404,27 +385,7 @@ export class GitStore implements RepoStore {
     } catch {
       return []; // before is the first commit — nothing older
     }
-    if (!out) return [];
-    return out
-      .split("\x1e")
-      .filter((rec) => rec.trim().length > 0)
-      .map((record) => {
-        const parts = record.replace(/^\n/, "").split("\t");
-        const sha = parts[0] ?? "";
-        const at = parts[1] ?? "";
-        const message = parts[2] ?? "";
-        const body = parts.slice(3).join("\t");
-        const actorMatch = /Actor:\s*(\S+)/.exec(body);
-        return {
-          sha,
-          at,
-          message,
-          ...(actorMatch ? { actor: actorMatch[1] } : {}),
-          // Same attested rule as the feed projection: the commit body
-          // carries a `Filesign:` trailer (verify via /attestations).
-          ...(body.includes("\nFilesign: ") ? { attested: true } : {}),
-        };
-      });
+    return parsePathHistory(out);
   }
 
   /**
@@ -1090,6 +1051,28 @@ export function assertFrontmatterProvenance(
       );
     }
   }
+}
+
+function parsePathHistory(out: string): HistoryEntry[] {
+  if (!out) return [];
+  return out
+    .split("\x1e")
+    .filter((rec) => rec.trim().length > 0)
+    .map((record) => {
+      const parts = record.replace(/^\n/, "").split("\t");
+      const sha = parts[0] ?? "";
+      const at = parts[1] ?? "";
+      const message = parts[2] ?? "";
+      const body = parts.slice(3).join("\t");
+      const actorMatch = /Actor:\s*(\S+)/.exec(body);
+      return {
+        sha,
+        at,
+        message,
+        ...(actorMatch ? { actor: actorMatch[1] } : {}),
+        attested: commitHasFilesignTrailer(body),
+      };
+    });
 }
 
 function shellQuote(value: string): string {

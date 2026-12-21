@@ -19,6 +19,7 @@
  * `due_passed` is a derived event computed at query time for in-scope docs
  * whose due_date has slipped (A11) — no cron, no storage.
  */
+import { commitHasFilesignTrailer } from "../docs/filesign.js";
 import { parsePiece } from "../docs/parse.js";
 import type { CommitLogEntry, HistoryEntry, RepoStore } from "../git/types.js";
 import type { FeedWatches } from "../store/watches.js";
@@ -63,8 +64,9 @@ type FeedEvent = {
    */
   unparseable?: boolean;
   /** True when the commit carries a Filesign signature trailer (verify via
-   * GET /v1/pieces/{id}/attestations — any user, offline-first). */
-  attested?: boolean;
+   * GET /v1/pieces/{id}/attestations — any user, offline-first). Always
+   * present on commit events; derived events send false. */
+  attested: boolean;
   /** Doc scope tag at event time (I-1: exact client-side stream filtering). */
   scope?: string | null;
 };
@@ -367,7 +369,7 @@ export function eventsFromWindow(
         scope: state?.fm.scope ?? null,
         ...(closeReason !== undefined ? { close_reason: closeReason } : {}),
         ...(unparseable ? { unparseable } : {}),
-        ...(commit.message.includes("\nFilesign: ") ? { attested: true } : {}),
+        attested: commitHasFilesignTrailer(commit.message),
       });
       seenSeqDoc.add(`${commit.sha}|${id}`);
       if (events.length >= limit) return events;
@@ -436,6 +438,7 @@ function duePassedEvents(
       summary: d.body.summary,
       scope: fm.scope ?? null,
       derived: true,
+      attested: false,
     });
     if (out.length >= limit) break;
   }
@@ -650,7 +653,7 @@ export function pieceCommitHistory(
   changed_fields: string[];
   close_reason?: string | null;
   /** Same derivation as feed events: the commit carries a Filesign trailer. */
-  attested?: boolean;
+  attested: boolean;
 })[] {
   return entries.map((e) => {
     const raw = store.showFile(e.sha, path);
@@ -688,9 +691,7 @@ export function pieceCommitHistory(
       type,
       changed_fields,
       ...(state ? { close_reason: state.fm.close_reason } : {}),
-      // Propagated from the store builders (same rule as the feed
-      // projection: the commit body carries a `Filesign:` trailer).
-      ...(e.attested ? { attested: true } : {}),
+      attested: e.attested,
     };
   });
 }

@@ -416,6 +416,7 @@ export function createApp(
           tip: service.tip(),
           at: result.at,
           piece: { ...publicPiece(result.doc) },
+          signature: service.pieceSignature(result.doc.path, result.at),
           warnings: service.pieceWarnings(result.doc),
         });
         return;
@@ -424,6 +425,7 @@ export function createApp(
       res.json({
         tip: service.tip(),
         piece: { ...publicPiece(doc), rev: service.revOfPath(doc.path) },
+        signature: service.pieceSignature(doc.path),
         warnings: service.pieceWarnings(doc),
       });
     } catch (e) {
@@ -447,7 +449,7 @@ export function createApp(
 
   app.get("/v1/pieces/:id/history", (req, res, next) => {
     try {
-      const limit = Number(req.query.limit || 20);
+      const limit = Math.max(1, Math.min(Number(req.query.limit || 20), 100));
       const before = (req.query.before as string | undefined) || undefined;
       const hist = service.history(req.params.id, limit, before);
       res.json({
@@ -455,7 +457,7 @@ export function createApp(
         ...hist,
         ...(before ? { before } : {}),
         // Pagination cursor: page back with before=<this> (absent = genesis).
-        ...(hist.commits.length >= Math.min(limit, 100)
+        ...(hist.commits.length >= limit
           ? { next_before: hist.commits[hist.commits.length - 1].sha }
           : {}),
       });
@@ -470,14 +472,14 @@ export function createApp(
       if (!pathOrId) {
         throw new GateError("invalid_piece", "path or id query required");
       }
-      const limit = Number(req.query.limit || 20);
+      const limit = Math.max(1, Math.min(Number(req.query.limit || 20), 100));
       const beforeQ = (req.query.before as string | undefined) || undefined;
       const hist = service.history(pathOrId, limit, beforeQ);
       res.json({
         tip: service.tip(),
         ...hist,
         ...(beforeQ ? { before: beforeQ } : {}),
-        ...(hist.commits.length >= Math.min(limit, 100)
+        ...(hist.commits.length >= limit
           ? { next_before: hist.commits[hist.commits.length - 1].sha }
           : {}),
       });
@@ -514,7 +516,11 @@ export function createApp(
   app.get("/v1/pieces/:id/attestations", (req, res, next) => {
     try {
       const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 200));
-      res.json(service.attestations(req.params.id, limit));
+      const before = (req.query.before as string | undefined) || undefined;
+      res.json({
+        tip: service.tip(),
+        ...service.attestations(req.params.id, limit, before),
+      });
     } catch (e) {
       next(e);
     }

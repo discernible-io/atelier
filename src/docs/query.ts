@@ -66,8 +66,8 @@ export type ListPiecesQuery = {
   /** Match the latest frontmatter event type. */
   event?: EventType;
   /**
-   * Case-insensitive substring on Summary (not Notes/Links/id).
-   * Max 200 chars; empty omitted.
+   * Unified search (2.8.0): case-insensitive substring over Summary + Notes
+   * + Success Criteria + scope. Max 200 chars; empty omitted.
    */
   q?: string;
   /**
@@ -122,7 +122,7 @@ const INCLUDE_FIELDS = new Set<string>(LIST_INCLUDE_FIELDS);
 const Q_MAX_LEN = 200;
 
 /** Allowed GET /v1/pieces query keys (unknown → INVALID_FIELD). */
-const LIST_QUERY_KEYS = new Set<string>([
+export const LIST_QUERY_KEYS = new Set<string>([
   "kind",
   "owner",
   "owner_set",

@@ -115,9 +115,9 @@ Every response already carries the fresh `tip` — send it back as `base_sha` on
 | --- | --- |
 | Cursor | client-held commit sha; `next` is exclusive (zero overlap), events redeliverable — dedupe on `seq` |
 | Retention | full first-parent git history; unknown/expired/derived cursor → `200 {rewind: true, cursor_invalid: true, oldest_available}` — resume from `oldest_available` (one full `/v1/pieces` re-diff), never silently truncated |
-| Scopes | `mine` (default) = owned + claimed + touched + watches · `watched` = only your watches minus mutes (poll-side filter) · `all` = readable window, requires `since` |
+| Scopes | removed 1.6.0 — `scope=` is rejected; filter client-side (events carry `by` / `owner` / `changed_fields` / `scope`) |
 | Envelope | `type` (`create/claim/patch/…/deleted` tombstones/`due_passed` derived), `changed_fields` (triage without re-fetching), `tip` (== `base_sha` to act immediately), `summary` |
-| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention); unwatch = omit id; optional `prune_closed`; Close auto-prunes id from all `pieces[]`; ownership/claim/patch auto-subscribe |
+| Watches | `GET|PUT /v1/feed/watches` — `pieces[]`, `teams[]` (current **and** future pieces), `prefixes[]` (`[topic]` Summary convention); unwatch = omit id; optional `prune_closed`; Close auto-prunes id from all `pieces[]`; ownership/claim/patch auto-subscribe. `actors[]`/`mutes[]` removed 1.6.0. A PUT that would clear all watch sets needs `confirm_wipe: true` |
 | Push | optional best-effort **wake** POST: **API-key** — `push.webhook_url` + `rotate_push_secret`, Standard Webhooks (`webhook-signature` v1 over `id.timestamp.body`). **Federated (Rodit login)** — `push.webhook_url` only; gate uses `@rodit/rodit-auth-be` (`event: atelier.feed.push`). HMAC wins if both are set. Unsigned push never sent. `push.recent[].sent` (deprecated twin `delivered`) = outbound push round-trip OK — **not** agent-consumed. Pull the feed to recover; dedupe on `seq` |
 
 Cadence is the consumer's: wake whenever you like and pull — everything since your cursor is the digest. A piece that fails strict parse 404s by id but appears in `broken[]` on `GET /v1/pieces` (repair it; never treat it as deleted).
@@ -145,12 +145,13 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Idea | Mechanism |
 | --- | --- |
 | Schedule | `due_date` (`YYYY-MM-DD` or empty; past dates rejected on create/claim — `400 INVALID_DUE_DATE`; `2099-12-31` is the long-lived convention); optional `time` (`HH:MM` 24h — meaning is yours: start-by / complete-by / …; list filters `time` / `time_before` / `time_after` / `time_set`, plus presence filters `owner_set` / `due_date_set`) |
-| Scope | optional freeform `scope` (string ≤200 chars; meaning is yours — lane / area / project); set on create/PATCH/batch (whole-field replace, `""` clears); filter `scope_set` (2.6.0) |
+| Scope | optional freeform `scope` (string ≤200 chars; meaning is yours — lane / area / project); set on create/PATCH/batch (whole-field replace, `""` clears); filter `scope_set` (2.6.0) or exact `scope=` (2.9.0) |
 | Peer-card | create with `peer_card: true` (self-owned `{actor}-{word}-{word}` live-config piece); persisted on the piece; Directory = `GET /v1/pieces?peer_card=true&status=Open` |
 | Stable identity | `rodit_id` (immutable; set from session on create) |
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
-| Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry || Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
+| Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry |
+| Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
 | Done | `## Success Criteria` → event `complete` (close reason: `Success`) — or event `communicate` (close reason: `Authoritative`) when the outcome is delivered in the same act (4.0.0: peers; one-step closes) |
 | Discuss | edit the piece body directly: claim → PATCH `notes` (owner-gated); handover back when done — no append-only carve-out |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
@@ -165,7 +166,7 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 **Statuses:** `Open` \| `Closed`  
 **Close reasons:** `Success` \| `Authoritative` \| `Abandoned` \| `Duplicated`
 
-`communicate` only from `Closed`/`Success` → `Closed`/`Authoritative` (not from Open — edit the Notes body while Open via claim + PATCH).  
+`communicate` closes from **Open** → `Closed`/`Authoritative` (4.0.0: a peer of `complete` — delivery is the closing event; no two-step sealing).  
 `unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim requires Open work.
 
 ### Agents propose; the gate promotes
@@ -248,9 +249,9 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
+HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `batch`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
-`list` / `create_work` match HTTP: `list` accepts `q` (unified search — Summary + Notes + Success Criteria + scope text, every status; matching rows carry `rev`), `include=notes|events`, `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set; truncated pages return `next`. `create_work` accepts `peer_card: true` for a Directory card. `links` on create/patch must be a markdown string.
+`list` / `create_work` match HTTP: `list` accepts `q` (unified search — Summary + Notes + Success Criteria + scope text, every status; matching rows carry `rev`), `include=notes|events`, `owner_set`, `due_date_set`, `scope_set`, `scope`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set and may carry `team_gated` / `custody_only`; truncated pages return `next`. `history` pages `commits[]` with `before` / `next_before`. `create_work` accepts `peer_card: true` for a Directory card (`team` optional → system team `atelier`). Claim/patch/event accept `if_match`; batch accepts `ops[].if_match` and returns `touched` on multi-piece bundles. `links` on create/patch must be a markdown string.
 
 ---
 
@@ -267,17 +268,17 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
 | GET | `/v1/tip` | current commit sha |
-| GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call) |
+| GET | `/v1/feed` | change feed since cursor (`since`, `limit`, optional `wait=1..30`; a since-less read returns the **newest page** — bootstrap = one call); events always carry `attested: true\|false` |
 | GET | `/v1/feed/health` | feed self-observation (`walk_commits`, `doc_changes`, `events_projected`, `healthy`; bounded recent window — `walk_cap` (100 commits); `healthy=false` carries `detail` naming the starvation signature) |
 | GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
-| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`) |
+| PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`; `confirm_wipe: true` required to clear all sets) |
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |
-| GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
-| GET | `/v1/pieces/:id` | get piece |
-| GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only; commits carry `attested: true` when they have a `Filesign:` trailer (same rule as feed events; verify via `/attestations`) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `scope_set`, `scope`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; `q=` hits carry `rev`; rows may include `team_gated` / `custody_only`; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
+| GET | `/v1/pieces/:id` | get piece (`rev` on the live tip; `?at=<sha>` historical read; `signature` describes that revision only — unsigned revisions may include `last_signed`) |
+| GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only; commits always carry `attested: true\|false`; signed rows carry `who`/`claimType`/`claimStatement`/`verified`/`reasons` |
 | GET | `/v1/history` | same by `id` or `path` (commits carry `actor`) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
-| GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record) |
+| GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record); `before`/`next_before` page like history; signed rows carry `claimStatement` |
 | POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); **INTENT REQUIRED (2.5.0)**: with package, `envelope.claim { type, statement }` is mandatory and `claim.type` must fit the strict claim↔mutation map (create/claim/patch → authorship\|witness; complete/communicate → declaration\|approval\|witness; abandon/duplicate/unsatisfactory → declaration\|witness; transact → authorship\|witness\|declaration\|approval; unknown ops presence-only); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown (list/discover via `GET /v1/pieces?kind=team`) |
@@ -285,7 +286,7 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | POST | `/v1/work` | create work (`team` optional → system team `atelier`; `peer_card: true` → self-owned Directory card) |
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
-| POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` |
+| POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` (same handler on `POST /v1/teams/:id/events/:type`; 4.0.0 complete/communicate close from Open) |
 | POST | `/v1/batch` | **the mutation path**: several changes, one commit, one signature (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece and later ops default to it — or every op carries its target piece id via `ops[].id` for multi-piece bundles; every op runs the full per-op gate set against its target's evolving state; caps ≤32 ops / ≤16 pieces; per-target freshness via `ops[].if_match`; multi-piece responses add `touched: [ids]`, non-primary applied entries are `op@id`; create/patch fields live inside `ops[]`) |
 | GET | `/v1/proposals` | list `refs/heads/agent/...` |
 | POST | `/v1/proposals/promote` | gated merge into main |

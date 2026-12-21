@@ -15,6 +15,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.12": [
+    "Signature read polish: history commits[], feed events, and GET /v1/pieces/{id} `signature` always send `attested: true|false` (unsigned is no longer implied by omission). Signed history and attestation rows carry `who`, `claimType`, `claimStatement`, `verified`, and `reasons`, so a timeline UI can paint Signed / Signature failed from one history call. Piece GET `signature` describes the viewed revision only; when that commit is unsigned, `last_signed` names the newest older signed commit and never implies later unsigned commits are signed. `GET /v1/pieces/{id}/attestations` accepts `before` / returns `next_before` like history (`limit` max 200). When `verified` is true, an offline-unchecked API-challenge reason is informational.",
+  ],
+  "4.0.11": [
+    "Contract alignment: README, OpenAPI, MCP catalog, and skill now describe the same gate. List `q=` is unified search (Summary + Notes + Success Criteria + scope); list `scope=` exact-matches the tag. `communicate` closes from Open (4.0.0 peer of `complete`). Feed `scope=` stays removed (1.6.0) — filter client-side. MCP `list`/`history`/`claim`/`patch`/`event`/`batch`/`watch` accept the same HTTP fields (`scope`, `before`, `if_match`, `ops[].if_match`, `confirm_wipe`) and return HTTP-parity list rows (`rev` on `q=` hits, `team_gated`, `custody_only`) plus history `next_before` and batch `touched`.",
+  ],
   "4.0.10": [
     'Empty-read wipe guard trim-tests Notes/Summary: whitespace-only PATCH (`notes: "   "`) over non-empty content is 400 unless `confirm_empty: true`. The same guard now runs on batch patch ops (batch body may send `confirm_empty`). Parse already trims those fields, so a whitespace write previously wiped the piece.',
   ],

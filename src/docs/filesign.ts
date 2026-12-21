@@ -178,6 +178,59 @@ export function claimTypeOf(pkg: FilesignPackage): string | undefined {
   return undefined;
 }
 
+export function claimStatementOf(pkg: FilesignPackage): string | undefined {
+  const claim = (pkg.envelope as Record<string, unknown>).claim;
+  if (claim && typeof claim === "object") {
+    const s = String((claim as Record<string, unknown>).statement ?? "");
+    return s || undefined;
+  }
+  return undefined;
+}
+
+/** True when the commit message carries a `Filesign:` trailer line. */
+export function commitHasFilesignTrailer(message: string): boolean {
+  return /(?:^|\n)Filesign: \S+/.test(message);
+}
+
+export type CommitSignatureFields = {
+  attested: boolean;
+  who?: string | null;
+  claimType?: string | null;
+  claimStatement?: string | null;
+  verified?: boolean;
+  reasons?: string[];
+};
+
+/**
+ * Read-side signature projection for one commit message. Unsigned commits
+ * are `{ attested: false }`. Signed commits carry who / claim / verify
+ * so history and piece reads can paint the timeline without a second join.
+ */
+export function signatureFieldsFromMessage(
+  message: string,
+): CommitSignatureFields {
+  if (!commitHasFilesignTrailer(message)) return { attested: false };
+  const signed = filesignFromCommitMessage(message);
+  if (!signed) {
+    return {
+      attested: true,
+      verified: false,
+      reasons: ["filesign trailer could not be parsed"],
+    };
+  }
+  const report = verifyStoredPackage(signed.pkg);
+  const claimType = claimTypeOf(signed.pkg);
+  const claimStatement = claimStatementOf(signed.pkg);
+  return {
+    attested: true,
+    who: whoOf(signed.pkg),
+    claimType: claimType ?? null,
+    ...(claimStatement ? { claimStatement } : {}),
+    verified: report.ok && report.verified,
+    reasons: report.reasons ?? [],
+  };
+}
+
 /**
  * Strict claim↔mutation map (2.5.0, intent-in-signatures): a signed mutation
  * must carry an envelope.claim, and its type must fit what the mutation MEANS

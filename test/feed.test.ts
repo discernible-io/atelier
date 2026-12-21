@@ -68,7 +68,7 @@ function signFilesign(
     hashAlg: "sha256",
     hash: createHash("sha256").update(request, "utf8").digest("hex"),
     mode: "raw",
-    claim: { type: "authorship" },
+    claim: { type: "authorship", statement: "I authored this change" },
   };
   const bytes = new TextEncoder().encode(canonicalize(envelope));
   const sig = nacl.sign.detached(bytes, secret);
@@ -1333,8 +1333,10 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
   assert.equal(rows[0].verified, true);
   assert.equal(rows[0].who, ALICE_TOKEN_ID.toLowerCase());
   assert.equal(rows[0].claimType, "authorship");
+  assert.equal(rows[0].claimStatement, "I authored this change");
+  assert.equal(att.json.tip, created.json.tip);
 
-  // The feed flags it.
+  // The feed flags it (always boolean).
   const f = await feed(t, aliceAuth);
   const ev = f.json.events.find((e: { piece: string }) => e.piece === id);
   assert.equal(ev.attested, true);
@@ -1353,6 +1355,103 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
   );
   assert.ok(row, "create commit present in history");
   assert.equal(row.attested, true, JSON.stringify(row));
+  assert.equal(row.verified, true, JSON.stringify(row));
+  assert.equal(row.who, ALICE_TOKEN_ID.toLowerCase());
+  assert.equal(row.claimType, "authorship");
+  assert.equal(row.claimStatement, "I authored this change");
+
+  const piece = await api("GET", `/v1/pieces/${id}`, undefined, aliceAuth);
+  assert.equal(piece.status, 200);
+  assert.equal(piece.json.signature.attested, true);
+  assert.equal(piece.json.signature.verified, true);
+  assert.equal(piece.json.signature.rev, created.json.tip);
+  assert.equal(piece.json.signature.last_signed, undefined);
+});
+
+test("signature read: unsigned tip does not inherit an older signature", async () => {
+  const t = await tip();
+  const body = {
+    beneficiary: "alice",
+    team: "atelier",
+    summary: "signed then unsigned",
+    success_criteria: "sc",
+    base_sha: t,
+  };
+  const created = await api(
+    "POST",
+    "/v1/work",
+    { ...body, filesign: signFilesign("alice", "create_work", body) },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json.error ?? {}));
+  const id = created.json.piece.id as string;
+  const signedSha = created.json.tip as string;
+
+  const claimed = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2030-01-01", base_sha: await tip() },
+    aliceAuth,
+  );
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.json.error ?? {}));
+
+  const piece = await api("GET", `/v1/pieces/${id}`, undefined, aliceAuth);
+  assert.equal(piece.json.signature.attested, false);
+  assert.equal(piece.json.signature.last_signed.seq, signedSha);
+  assert.equal(piece.json.signature.last_signed.verified, true);
+
+  const historical = await api(
+    "GET",
+    `/v1/pieces/${id}?at=${signedSha}`,
+    undefined,
+    aliceAuth,
+  );
+  assert.equal(historical.json.signature.attested, true);
+  assert.equal(historical.json.signature.rev, signedSha);
+  assert.equal(historical.json.signature.last_signed, undefined);
+
+  const hist = await api(
+    "GET",
+    `/v1/pieces/${id}/history`,
+    undefined,
+    aliceAuth,
+  );
+  const tipRow = hist.json.commits[0];
+  const createRow = hist.json.commits.find(
+    (c: { sha: string }) => c.sha === signedSha,
+  );
+  assert.equal(tipRow.attested, false);
+  assert.equal(tipRow.verified, undefined);
+  assert.equal(createRow.attested, true);
+  assert.equal(createRow.verified, true);
+
+  const page1 = await api(
+    "GET",
+    `/v1/pieces/${id}/attestations?limit=1`,
+    undefined,
+    aliceAuth,
+  );
+  assert.equal(page1.json.attestations.length, 1);
+  assert.equal(page1.json.attestations[0].attested, false);
+  assert.ok(page1.json.next_before);
+  const page2 = await api(
+    "GET",
+    `/v1/pieces/${id}/attestations?limit=1&before=${page1.json.next_before}`,
+    undefined,
+    aliceAuth,
+  );
+  assert.equal(page2.json.attestations.length, 1);
+  assert.notEqual(
+    page2.json.attestations[0].seq,
+    page1.json.attestations[0].seq,
+  );
+
+  const f = await feed(signedSha, aliceAuth);
+  const unsignedEv = (f.json.events ?? []).find(
+    (e: { piece: string; seq: string }) =>
+      e.piece === id && e.seq === claimed.json.tip,
+  );
+  assert.equal(unsignedEv?.attested, false);
 });
 
 test("filesign: tampered/foreign/unsigned mutations are rejected or unsigned", async () => {

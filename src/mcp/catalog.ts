@@ -30,13 +30,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, peer_card, event, q=Summary substring, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; response total + truncated + next). Unknown query keys → INVALID_FIELD",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD",
   },
   {
     name: "read",
     http: "GET /v1/pieces/{id}",
     description:
-      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev)",
+      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision)",
   },
   {
     name: "diff",
@@ -47,7 +47,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "history",
     http: "GET /v1/history",
     description:
-      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail",
+      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons",
   },
   {
     name: "workflow_drift",
@@ -135,7 +135,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "attestations",
     http: "GET /v1/pieces/{id}/attestations",
     description:
-      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature)",
+      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history; rows carry claimStatement when present",
   },
   {
     name: "filesign_verify",

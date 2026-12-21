@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { LIST_QUERY_KEYS } from "../src/docs/query.js";
 import { buildAtelierSkillMarkdown } from "../src/http/skill-content.js";
 import {
   HTTP_ONLY_OPS,
@@ -97,6 +98,58 @@ test("installable SKILL.md mirror matches generator and swagger x-skill", () => 
   const version = /^version: (\S+)/m.exec(generated)?.[1];
   assert.equal(skillMeta?.version, version);
   assert.equal(skillMeta?.mirror, "atelier-skill/SKILL.md");
+});
+
+test("README, swagger, catalog, and skill teach the same contract", () => {
+  const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+  const skill = buildAtelierSkillMarkdown();
+  const mcpSrc = fs.readFileSync(path.join(root, "src/mcp/server.ts"), "utf8");
+  const pieces = swagger.paths["/v1/pieces"]?.get as
+    | { parameters?: { name: string }[]; description?: string }
+    | undefined;
+
+  assert.match(readme, /unified search/);
+  assert.doesNotMatch(readme, /`mine` \(default\)/);
+  assert.doesNotMatch(
+    readme,
+    /`communicate` only from `Closed`\/`Success` → `Closed`\/`Authoritative`/,
+  );
+  assert.match(readme, /communicate` closes from \*\*Open\*\*/);
+  assert.match(readme, /POST \/v1\/teams\/:id\/events\/:type/);
+
+  assert.ok(pieces?.parameters?.some((p) => p.name === "scope"));
+  assert.match(pieces?.description ?? "", /unified search/);
+  assert.doesNotMatch(
+    pieces?.description ?? "",
+    /q= case-insensitive Summary substring/,
+  );
+
+  const listTool = MCP_TOOL_CATALOG.find((e) => e.name === "list");
+  assert.match(listTool?.description ?? "", /unified search/);
+  assert.match(listTool?.description ?? "", /scope=exact tag/);
+  assert.doesNotMatch(listTool?.description ?? "", /q=Summary substring/);
+
+  assert.match(skill, /scope_set/);
+  assert.match(skill, /`scope`/);
+  assert.match(skill, /unified search/);
+  assert.doesNotMatch(skill, /q=` over summaries/);
+
+  for (const key of LIST_QUERY_KEYS) {
+    assert.match(
+      mcpSrc,
+      new RegExp(`\\b${key}:`),
+      `MCP list schema missing ${key}`,
+    );
+  }
+  for (const field of [
+    "before:",
+    "if_match:",
+    "confirm_wipe:",
+    "cursor_invalid",
+    "next_before",
+  ]) {
+    assert.match(mcpSrc, new RegExp(field.replace(":", "\\s*:")), field);
+  }
 });
 
 test("every authenticated workshop path has mcp mapping or http-only", () => {

@@ -211,6 +211,7 @@ async function main() {
       time_after: z.string().optional(),
       time_set: z.union([z.boolean(), z.string()]).optional(),
       scope_set: z.union([z.boolean(), z.string()]).optional(),
+      scope: z.string().optional(),
       owner_set: z.union([z.boolean(), z.string()]).optional(),
       due_date_set: z.union([z.boolean(), z.string()]).optional(),
       peer_card: z.union([z.boolean(), z.string()]).optional(),
@@ -241,6 +242,7 @@ async function main() {
       try {
         const query = parseListPiecesQuery(input as Record<string, unknown>);
         const page = service.listPage(query);
+        const members = service.memberIndex();
         const include = {
           notes: listIncludes(query, "notes"),
           events: listIncludes(query, "events"),
@@ -253,6 +255,13 @@ async function main() {
           ...(page.next !== undefined ? { next: page.next } : {}),
           pieces: page.pieces.map((d) => ({
             ...publicListPiece(d, include),
+            ...(query.q !== undefined
+              ? { rev: service.revOfPath(d.path) }
+              : {}),
+            team_gated: service.isTeamGated(actor, d.frontmatter, members),
+            ...(service.custodyOnly(d.frontmatter)
+              ? { custody_only: true }
+              : {}),
             warnings: service.pieceWarnings(d),
           })),
           broken: service.listBroken(),
@@ -284,6 +293,7 @@ async function main() {
             tip: service.tip(),
             at: result.at,
             piece: publicPiece(result.doc),
+            signature: service.pieceSignature(result.doc.path, result.at),
             warnings: service.pieceWarnings(result.doc),
           });
         }
@@ -291,6 +301,7 @@ async function main() {
         return ok({
           tip: service.tip(),
           piece: { ...publicPiece(doc), rev: service.revOfPath(doc.path) },
+          signature: service.pieceSignature(doc.path),
           warnings: service.pieceWarnings(doc),
         });
       } catch (e) {
@@ -320,12 +331,22 @@ async function main() {
       id: z.string().optional(),
       path: z.string().optional(),
       limit: z.number().int().min(1).max(100).optional(),
+      before: z.string().optional(),
     },
-    async ({ id, path: docPath, limit }) => {
+    async ({ id, path: docPath, limit, before }) => {
       try {
         const key = id ?? docPath;
         if (!key) throw new GateError("invalid_piece", "id or path required");
-        return ok({ tip: service.tip(), ...service.history(key, limit ?? 20) });
+        const lim = Math.max(1, Math.min(limit ?? 20, 100));
+        const hist = service.history(key, lim, before);
+        return ok({
+          tip: service.tip(),
+          ...hist,
+          ...(before ? { before } : {}),
+          ...(hist.commits.length >= lim
+            ? { next_before: hist.commits[hist.commits.length - 1].sha }
+            : {}),
+        });
       } catch (e) {
         return toolError(e);
       }
@@ -346,7 +367,7 @@ async function main() {
     {
       name: z.string(),
       beneficiary: z.string(),
-      summary: z.string(),
+      summary: z.string().optional(),
       success_criteria: z.string(),
       base_sha: z.string(),
       owner: z.string().optional(),
@@ -357,7 +378,7 @@ async function main() {
         const out = service.createTeam(actor, {
           name: input.name,
           beneficiary: input.beneficiary,
-          summary: input.summary,
+          summary: input.summary ?? "",
           successCriteria: input.success_criteria,
           base_sha: input.base_sha,
           owner: input.owner,
@@ -392,7 +413,7 @@ async function main() {
     desc("create_work", "Create work"),
     {
       beneficiary: z.string(),
-      team: z.string(),
+      team: z.string().optional(),
       summary: z.string(),
       success_criteria: z.string(),
       base_sha: z.string(),
@@ -440,6 +461,7 @@ async function main() {
           tip: out.sha,
           piece: publicPiece(out.doc),
           warnings: out.warnings,
+          ...(out.dup_scan ? { dup_scan: out.dup_scan } : {}),
         });
       } catch (e) {
         return toolError(e);
@@ -454,16 +476,29 @@ async function main() {
       id: z.string(),
       due_date: z.string(),
       base_sha: z.string(),
+      if_match: z.string().optional(),
       filesign: z.string().optional(),
     },
-    async ({ id, due_date, base_sha, filesign }) => {
+    async ({ id, due_date, base_sha, if_match, filesign }) => {
       try {
-        const out = service.claim(actor, id, due_date, base_sha, {
-          filesign,
-          request: filesign
-            ? canonicalRequest("claim", { id, due_date, base_sha })
-            : undefined,
-        });
+        const out = service.claim(
+          actor,
+          id,
+          due_date,
+          base_sha,
+          {
+            filesign,
+            request: filesign
+              ? canonicalRequest("claim", {
+                  id,
+                  due_date,
+                  base_sha,
+                  ...(if_match !== undefined ? { if_match } : {}),
+                })
+              : undefined,
+          },
+          if_match,
+        );
         return ok({
           tip: out.sha,
           piece: publicPiece(out.doc),
@@ -481,6 +516,7 @@ async function main() {
     {
       id: z.string(),
       base_sha: z.string(),
+      if_match: z.string().optional(),
       owner: z.string().optional(),
       beneficiary: z.string().optional(),
       team: z.string().optional(),
@@ -504,6 +540,7 @@ async function main() {
         const out = service.patch(actor, {
           id,
           base_sha: input.base_sha,
+          if_match: input.if_match,
           owner: input.owner,
           beneficiary: input.beneficiary,
           team: input.team,
@@ -547,6 +584,7 @@ async function main() {
         "unsatisfactory",
       ]),
       base_sha: z.string(),
+      if_match: z.string().optional(),
       duplicate_of: z.string().optional(),
       idempotency_key: z.string().optional(),
       filesign: z.string().optional(),
@@ -566,6 +604,9 @@ async function main() {
                 // HTTP parity: path id excluded; type is signed (binds transition).
                 request: canonicalEventRequest(input.type, {
                   base_sha: input.base_sha,
+                  ...(input.if_match !== undefined
+                    ? { if_match: input.if_match }
+                    : {}),
                   ...(input.duplicate_of
                     ? { duplicate_of: input.duplicate_of }
                     : {}),
@@ -575,6 +616,7 @@ async function main() {
                 }),
               }
             : undefined,
+          input.if_match,
         );
         return ok({
           tip: out.sha,
@@ -663,6 +705,7 @@ async function main() {
           inspired_by: z.string().optional(),
           id: z.string().optional(),
           peer_card: z.boolean().optional(),
+          if_match: z.string().optional(),
           fields: z.record(z.string(), z.unknown()).optional(),
         }),
       ),
@@ -724,6 +767,7 @@ async function main() {
               : {}),
             ...(o.id !== undefined ? { id: o.id } : {}),
             ...(o.peer_card !== undefined ? { peer_card: o.peer_card } : {}),
+            ...(o.if_match !== undefined ? { if_match: o.if_match } : {}),
             ...nestedFields,
           };
         });
@@ -747,6 +791,8 @@ async function main() {
           piece: publicPiece(out.doc),
           warnings: out.warnings,
           applied: out.applied,
+          ...(out.touched ? { touched: out.touched } : {}),
+          ...(out.dup_scan ? { dup_scan: out.dup_scan } : {}),
         });
       } catch (e) {
         return toolError(e);
@@ -784,7 +830,11 @@ async function main() {
           events: out.events,
           next: out.next,
           ...(out.rewind
-            ? { rewind: true, oldest_available: out.rewind.oldest_available }
+            ? {
+                rewind: true,
+                cursor_invalid: true,
+                oldest_available: out.rewind.oldest_available,
+              }
             : {}),
         });
       } catch (e) {
@@ -830,10 +880,13 @@ async function main() {
       teams: z.array(z.string()).optional(),
       prefixes: z.array(z.string()).optional(),
       prune_closed: z.boolean().optional(),
+      confirm_wipe: z.boolean().optional(),
       push_webhook_url: z.string().optional(),
+      push_mode: z.enum(["rodit", "standard-webhooks"]).optional(),
       /** @deprecated Use push_webhook_url. */
       push_endpoint: z.string().optional(),
       rotate_push_secret: z.boolean().optional(),
+      clear_push_secret: z.boolean().optional(),
     },
     async (input) => {
       try {
@@ -845,8 +898,15 @@ async function main() {
             pieces: input.pieces,
             teams: input.teams,
             prefixes: input.prefixes,
-            push: webhook ? { webhook_url: webhook } : undefined,
+            push:
+              webhook || input.push_mode
+                ? {
+                    ...(webhook ? { webhook_url: webhook } : {}),
+                    ...(input.push_mode ? { mode: input.push_mode } : {}),
+                  }
+                : undefined,
             rotate_push_secret: input.rotate_push_secret,
+            clear_push_secret: input.clear_push_secret,
           },
           { knownActors: new Set(auth.users) },
         );
@@ -859,7 +919,28 @@ async function main() {
             }
           });
         }
+        const cur = watches.get(actor) as {
+          pieces?: string[];
+          teams?: string[];
+          prefixes?: string[];
+        };
+        const totalEntries =
+          (cur.pieces?.length ?? 0) +
+          (cur.teams?.length ?? 0) +
+          (cur.prefixes?.length ?? 0);
+        const nextAny =
+          (parsed.watches.pieces?.length ?? 0) > 0 ||
+          (parsed.watches.teams?.length ?? 0) > 0 ||
+          (parsed.watches.prefixes?.length ?? 0) > 0;
+        if (totalEntries >= 1 && !nextAny && input.confirm_wipe !== true) {
+          throw new GateError(
+            "destructive_write",
+            "this PUT would clear ALL of your existing watches (pieces/teams/prefixes) — resend with confirm_wipe: true if intended, or send only the fields you want to change",
+            400,
+          );
+        }
         const saved = await watches.set(actor, parsed.watches);
+        if (parsed.clearPushSecret) await watches.clearSecret(actor);
         const pushSecret = parsed.rotatePushSecret
           ? await watches.rotateSecret(actor)
           : undefined;
@@ -885,12 +966,13 @@ async function main() {
     {
       id: z.string(),
       limit: z.number().int().min(1).max(200).optional(),
+      before: z.string().optional(),
     },
-    async ({ id, limit }) => {
+    async ({ id, limit, before }) => {
       try {
         return ok({
           tip: service.tip(),
-          ...service.attestations(id, limit ?? 50),
+          ...service.attestations(id, limit ?? 50, before),
         });
       } catch (e) {
         return toolError(e);

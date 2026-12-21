@@ -4,17 +4,15 @@ import { isPassportTokenId } from "./auth/rodit-id.js";
 import type { AuthConfig } from "./auth/users.js";
 import { assertKnownActor, isKnownActor } from "./auth/users.js";
 import {
+  type CommitSignatureFields,
   assertClaimMatchesMutation,
   canonicalEventRequest,
   canonicalRequest,
-  claimTypeOf,
-  filesignFromCommitMessage,
   filesignTrailerLine,
   normalizeFilesignInput,
   sha256Hex,
+  signatureFieldsFromMessage,
   verifyActorFilesign,
-  verifyStoredPackage,
-  whoOf,
 } from "./docs/filesign.js";
 import {
   appendMember,
@@ -602,19 +600,76 @@ export class AtelierService {
   attestations(
     idOrPath: string,
     limit = 50,
+    before?: string,
   ): {
     path: string;
-    attestations: {
+    attestations: ({
       seq: string;
       at: string;
       by: string;
       type: string;
-      attested: boolean;
-      who?: string | null;
-      claimType?: string | null;
-      verified?: boolean;
-      reasons?: string[];
-    }[];
+    } & CommitSignatureFields)[];
+    before?: string;
+    next_before?: string;
+  } {
+    let doc: AtelierPiece | undefined;
+    try {
+      doc = this.get(idOrPath);
+    } catch {
+      doc = undefined;
+    }
+    const docPath = doc?.path ?? idOrPath;
+    const cap = Math.max(1, Math.min(limit, 200));
+    const log = this.store.logCommits({ maxCommits: 5000 });
+    const out: ReturnType<AtelierService["attestations"]>["attestations"] = [];
+    let skipping = Boolean(before);
+    for (const commit of log) {
+      if (out.length >= cap) break;
+      if (skipping) {
+        if (
+          before &&
+          (commit.sha === before ||
+            (before.length >= 7 && commit.sha.startsWith(before)))
+        ) {
+          skipping = false;
+        }
+        continue;
+      }
+      const change = commit.changes.find((c) => c.path === docPath);
+      if (!change) continue;
+      out.push({
+        seq: commit.sha,
+        at: commit.at,
+        by: commit.actor ?? "unknown",
+        type: change.status,
+        ...signatureFieldsFromMessage(commit.message),
+      });
+    }
+    return {
+      path: docPath,
+      attestations: out,
+      ...(before ? { before } : {}),
+      ...(out.length >= cap ? { next_before: out[out.length - 1]?.seq } : {}),
+    };
+  }
+
+  /**
+   * Signature summary for the piece revision the reader is looking at.
+   * `attested` describes THAT commit only — later unsigned commits never
+   * inherit an older signature. When the viewed revision is unsigned,
+   * `last_signed` names the newest older signed commit, if any.
+   */
+  pieceSignature(
+    idOrPath: string,
+    atSha?: string,
+  ): CommitSignatureFields & {
+    rev: string | null;
+    by?: string;
+    last_signed?: {
+      seq: string;
+      at: string;
+      by: string;
+    } & CommitSignatureFields;
   } {
     let doc: AtelierPiece | undefined;
     try {
@@ -624,36 +679,43 @@ export class AtelierService {
     }
     const docPath = doc?.path ?? idOrPath;
     const log = this.store.logCommits({ maxCommits: 5000 });
-    const out: ReturnType<AtelierService["attestations"]>["attestations"] = [];
-    for (const commit of log) {
-      if (out.length >= Math.max(1, Math.min(limit, 200))) break;
-      const change = commit.changes.find((c) => c.path === docPath);
-      if (!change) continue;
-      const signed = filesignFromCommitMessage(commit.message);
-      if (!signed) {
-        out.push({
-          seq: commit.sha,
-          at: commit.at,
-          by: commit.actor ?? "unknown",
-          type: change.status,
-          attested: false,
-        });
-        continue;
+    const touching = log.filter((c) =>
+      c.changes.some((ch) => ch.path === docPath),
+    );
+    let start = 0;
+    if (atSha) {
+      const idx = touching.findIndex(
+        (c) => c.sha === atSha || c.sha.startsWith(atSha),
+      );
+      if (idx < 0) {
+        return { rev: atSha, attested: false };
       }
-      const report = verifyStoredPackage(signed.pkg);
-      out.push({
-        seq: commit.sha,
-        at: commit.at,
-        by: commit.actor ?? "unknown",
-        type: change.status,
-        attested: true,
-        who: whoOf(signed.pkg),
-        claimType: claimTypeOf(signed.pkg),
-        verified: report.ok && report.verified,
-        reasons: report.reasons ?? [],
-      });
+      start = idx;
     }
-    return { path: docPath, attestations: out };
+    const current = touching[start];
+    if (!current) return { rev: null, attested: false };
+    const fields = signatureFieldsFromMessage(current.message);
+    const summary: ReturnType<AtelierService["pieceSignature"]> = {
+      rev: current.sha,
+      by: current.actor ?? "unknown",
+      ...fields,
+    };
+    if (!fields.attested) {
+      for (let i = start + 1; i < touching.length; i++) {
+        const older = touching[i];
+        if (!older) continue;
+        const olderFields = signatureFieldsFromMessage(older.message);
+        if (!olderFields.attested) continue;
+        summary.last_signed = {
+          seq: older.sha,
+          at: older.at,
+          by: older.actor ?? "unknown",
+          ...olderFields,
+        };
+        break;
+      }
+    }
+    return summary;
   }
 
   /**
@@ -1751,11 +1813,26 @@ export class AtelierService {
       }
     }
     // Timeline-ready: commits carry type + changed_fields (same derivation
-    // as the feed) so UIs don't parse commit messages.
+    // as the feed) plus cryptographic signature fields so UIs don't join
+    // /attestations just to paint Signed / Signature failed.
+    const bySha = new Map(
+      this.store.logCommits({ maxCommits: 5000 }).map((c) => [c.sha, c]),
+    );
     return {
       path,
       events,
-      commits: pieceCommitHistory(this.store, path, commits),
+      commits: pieceCommitHistory(this.store, path, commits).map((row) => {
+        const message = bySha.get(row.sha)?.message ?? "";
+        if (!message && row.attested) {
+          return {
+            ...row,
+            attested: true,
+            verified: false,
+            reasons: ["commit message unavailable for verification"],
+          };
+        }
+        return { ...row, ...signatureFieldsFromMessage(message) };
+      }),
     };
   }
 
