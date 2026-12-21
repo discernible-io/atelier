@@ -245,6 +245,27 @@ test("mocked Rodit JWT maps tokenId to alice", async () => {
   assert.ok(typeof tip.sha === "string");
 });
 
+test("JWT POST /mcp is 401, not 404", async () => {
+  const unauth = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(unauth.status, 401);
+
+  const res = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${validRoditJwt}`,
+      "content-type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(res.status, 401);
+  const body = await res.json();
+  assert.equal(body.error.code, "UNAUTHORIZED");
+});
+
 test("openapi documents login paths", async () => {
   const res = await fetch(`${base}/v1/openapi.json`);
   const spec = await res.json();

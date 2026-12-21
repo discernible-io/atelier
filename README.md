@@ -248,7 +248,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
+HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `list_proposals`, `promote_proposal`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
 `list` / `create_work` match HTTP: `list` accepts `q` (unified search — Summary + Notes + Success Criteria + scope text, every status; matching rows carry `rev`), `include=notes|events`, `owner_set`, `due_date_set`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set; truncated pages return `next`. `create_work` accepts `peer_card: true` for a Directory card. `links` on create/patch must be a markdown string.
 

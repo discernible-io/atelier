@@ -129,6 +129,25 @@ test("I-5: unmatched routes answer the JSON error envelope, never HTML", async (
   assert.match(r.json.error.message, /no route: GET/);
 });
 
+test("HTTP MCP is 401 with or without Bearer (not 404 after auth)", async () => {
+  const unauth = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(unauth.status, 401);
+  const unauthJson = await unauth.json();
+  assert.equal(unauthJson.error.code, "UNAUTHORIZED");
+
+  const authed = await api("POST", "/mcp", {});
+  assert.equal(authed.status, 401);
+  assert.equal(authed.json.error.code, "UNAUTHORIZED");
+  assert.match(authed.json.error.message, /no HTTP MCP/);
+
+  const wellKnown = await api("GET", "/.well-known/mcp.json");
+  assert.equal(wellKnown.status, 401);
+});
+
 test("I-6: login timestamp response carries the signing hint", async () => {
   const res = await fetch(`${base}/api/login/timestamp`);
   const json = await res.json().catch(() => ({}));

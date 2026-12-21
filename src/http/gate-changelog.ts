@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.8": [
+    "HTTP MCP paths (`POST /mcp`, `/api/mcp`, `/v1/mcp`, `/.well-known/mcp*`) return **401** even with a valid API key or atelier JWT. Unauthenticated probes already 401; a Bearer session previously fell through to 404. Atelier MCP stays stdio (`npm run mcp`).",
+  ],
   "4.0.7": [
     "Gate installs `@rodit/rodit-auth-be` **12.1.2** from the npm registry (rodit-sdk `c9ce958`). Live owner lookup reads `rodit_token.owner_id`. A null `rodit_token` still means the RODiT is gone; view/RPC failures still throw 503 `NEAR_RPC_UNAVAILABLE`. Login nonce, New-Token, and 401 re-login contracts unchanged.",
   ],

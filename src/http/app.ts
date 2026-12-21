@@ -74,6 +74,21 @@ function idemKey(req: Request): string | undefined {
   return h ? String(h) : undefined;
 }
 
+/** Home IdentyClaw HTTP MCP paths — atelier MCP is stdio only. */
+function isHttpMcpPath(path: string): boolean {
+  const p = path.replace(/\/+$/, "") || "/";
+  return (
+    p === "/mcp" ||
+    p.startsWith("/mcp/") ||
+    p === "/api/mcp" ||
+    p.startsWith("/api/mcp/") ||
+    p === "/v1/mcp" ||
+    p.startsWith("/v1/mcp/") ||
+    p === "/.well-known/mcp" ||
+    p.startsWith("/.well-known/mcp")
+  );
+}
+
 export function createApp(
   service: AtelierService,
   auth: AuthConfig,
@@ -257,6 +272,22 @@ export function createApp(
         next(e);
       }
     });
+  });
+
+  // After Bearer: HTTP MCP is not an atelier surface. Unauthenticated probes
+  // already 401 above; a valid API key / JWT must not fall through to 404.
+  app.use((req, _res, next) => {
+    if (!isHttpMcpPath(req.path)) {
+      next();
+      return;
+    }
+    next(
+      new GateError(
+        "unauthorized",
+        "atelier has no HTTP MCP — MCP is stdio (npm run mcp); use /v1/* or the MCP tool catalog",
+        401,
+      ),
+    );
   });
 
   const actorOf = (req: Request) => (req as Authed).actor;

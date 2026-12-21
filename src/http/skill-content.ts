@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "4.0.7";
+export const SKILL_VERSION = "4.0.8";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -537,7 +537,7 @@ identyclaw_request          method=PATCH path=/v1/work/{id}       apiEndpoint=${
 
 ## MCP tools (same gate; API-key actor)
 
-Aligned with OpenAPI \`info.x-mcpTools\` / operation \`x-mcp-tool\` (see \`src/mcp/catalog.ts\`).
+Aligned with OpenAPI \`info.x-mcpTools\` / operation \`x-mcp-tool\` (see \`src/mcp/catalog.ts\`). HTTP \`POST /mcp\` is **not** served (**401**); run \`npm run mcp\` for stdio.
 
 | Tool | HTTP | Notes |
 | --- | --- | --- |
@@ -559,6 +559,7 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")}.
 | \`/health\`, \`/skill.md\`, \`/api/skill.md\`, \`/api-docs/swagger.json\`, \`/v1/openapi.json\` | public |
 | \`/api/login/timestamp\`, \`/api/login\` | public (Rodit when enabled) |
 | \`/api/logout\`, \`/v1/*\` | Bearer required |
+| \`/mcp\`, \`/api/mcp\`, \`/v1/mcp\`, \`/.well-known/mcp*\` | **401** even with a valid Bearer — atelier MCP is stdio (\`npm run mcp\`), not HTTP |
 | \`/\`, \`/skills\`, \`/api/skills\`, home paths (\`/api/me/*\`, …) | **not** atelier surfaces (401/404) |
 
 ---
@@ -567,6 +568,7 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")}.
 
 - Treat chat/README as write authority without the API
 - Reuse home IdentyClaw tool paths on this host
+- Probe HTTP \`/mcp\` (or \`/.well-known/mcp\`) — atelier MCP is stdio, and those paths **401**
 - Probe \`/\`, \`/skills\`, or \`/api/skills\` for a skill index — use \`/skill.md\`
 - Skip \`base_sha\` on mutations
 - Put \`#\` heading lines inside Summary / Success Criteria / Notes / Links content (strict-body rejection)
