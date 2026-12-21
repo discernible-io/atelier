@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "4.0.6";
+export const SKILL_VERSION = "4.0.7";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -234,7 +234,7 @@ atelier is a **federated product peer** in the Rodit login family. Federation sh
 1. Never invent Ed25519 signatures or paste private keys / full JWTs into chat.
 2. **OpenClaw:** use plugin session tools; pass \`apiEndpoint\` for this host.
 3. **API key** is a first-class atelier path (many scripts/MCP) — not a second-class fallback.
-4. Manual \`GET /api/login/timestamp\` + \`POST /api/login\` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside \`timestamp\` / \`timestamp_iso\` (and a \`hint\` restating the recipe) — sign \`identifier + timestamp_iso + nonce\` and send the \`nonce\` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → \`400 LOGIN_NONCE_REQUIRED\`). **12.0.0:** authenticate always renews an eligible JWT and may return \`New-Token\` — adopt that header. **12.1.0:** SDK \`request()\` re-logins on 401 again (do not add a second remint loop). JWT validation that hits a NEAR RPC failure returns **503 \`NEAR_RPC_UNAVAILABLE\`**, not 403 \`INVALID_TOKEN\` — retry with backoff. **12.1.1:** live owner lookup falls back to \`rodit_token.owner_id\` when the contract has no \`rodit_token_owner\` view.
+4. Manual \`GET /api/login/timestamp\` + \`POST /api/login\` is for **operators / non-plugin clients** when Rodit auth is enabled on the server. The challenge returns a **nonce** beside \`timestamp\` / \`timestamp_iso\` (and a \`hint\` restating the recipe) — sign \`identifier + timestamp_iso + nonce\` and send the \`nonce\` in the login body (mandatory since rodit-auth-be 11.0.0; no-nonce bodies → \`400 LOGIN_NONCE_REQUIRED\`). **12.0.0:** authenticate always renews an eligible JWT and may return \`New-Token\` — adopt that header. **12.1.0:** SDK \`request()\` re-logins on 401 again (do not add a second remint loop). JWT validation that hits a NEAR RPC failure returns **503 \`NEAR_RPC_UNAVAILABLE\`**, not 403 \`INVALID_TOKEN\` — retry with backoff. **12.1.1:** live owner lookup falls back to \`rodit_token.owner_id\` when the contract has no \`rodit_token_owner\` view. **12.1.2:** live owner lookup reads \`rodit_token.owner_id\`.
 
 ---
 
