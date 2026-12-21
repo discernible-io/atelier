@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.6": [
+    "Gate installs `@rodit/rodit-auth-be` **12.1.1**. Live owner lookup falls back to `rodit_token.owner_id` when the contract has no `rodit_token_owner` view, so a `MethodNotFound` is no longer treated as a missing RODiT. Login nonce, New-Token, 401 re-login, and 503 `NEAR_RPC_UNAVAILABLE` contracts unchanged.",
+  ],
   "4.0.5": [
     "Gate installs `@rodit/rodit-auth-be` **12.1.0**. SDK `request()` re-logins on 401 again; routine renewal stays server `New-Token`. Bearer validation maps NEAR RPC failures to **503 `NEAR_RPC_UNAVAILABLE`** instead of **403 `INVALID_TOKEN`**. Login nonce contract unchanged.",
   ],

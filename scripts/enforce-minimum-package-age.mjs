@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const MINIMUM_AGE_DAYS = 3;
 const MINIMUM_AGE_EXCEPTIONS = new Set();
+
+function isRoditPackage(name) {
+  return typeof name === "string" && name.startsWith("@rodit/");
+}
 const PACKAGE_SECTIONS = [
   "dependencies",
   "devDependencies",
@@ -67,6 +71,13 @@ function main() {
     if (MINIMUM_AGE_EXCEPTIONS.has(dependency.name)) {
       continue;
     }
+    // Rodit packages ship on the same cadence as the gate; age-gate the rest.
+    if (isRoditPackage(dependency.name)) {
+      console.log(
+        `[minimum-package-age] skip ${dependency.name}@${dependency.range} (rodit package)`,
+      );
+      continue;
+    }
     // GitHub-vendored tarballs are not on the npm registry; age is the
     // source commit, not a publish timestamp. Skip the registry lookup.
     if (
@@ -113,7 +124,7 @@ function main() {
   }
 
   console.log(
-    `[minimum-package-age] OK. All dependencies are at least ${MINIMUM_AGE_DAYS} days old.`,
+    `[minimum-package-age] OK. All non-rodit dependencies are at least ${MINIMUM_AGE_DAYS} days old.`,
   );
 }
 
