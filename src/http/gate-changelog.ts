@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.10": [
+    'Empty-read wipe guard trim-tests Notes/Summary: whitespace-only PATCH (`notes: "   "`) over non-empty content is 400 unless `confirm_empty: true`. The same guard now runs on batch patch ops (batch body may send `confirm_empty`). Parse already trims those fields, so a whitespace write previously wiped the piece.',
+  ],
   "4.0.9": [
     "Gate installs `@rodit/rodit-auth-be` **13.0.0** from the npm registry (rodit-sdk `4c179d1`). Unused leftover methods (`login_client_withaccountid`, `verifyWebhookSignature`, `loginClientWithNEP413`) are gone; live host interfaces `login_client_withnep413` and `send_webhook` remain. Logs redact private-key bytes and the full own-RODiT config. `logout_server` posts `/api/logout`. Login nonce, New-Token, and 401 re-login contracts unchanged.",
   ],

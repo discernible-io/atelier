@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 4.0.9
+version: 4.0.10
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.9**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.10**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -393,11 +393,11 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt) |
 | `create_work` | `POST /v1/work` | Create a work piece (team optional — defaults to system team atelier). peer_card: true creates a self-owned {actor}-{word}-{word} card (due_date required; - webhook: in links); one Open peer-card per actor |
 | `claim` | `POST /v1/work/{id}/claim` | Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt) |
-| `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD |
+| `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; cross-actor listing is forbidden) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
-| `batch` | `POST /v1/batch` | THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[] (or ops[].fields) |
+| `batch` | `POST /v1/batch` | THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true |
 | `feed` | `GET /v1/feed` | Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side |
 | `feed_health` | `GET /v1/feed/health` | Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 100); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class |
 | `watches` | `GET /v1/feed/watches` | Show your feed watches (pieces/teams/prefixes) and push config; actors/mutes omitted; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered) |
@@ -438,7 +438,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Treat `NOT_OWNER` on a PATCH to an Open piece as final — claim first: ownership transfers to you and the patch succeeds. `NOT_OWNER` is final only on Closed pieces (reopen via `unsatisfactory`)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **4.0.9**
+- Cache this skill below version **4.0.10**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

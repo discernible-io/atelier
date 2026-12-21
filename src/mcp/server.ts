@@ -493,6 +493,7 @@ async function main() {
       success_criteria: z.string().optional(),
       notes: z.string().optional(),
       links: z.string().optional(),
+      confirm_empty: z.boolean().optional(),
       idempotency_key: z.string().optional(),
       filesign: z.string().optional(),
     },
@@ -515,6 +516,7 @@ async function main() {
           successCriteria: input.success_criteria,
           notes: input.notes,
           links: input.links,
+          confirm_empty: input.confirm_empty,
           idempotency_key: input.idempotency_key,
           filesign,
           signingRequest: filesign
@@ -667,6 +669,7 @@ async function main() {
       id: z.string().optional(),
       base_sha: z.string(),
       if_match: z.string().optional(),
+      confirm_empty: z.boolean().optional(),
       filesign: z.string().optional(),
     },
     async (input) => {
@@ -726,7 +729,7 @@ async function main() {
         });
         const out = service.batch(
           actor,
-          { id: input.id, ops },
+          { id: input.id, ops, confirm_empty: input.confirm_empty },
           input.base_sha,
           input.filesign
             ? {

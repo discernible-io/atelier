@@ -81,7 +81,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
     description:
-      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD",
+      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true",
   },
   {
     name: "event",
@@ -105,7 +105,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "batch",
     http: "POST /v1/batch",
     description:
-      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[] (or ops[].fields)",
+      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true",
   },
   {
     name: "feed",

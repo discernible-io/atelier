@@ -260,6 +260,31 @@ const IDEM_FINGERPRINT_SKIP = new Set([
   "signingRoditId",
 ]);
 
+/** Parse trims Notes/Summary, so whitespace-only writes read back as empty. */
+function isBlankFieldWrite(value: unknown): boolean {
+  return typeof value === "string" && value.trim() === "";
+}
+
+function assertEmptyWipeGuard(
+  confirmEmpty: boolean | undefined,
+  nextNotes: string | undefined,
+  nextSummary: string | undefined,
+  currentNotes: string,
+  currentSummary: string,
+): void {
+  if (confirmEmpty === true) return;
+  if (
+    (isBlankFieldWrite(nextNotes) && currentNotes) ||
+    (isBlankFieldWrite(nextSummary) && currentSummary)
+  ) {
+    throw new GateError(
+      "invalid_piece",
+      "this PATCH would set Notes/Summary to EMPTY on non-empty content — if you read empty content, your read was degraded: re-read the piece first; to clear intentionally, resend with confirm_empty: true",
+      400,
+    );
+  }
+}
+
 /** Stable request shape for idempotency conflict detection. */
 function idempotencyFingerprint(input: unknown): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input;
@@ -741,6 +766,7 @@ export class AtelierService {
     input: {
       id?: string;
       ops: BatchOp[];
+      confirm_empty?: boolean;
     },
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
@@ -800,6 +826,7 @@ export class AtelierService {
           base_sha,
           signing,
           if_match,
+          input.confirm_empty,
         );
       }
       const f = batchOpFields(first);
@@ -836,6 +863,7 @@ export class AtelierService {
           state,
           createdId,
           input.ops.slice(1),
+          input.confirm_empty === true,
         );
         const appliedAll = ["create_work", ...applied];
         const trailer = this.filesignTrailer(
@@ -930,6 +958,7 @@ export class AtelierService {
       base_sha,
       signing,
       if_match,
+      input.confirm_empty,
     );
   }
 
@@ -940,6 +969,7 @@ export class AtelierService {
     base_sha: string,
     signing?: { filesign?: unknown; request?: string; signingRoditId?: string },
     if_match?: string,
+    confirmEmpty?: boolean,
   ): {
     doc: AtelierPiece;
     sha: string;
@@ -973,7 +1003,13 @@ export class AtelierService {
         claimed: false,
         completed: false,
       });
-      const { applied } = this.applyOpsMulti(actor, state, id, ops);
+      const { applied } = this.applyOpsMulti(
+        actor,
+        state,
+        id,
+        ops,
+        confirmEmpty === true,
+      );
       const trailer = this.filesignTrailer(
         actor,
         signing?.filesign,
@@ -1031,6 +1067,7 @@ export class AtelierService {
     state: Map<string, BatchDoc>,
     primaryId: string,
     ops: BatchOp[],
+    confirmEmpty = false,
   ): { applied: string[] } {
     const applied: string[] = [];
     const now = () => new Date().toISOString();
@@ -1228,6 +1265,13 @@ export class AtelierService {
             team ? parseMembers(team.body.links) : undefined,
           );
         }
+        assertEmptyWipeGuard(
+          confirmEmpty || f.confirm_empty === true,
+          f.notes,
+          f.summary,
+          body.notes,
+          body.summary,
+        );
         evo.body = {
           summary: f.summary ?? body.summary,
           successCriteria: f.successCriteria ?? body.successCriteria,
@@ -2536,18 +2580,14 @@ export class AtelierService {
 
         // Empty-read wipe guard (the 17:18Z recipe): a degraded GET must not
         // become an empty-content write. Whole-field emptying of non-empty
-        // content requires confirm_empty.
-        if (
-          input.confirm_empty !== true &&
-          ((input.notes === "" && doc.body.notes) ||
-            (input.summary === "" && doc.body.summary))
-        ) {
-          throw new GateError(
-            "invalid_piece",
-            "this PATCH would set Notes/Summary to EMPTY on non-empty content — if you read empty content, your read was degraded: re-read the piece first; to clear intentionally, resend with confirm_empty: true",
-            400,
-          );
-        }
+        // content requires confirm_empty. Whitespace-only is empty after trim.
+        assertEmptyWipeGuard(
+          input.confirm_empty,
+          input.notes,
+          input.summary,
+          doc.body.notes,
+          doc.body.summary,
+        );
 
         const nextApprovedBy =
           input.approved_by !== undefined

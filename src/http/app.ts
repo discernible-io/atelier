@@ -959,6 +959,7 @@ export function createApp(
     "expected_version",
     "if_match",
     "filesign",
+    "confirm_empty",
   ]);
   app.post("/v1/batch", (req, res, next) => {
     try {
@@ -983,6 +984,7 @@ export function createApp(
         {
           id: req.body?.id || undefined,
           ops,
+          confirm_empty: req.body?.confirm_empty,
         },
         baseShaOf(req),
         req.body?.filesign

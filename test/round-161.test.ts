@@ -290,6 +290,77 @@ test("empty-read wipe guard: emptying non-empty Notes requires confirm_empty", (
   assert.equal(ok.doc.body.notes, "");
 });
 
+test("empty-read wipe guard: whitespace-only Notes requires confirm_empty", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    beneficiary: "alice",
+    team: "atelier",
+    summary: "s",
+    successCriteria: "sc",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+  service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    notes: "important handover notes",
+  });
+
+  assert.throws(
+    () =>
+      service.patch("alice", {
+        id,
+        base_sha: service.tip(),
+        notes: "   ",
+      }),
+    (e: Error) => e.message.includes("confirm_empty"),
+  );
+  assert.equal(service.get(id).body.notes, "important handover notes");
+
+  const ok = service.patch("alice", {
+    id,
+    base_sha: service.tip(),
+    notes: "   ",
+    confirm_empty: true,
+  });
+  assert.equal(ok.doc.body.notes, "");
+});
+
+test("empty-read wipe guard: batch patch cannot blank Notes without confirm_empty", () => {
+  freshRoot();
+  const { service } = setup();
+  const w = service.createWork("alice", {
+    beneficiary: "alice",
+    team: "atelier",
+    summary: "s",
+    successCriteria: "sc",
+    notes: "keep-me",
+    base_sha: service.tip(),
+  });
+  const id = w.doc.frontmatter.id;
+  service.claim("alice", id, "2099-01-01", service.tip());
+
+  assert.throws(
+    () =>
+      service.batch(
+        "alice",
+        { id, ops: [{ op: "patch", notes: "" }] },
+        service.tip(),
+      ),
+    (e: Error) => e.message.includes("confirm_empty"),
+  );
+  assert.equal(service.get(id).body.notes, "keep-me");
+
+  const ok = service.batch(
+    "alice",
+    { id, ops: [{ op: "patch", notes: "   " }], confirm_empty: true },
+    service.tip(),
+  );
+  assert.equal(ok.doc.body.notes, "");
+});
+
 test("N8: tail read with limit returns the newest RELEVANT events", async () => {
   freshRoot();
   const { service } = setup();

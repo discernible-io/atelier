@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.0.9",
+    "version": "4.0.10",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -68,7 +68,7 @@
       {
         "name": "patch_work",
         "http": "PATCH /v1/work/{id}",
-        "description": "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD"
+        "description": "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true"
       },
       {
         "name": "event",
@@ -88,7 +88,7 @@
       {
         "name": "batch",
         "http": "POST /v1/batch",
-        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign — create/patch fields live inside ops[] (or ops[].fields)"
+        "description": "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true"
       },
       {
         "name": "feed",
@@ -125,7 +125,7 @@
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "4.0.9",
+      "version": "4.0.10",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -487,7 +487,7 @@
           },
           "confirm_empty": {
             "type": "boolean",
-            "description": "Required confirmation when a whole-field write would set Notes/Summary to EMPTY over non-empty content (the degraded-read recipe); 400 otherwise"
+            "description": "Required confirmation when a whole-field write would set Notes/Summary to EMPTY (including whitespace-only) over non-empty content (the degraded-read recipe); 400 otherwise"
           }
         }
       },
@@ -2260,6 +2260,10 @@
                   "if_match": {
                     "type": "string",
                     "description": "Optional content precondition vs the piece's rev; 409 STALE_CONTENT on mismatch (whole batch)"
+                  },
+                  "confirm_empty": {
+                    "type": "boolean",
+                    "description": "Required confirmation when a batch patch would set Notes/Summary to EMPTY (including whitespace-only) over non-empty content; 400 otherwise"
                   },
                   "filesign": {
                     "$ref": "#/components/schemas/FilesignPackage"
