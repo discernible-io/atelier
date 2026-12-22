@@ -32,6 +32,10 @@ env:
   NGINX_IMAGE_NAME: ${{ github.repository }}/atelier-nginx
   HEALTH_CHECK_TIMEOUT: 120
   HEALTH_CHECK_INTERVAL: 5
+  # rodit-auth-be cache TTLs (ms). Live NEAR facts 30s; session validation 60s.
+  # Stable RODiT metadata stays on the SDK default NEAR_RODIT_CACHE_TTL=300000.
+  NEAR_RPC_CACHE_TTL: "30000"
+  SESSION_VALIDATION_CACHE_TTL: "60000"
   TZ: UTC
   LANG: C.UTF-8
 
@@ -240,6 +244,8 @@ jobs:
               -e ATELIER_PORT=${{ env.API_PORT }} \
               -e ATELIER_CONFIG_DIR=/app/config \
               -e NODE_CONFIG_DIR=/app/config \
+              -e NEAR_RPC_CACHE_TTL=${{ env.NEAR_RPC_CACHE_TTL }} \
+              -e SESSION_VALIDATION_CACHE_TTL=${{ env.SESSION_VALIDATION_CACHE_TTL }} \
               -v ${{ env.APP_DIR }}/data:/data:Z \
               -v ${{ env.APP_DIR }}/logs:/app/logs:Z \
               -v ${{ env.APP_DIR }}/config:/app/config:Z,ro \

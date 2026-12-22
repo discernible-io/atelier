@@ -27,6 +27,8 @@
 #   GHCR_PULL_TOKEN          GHCR token for PULL_FROM_GHCR=1
 #   HEALTH_CHECK_TIMEOUT     Seconds (default: 120)
 #   HEALTH_CHECK_INTERVAL    Seconds (default: 5)
+#   NEAR_RPC_CACHE_TTL       Live NEAR fact cache ms (default: 30000)
+#   SESSION_VALIDATION_CACHE_TTL  Session validation cache ms (default: 60000)
 #   PULL_FROM_GHCR           When 1, skip local build and podman pull from ghcr.io
 #   REGISTRY                 Default: ghcr.io
 #   REPO_ROOT                Git repo root (default: parent of this script)
@@ -71,6 +73,8 @@ APP_CONTAINER_NAME="${APP_CONTAINER_NAME:-atelier-container}"
 NGINX_CONTAINER_NAME="${NGINX_CONTAINER_NAME:-atelier-nginx}"
 HEALTH_CHECK_TIMEOUT="${HEALTH_CHECK_TIMEOUT:-120}"
 HEALTH_CHECK_INTERVAL="${HEALTH_CHECK_INTERVAL:-5}"
+NEAR_RPC_CACHE_TTL="${NEAR_RPC_CACHE_TTL:-30000}"
+SESSION_VALIDATION_CACHE_TTL="${SESSION_VALIDATION_CACHE_TTL:-60000}"
 REGISTRY="${REGISTRY:-ghcr.io}"
 PULL_FROM_GHCR="${PULL_FROM_GHCR:-0}"
 GITHUB_ACTOR="${GITHUB_ACTOR:-${USER:-github-actions}}"
@@ -286,6 +290,8 @@ deploy_containers() {
     -e "ATELIER_PORT=${API_PORT}" \
     -e "ATELIER_CONFIG_DIR=/app/config" \
     -e "NODE_CONFIG_DIR=/app/config" \
+    -e "NEAR_RPC_CACHE_TTL=${NEAR_RPC_CACHE_TTL}" \
+    -e "SESSION_VALIDATION_CACHE_TTL=${SESSION_VALIDATION_CACHE_TTL}" \
     -v "${APP_DIR}/data:/data:Z" \
     -v "${APP_DIR}/logs:/app/logs:Z" \
     -v "${APP_DIR}/config:/app/config:Z,ro" \
