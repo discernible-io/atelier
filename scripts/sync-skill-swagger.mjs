@@ -5,6 +5,7 @@
  *
  * Usage: npx tsx scripts/sync-skill-swagger.mjs
  */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +72,17 @@ if (!toolsMatch || !httpOnlyMatch || !skillVersionMatch || infoVersionPatched) {
     );
   }
   fs.writeFileSync(swaggerPath, text);
+  // JSON.stringify expands compact arrays; biome check requires the repo layout.
+  const formatted = spawnSync(
+    "npx",
+    ["biome", "check", "--write", swaggerPath],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (formatted.status !== 0) {
+    throw new Error(
+      `biome format of swagger.json failed: ${formatted.stderr || formatted.stdout}`,
+    );
+  }
 }
 
 console.log(
