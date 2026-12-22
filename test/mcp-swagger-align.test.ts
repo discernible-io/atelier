@@ -181,6 +181,28 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(attestOp?.description ?? "", /filesign/);
   assert.match(feedOp?.description ?? "", /attested: true\|false/);
 
+  assert.match(readme, /previous mutation or read response `tip`/);
+  assert.match(readme, /Do not `GET \/v1\/tip` between your own writes/);
+  assert.match(readme, /POST \/v1\/batch/);
+  assert.match(skill, /Do \*\*not\*\* `GET \/v1\/tip` between your own writes/);
+  assert.match(skill, /POST \/v1\/batch/);
+  const tipTool = MCP_TOOL_CATALOG.find((e) => e.name === "tip");
+  const batchTool = MCP_TOOL_CATALOG.find((e) => e.name === "batch");
+  assert.match(tipTool?.description ?? "", /reuse that response `tip`/);
+  assert.match(batchTool?.description ?? "", /known lifecycle/);
+  const tipOp = swagger.paths["/v1/tip"]?.get as
+    | { description?: string }
+    | undefined;
+  const batchOp = swagger.paths["/v1/batch"]?.post as
+    | { description?: string }
+    | undefined;
+  assert.match(tipOp?.description ?? "", /reuse that response tip/);
+  assert.match(batchOp?.description ?? "", /known lifecycle/);
+  assert.doesNotMatch(
+    readme,
+    /Before any write, get the \*\*latest version\*\*/,
+  );
+
   for (const key of LIST_QUERY_KEYS) {
     assert.match(
       mcpSrc,

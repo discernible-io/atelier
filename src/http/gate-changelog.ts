@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.15": [
+    "Contract alignment: README, OpenAPI path docs, MCP catalog, and skill teach the same CAS loop — reuse mutation/read `tip` as the next `base_sha`, `GET /v1/tip` at session start / conflict / stale read, prefer `POST /v1/batch` for a known lifecycle, keep one warm Bearer. `communicate` closes from Open (peer of `complete`).",
+  ],
   "4.0.14": [
     "Post-commit path no longer rebuilds the full piece inventory before the next request: a local write patches the warm inventory, and the feed push tick yields the event loop so the following HTTP call can run first. Skill/MCP: reuse mutation/read `tip` as the next `base_sha` (do not `GET /v1/tip` between your own writes); prefer `POST /v1/batch` for a known multi-step lifecycle; keep one warm Bearer (API key for scripts/MCP; Rodit login once).",
   ],
