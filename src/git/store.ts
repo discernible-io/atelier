@@ -400,6 +400,12 @@ export class GitStore implements RepoStore {
    * semantics unchanged: callers treat "cursor never seen" as full window).
    */
   private logCache: { key: string; entries: CommitLogEntry[] } | null = null;
+  /** Tip-keyed actor → touched paths; feed push asks this once per watcher. */
+  private touchedCache: {
+    tip: string;
+    maxCommits: number;
+    byActor: Map<string, string[]>;
+  } | null = null;
 
   logCommits(
     opts: { sinceSha?: string; maxCommits?: number } = {},
@@ -536,13 +542,31 @@ export class GitStore implements RepoStore {
   }
 
   pathsTouchedByActor(actor: string, maxCommits = 20_000): string[] {
-    const all = this.logCommits({ maxCommits });
+    const max = Math.max(1, Math.min(maxCommits, 20_000));
+    try {
+      const tip = this.tipSha();
+      if (
+        this.touchedCache &&
+        this.touchedCache.tip === tip &&
+        this.touchedCache.maxCommits === max
+      ) {
+        const hit = this.touchedCache.byActor.get(actor);
+        if (hit) return [...hit];
+      } else {
+        this.touchedCache = { tip, maxCommits: max, byActor: new Map() };
+      }
+    } catch {
+      /* tip unavailable — compute without caching */
+    }
+    const all = this.logCommits({ maxCommits: max });
     const paths = new Set<string>();
     for (const c of all) {
       if (c.actor !== actor) continue;
       for (const ch of c.changes) paths.add(ch.path);
     }
-    return [...paths];
+    const out = [...paths];
+    this.touchedCache?.byActor.set(actor, out);
+    return out;
   }
 
   showFile(sha: string, relPath: string): string | null {

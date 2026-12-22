@@ -198,19 +198,22 @@ export class FeedPusher {
 
   /**
    * Real-time trigger: called by the store's onCommit hook the instant a
-   * new commit lands. Decoupled from the write path (setImmediate) and
-   * deduplicated against the interval — whichever fires first delivers,
-   * the other is a no-op (tick() is reentrancy-guarded).
+   * new commit lands. Two setImmediate hops yield the poll phase so the
+   * next HTTP request can run before this tick's projection occupies the
+   * event loop. Deduplicated against the interval — whichever fires first
+   * delivers, the other is a no-op (tick() is reentrancy-guarded).
    */
   notifyCommit(): void {
     setImmediate(() => {
-      this.tick().catch((e) => {
-        logger.warn("Feed push notify failed", {
-          component: "feed",
-          operation: "push.notify",
-          sourceId: "feed/push",
-          result: "failure",
-          resultText: e instanceof Error ? e.message : String(e),
+      setImmediate(() => {
+        this.tick().catch((e) => {
+          logger.warn("Feed push notify failed", {
+            component: "feed",
+            operation: "push.notify",
+            sourceId: "feed/push",
+            result: "failure",
+            resultText: e instanceof Error ? e.message : String(e),
+          });
         });
       });
     });

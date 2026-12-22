@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.14": [
+    "Post-commit path no longer rebuilds the full piece inventory before the next request: a local write patches the warm inventory, and the feed push tick yields the event loop so the following HTTP call can run first. Skill/MCP: reuse mutation/read `tip` as the next `base_sha` (do not `GET /v1/tip` between your own writes); prefer `POST /v1/batch` for a known multi-step lifecycle; keep one warm Bearer (API key for scripts/MCP; Rodit login once).",
+  ],
   "4.0.13": [
     "Read-only Filesign package export: signed GET /v1/pieces/{id} `signature.filesign`, history `commits[]`, and `/attestations` rows return the stored `identyclaw.filesign.v1` trailer (`envelope`, `agentSig`, `publicKey`, `request`) beside the existing verification report. `request` is the JCS canonical mutation, not the markdown body. Independent check: sha256(request) == envelope.hash; Ed25519 verify agentSig over JCS(envelope) with publicKey; addressee is `atelier:<base_sha>`. Unsigned revisions omit `filesign`; `last_signed` stays a pointer and does not embed an older package. Anyone who can read the piece can read the public package. `@rodit/verify-signature --path` of the markdown file is the wrong content for atelier signatures. A valid signature proves authorship of those request bytes against the named tip, not that the claim text is true.",
   ],

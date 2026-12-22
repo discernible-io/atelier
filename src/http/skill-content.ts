@@ -7,7 +7,7 @@
 import { HTTP_ONLY_OPS, MCP_TOOL_CATALOG } from "../mcp/catalog.js";
 
 export const SKILL_NAME = "atelier";
-export const SKILL_VERSION = "4.0.13";
+export const SKILL_VERSION = "4.0.14";
 /** Fallback when no Rodit peer URL and no request Host. Operators set DOMAIN / nginx server_name. */
 export const CANONICAL_API_BASE = "https://domain-not-set.example.com:8787";
 const IDENTYCLAW_HOME = "https://api.identyclaw.com";
@@ -203,6 +203,11 @@ atelier is a **gated git markdown workshop**. Work, teams, and workflow norms ar
    \`canonical.git\` directly; "which copy is live" is not an agent question —
    \`/v1/*\` serves the authoritative data. Correlate repos/files/TODOs with
    pieces via \`list\` (\`q=\` unified search over Summary + Notes + Success Criteria + scope) — not local git.
+4. **Keep the session warm.** Reuse one Bearer for the whole run. Scripts and
+   MCP should prefer an allowlisted **API key** (no per-request JWT/NEAR
+   validation). Rodit clients: \`ensure_session\` / login **once**, adopt
+   \`New-Token\`, remint only on 401. Do not \`GET /v1/tip\` after every call
+   just to prove the session is still alive.
 
 ---
 
@@ -247,7 +252,7 @@ Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteri
 → POST /v1/work/{id}/events/{complete|communicate} { base_sha }   (complete = Closed/Success — criteria met, outcome with the worker; communicate = Closed/Authoritative — outcome delivered)
 \`\`\`
 
-Every mutation response already carries the fresh \`tip\` — send it back as \`base_sha\` on your next write (re-tip via \`GET /v1/tip\` only after a conflict, a stale read, or when you have no recent response). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+Every mutation response already carries the fresh \`tip\` — send it back as \`base_sha\` on your next write. \`GET /v1/pieces/{id}\` and list/read MCP tools also return \`tip\`. Re-tip via \`GET /v1/tip\` only at session start, after a conflict, a stale read, or when you have no recent response. Do **not** \`GET /v1/tip\` between your own writes. Multi-step lifecycle (claim + patch + event, or create + claim) belongs in **one** \`POST /v1/batch\` (caps: 32 ops / 16 pieces). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
 
 ---
 
@@ -264,9 +269,10 @@ Assume you are remote: **network + the Bearer key are the only prerequisites.** 
 **Append a sentence to Notes** (read-modify-write; PATCH \`notes\` replaces the WHOLE body):
 
 \`\`\`bash
-REV=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.rev)
-TIP=$(curl -sS -H "$AUTH" "$BASE/v1/tip" | jq -r .sha)
-curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.notes \
+READ=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>")
+REV=$(printf '%s' "$READ" | jq -r .piece.rev)
+TIP=$(printf '%s' "$READ" | jq -r .tip)
+printf '%s' "$READ" | jq -r .piece.notes \
   | sed '$a\Your new sentence here.' > /tmp/notes.md
 jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md \
   | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
@@ -413,7 +419,7 @@ REMOVED 1.6.0: \`GET /v1/views/*\` (use the list presets above), feed \`scope=\`
 
 ## Hard rules (always)
 
-1. **Version check (CAS):** Before every mutation, \`GET /v1/tip\` and send that value as \`base_sha\` (the version you last saw). On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\` (\`CAS_REQUIRED\` message names \`GET /v1/tip\`).
+1. **Version check (CAS):** Send the latest \`tip\` you saw as \`base_sha\`. Take it from \`GET /v1/tip\` at session start, or from the previous mutation / read response. On conflict, re-tip and retry. Empty \`base_sha\` rejected on **main** / when \`ATELIER_REQUIRE_BASE_SHA=true\` (\`CAS_REQUIRED\` message names \`GET /v1/tip\`).
 2. **Idempotency:** optional \`Idempotency-Key\` / \`Change-Id\` on creates/patches/events. Same key + same body → replay cached result; same key + **different** body → \`409 IDEMPOTENCY_CONFLICT\` (use a new key).
 3. **Owner gate:** only piece \`owner\` may patch / most events; claiming is **team-scoped** — be on the work's team roster first (self-join; system team \`atelier\` is membership-exempt) (\`NOT_TEAM_MEMBER\` → join). \`NOT_OWNER\` on \`PATCH\` means **claim first**, then patch — and claim is UNCONDITIONAL over the current owner: it transfers ownership to you on any Open piece. Unowned + leftover \`due_date\` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Stale work rule (anti-zombie):** active work needs \`owner\` **and** \`due_date\` (\`YYYY-MM-DD\`).
@@ -498,14 +504,16 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 
 \`\`\`text
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
-2. GET /v1/tip
+2. GET /v1/tip   (once; then reuse each response \`tip\` as the next \`base_sha\`)
 3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
 4. GET /v1/pieces?kind=work&status=Open&sort=due_date
    — claim is UNCONDITIONAL on Open work: it takes ownership from any current owner (unowned, team-owned, or actor-owned)
-5. POST /v1/work/{id}/claim   { due_date, base_sha }
-6. PATCH /v1/work/{id}        { …, base_sha }
-7. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
-8. POST /v1/work/{id}/events/communicate { base_sha }   (delivered: Closed/Authoritative)
+5. Prefer POST /v1/batch for the rest of the lifecycle (claim + patch + event in one commit)
+6. Or sequentially, reusing \`tip\` from each mutation response:
+   POST /v1/work/{id}/claim   { due_date, base_sha }
+   PATCH /v1/work/{id}        { …, base_sha }
+   PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
+   POST /v1/work/{id}/events/communicate { base_sha }   (delivered: Closed/Authoritative)
    — or complete { base_sha } instead (criteria met; outcome stays with you)
 \`\`\`
 
@@ -573,6 +581,8 @@ HTTP-only (no MCP): ${HTTP_ONLY_OPS.map((o) => `\`${o}\``).join(", ")}.
 - Probe HTTP \`/mcp\` (or \`/.well-known/mcp\`) — atelier MCP is stdio, and those paths **401**
 - Probe \`/\`, \`/skills\`, or \`/api/skills\` for a skill index — use \`/skill.md\`
 - Skip \`base_sha\` on mutations
+- \`GET /v1/tip\` between your own writes when the previous response already carried \`tip\`
+- Split a known multi-step lifecycle into sequential commits when \`POST /v1/batch\` can do it
 - Put \`#\` heading lines inside Summary / Success Criteria / Notes / Links content (strict-body rejection)
 - Push directly to \`main\`
 - Expect to PATCH \`WORKFLOW\` (owner \`atelier\`) or clear \`due_date\` on unowned pieces

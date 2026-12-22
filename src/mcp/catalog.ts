@@ -24,7 +24,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "tip",
     http: "GET /v1/tip",
-    description: "Current canonical tip sha",
+    description:
+      "Current canonical tip sha. Session start / conflict / stale read only — after a mutation or piece read, reuse that response `tip` as the next `base_sha`",
   },
   {
     name: "list",
@@ -105,7 +106,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "batch",
     http: "POST /v1/batch",
     description:
-      "THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true",
+      "THE mutation path for a known lifecycle: several changes, one commit, one signature. Prefer this over sequential claim/patch/event. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true. Response `tip` is the next `base_sha`",
   },
   {
     name: "feed",

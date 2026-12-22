@@ -474,12 +474,75 @@ export class AtelierService {
     this.inventory = null;
   }
 
-  /** Local write: drop inventory and record path revs for changed files. */
+  /**
+   * Local write: record path revs and patch the warm inventory in place.
+   * A full rebuild here made the post-commit feed tick re-read every piece
+   * before the next HTTP request could run.
+   */
   private noteWrite(sha: string, paths: string[]): void {
-    this.invalidateInventory();
     for (const p of paths) {
       this.pathRev.set(p, sha);
     }
+    this.refreshInventoryPaths(sha, paths);
+  }
+
+  /** Drop one path from the warm inventory maps (delete or pre-replace). */
+  private dropInventoryPath(inv: PieceInventory, relPath: string): void {
+    const idx = inv.docs.findIndex((d) => d.path === relPath);
+    if (idx >= 0) {
+      const old = inv.docs[idx];
+      if (old) {
+        inv.byId.delete(old.frontmatter.id);
+        if (old.frontmatter.kind === "team") {
+          inv.members.delete(old.frontmatter.id);
+        }
+      }
+      inv.docs.splice(idx, 1);
+    }
+    inv.broken = inv.broken.filter((b) => b.path !== relPath);
+  }
+
+  /**
+   * Apply a local commit to the warm inventory. Copy-on-write so callers
+   * that still hold the pre-write `listAll()` array (duplicate scan) do
+   * not see the new piece. Falls back to a full rebuild on the next read
+   * when the cache is cold or the tip moved out from under this write.
+   */
+  private refreshInventoryPaths(sha: string, paths: string[]): void {
+    const inv = this.inventory;
+    if (!inv) return;
+    const tip = this.store.tipSha();
+    if (tip !== sha) {
+      this.inventory = null;
+      return;
+    }
+    const next: PieceInventory = {
+      tip,
+      docs: [...inv.docs],
+      byId: new Map(inv.byId),
+      broken: [...inv.broken],
+      members: new Map(inv.members),
+    };
+    for (const relPath of paths) {
+      this.dropInventoryPath(next, relPath);
+      const raw = this.store.readFile(relPath);
+      if (!raw) continue;
+      try {
+        const doc = parsePiece(relPath, raw);
+        next.docs.push(doc);
+        next.byId.set(doc.frontmatter.id, doc);
+        if (doc.frontmatter.kind === "team") {
+          next.members.set(doc.frontmatter.id, parseMembers(doc.body.links));
+        }
+      } catch (e) {
+        next.broken.push({
+          path: relPath,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    next.docs.sort((a, b) => a.path.localeCompare(b.path));
+    this.inventory = next;
   }
 
   private commitChanges(

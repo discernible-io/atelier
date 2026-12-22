@@ -107,6 +107,27 @@ test("inventory reused across listAll/memberIndex/listBroken for same tip", () =
   assert.equal(service.listBroken(), service.listBroken());
 });
 
+test("local write patches warm inventory without a full rebuild", () => {
+  const warm = service.listAll();
+  const created = service.createWork("alice", {
+    beneficiary: "alice",
+    summary: "inventory patch specimen",
+    successCriteria: "done",
+    base_sha: service.tip(),
+  });
+  const after = service.listAll();
+  assert.notEqual(after, warm);
+  assert.equal(
+    warm.some((d) => d.frontmatter.id === created.doc.frontmatter.id),
+    false,
+  );
+  assert.ok(after.some((d) => d.frontmatter.id === created.doc.frontmatter.id));
+  assert.equal(
+    service.get(created.doc.frontmatter.id).frontmatter.id,
+    created.doc.frontmatter.id,
+  );
+});
+
 test("pieceWarnings stale_claim from events without git history", () => {
   const tip = service.tip();
   const created = service.createWork("alice", {

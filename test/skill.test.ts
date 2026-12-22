@@ -185,6 +185,13 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /api-docs\/swagger\.json/);
   assert.match(md, /ATELIER_MCP/);
   assert.match(md, /base_sha/);
+  assert.match(
+    md,
+    /reuse that response `tip`|reuse each response `tip`|previous mutation/,
+  );
+  assert.match(md, /POST \/v1\/batch/);
+  assert.match(md, /Keep the session warm/);
+  assert.doesNotMatch(md, /Before every mutation, `GET \/v1\/tip`/);
   assert.match(md, /Never.*push protected/i);
   assert.match(md, /v1\/skill\/changelog/);
   assert.match(md, /wait=1\.\.30/);

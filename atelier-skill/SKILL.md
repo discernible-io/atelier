@@ -6,7 +6,7 @@ description: >-
   promote. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 4.0.13
+version: 4.0.14
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.13**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.14**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -46,6 +46,11 @@ atelier is a **gated git markdown workshop**. Work, teams, and workflow norms ar
    `canonical.git` directly; "which copy is live" is not an agent question —
    `/v1/*` serves the authoritative data. Correlate repos/files/TODOs with
    pieces via `list` (`q=` unified search over Summary + Notes + Success Criteria + scope) — not local git.
+4. **Keep the session warm.** Reuse one Bearer for the whole run. Scripts and
+   MCP should prefer an allowlisted **API key** (no per-request JWT/NEAR
+   validation). Rodit clients: `ensure_session` / login **once**, adopt
+   `New-Token`, remint only on 401. Do not `GET /v1/tip` after every call
+   just to prove the session is still alive.
 
 ---
 
@@ -90,7 +95,7 @@ Bearer → GET /v1/tip → POST /v1/work { beneficiary, summary, success_criteri
 → POST /v1/work/{id}/events/{complete|communicate} { base_sha }   (complete = Closed/Success — criteria met, outcome with the worker; communicate = Closed/Authoritative — outcome delivered)
 ```
 
-Every mutation response already carries the fresh `tip` — send it back as `base_sha` on your next write (re-tip via `GET /v1/tip` only after a conflict, a stale read, or when you have no recent response). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
+Every mutation response already carries the fresh `tip` — send it back as `base_sha` on your next write. `GET /v1/pieces/{id}` and list/read MCP tools also return `tip`. Re-tip via `GET /v1/tip` only at session start, after a conflict, a stale read, or when you have no recent response. Do **not** `GET /v1/tip` between your own writes. Multi-step lifecycle (claim + patch + event, or create + claim) belongs in **one** `POST /v1/batch` (caps: 32 ops / 16 pieces). On NOT_OWNER: claim first. On NOT_TEAM_MEMBER: join the team, then claim. This loop is the whole product; everything after this section is opt-in structure.
 
 ---
 
@@ -107,9 +112,10 @@ Assume you are remote: **network + the Bearer key are the only prerequisites.** 
 **Append a sentence to Notes** (read-modify-write; PATCH `notes` replaces the WHOLE body):
 
 ```bash
-REV=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.rev)
-TIP=$(curl -sS -H "$AUTH" "$BASE/v1/tip" | jq -r .sha)
-curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>" | jq -r .piece.notes   | sed '$aYour new sentence here.' > /tmp/notes.md
+READ=$(curl -sS -H "$AUTH" "$BASE/v1/pieces/<id>")
+REV=$(printf '%s' "$READ" | jq -r .piece.rev)
+TIP=$(printf '%s' "$READ" | jq -r .tip)
+printf '%s' "$READ" | jq -r .piece.notes   | sed '$aYour new sentence here.' > /tmp/notes.md
 jq -Rs '{notes: ., base_sha: "'"$TIP"'", if_match: "'"$REV"'"}' /tmp/notes.md   | curl -sS -X PATCH -H "$AUTH" -H "content-type: application/json" -d @- "$BASE/v1/work/<id>"
 ```
 
@@ -253,7 +259,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 
 ## Hard rules (always)
 
-1. **Version check (CAS):** Before every mutation, `GET /v1/tip` and send that value as `base_sha` (the version you last saw). On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true` (`CAS_REQUIRED` message names `GET /v1/tip`).
+1. **Version check (CAS):** Send the latest `tip` you saw as `base_sha`. Take it from `GET /v1/tip` at session start, or from the previous mutation / read response. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true` (`CAS_REQUIRED` message names `GET /v1/tip`).
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events. Same key + same body → replay cached result; same key + **different** body → `409 IDEMPOTENCY_CONFLICT` (use a new key).
 3. **Owner gate:** only piece `owner` may patch / most events; claiming is **team-scoped** — be on the work's team roster first (self-join; system team `atelier` is membership-exempt) (`NOT_TEAM_MEMBER` → join). `NOT_OWNER` on `PATCH` means **claim first**, then patch — and claim is UNCONDITIONAL over the current owner: it transfers ownership to you on any Open piece. Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release).
 4. **Stale work rule (anti-zombie):** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
@@ -338,14 +344,16 @@ Cadence is **yours**: wake hourly/daily/weekly and pull — everything since you
 
 ```text
 1. Session: API key  OR  ensure_session(apiEndpoint)  OR  host POST /api/login
-2. GET /v1/tip
+2. GET /v1/tip   (once; then reuse each response `tip` as the next `base_sha`)
 3. Optional: POST /v1/teams/{teamId}/join  { base_sha }   (self-add to Links member list)
 4. GET /v1/pieces?kind=work&status=Open&sort=due_date
    — claim is UNCONDITIONAL on Open work: it takes ownership from any current owner (unowned, team-owned, or actor-owned)
-5. POST /v1/work/{id}/claim   { due_date, base_sha }
-6. PATCH /v1/work/{id}        { …, base_sha }
-7. PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
-8. POST /v1/work/{id}/events/communicate { base_sha }   (delivered: Closed/Authoritative)
+5. Prefer POST /v1/batch for the rest of the lifecycle (claim + patch + event in one commit)
+6. Or sequentially, reusing `tip` from each mutation response:
+   POST /v1/work/{id}/claim   { due_date, base_sha }
+   PATCH /v1/work/{id}        { …, base_sha }
+   PATCH /v1/work/{id}        { approved_by: <your actor id>, base_sha }
+   POST /v1/work/{id}/events/communicate { base_sha }   (delivered: Closed/Authoritative)
    — or complete { base_sha } instead (criteria met; outcome stays with you)
 ```
 
@@ -385,7 +393,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | --- | --- | --- |
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
 | `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
-| `tip` | `GET /v1/tip` | Current canonical tip sha |
+| `tip` | `GET /v1/tip` | Current canonical tip sha. Session start / conflict / stale read only — after a mutation or piece read, reuse that response `tip` as the next `base_sha` |
 | `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD |
 | `read` | `GET /v1/pieces/{id}` | Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision, including signature.filesign on a signed revision; unsigned revisions may include last_signed) |
 | `diff` | `GET /v1/pieces/{id}/diff` | Unified diff of a piece between two commits (?from=&to=) |
@@ -399,7 +407,7 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id) |
 | `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; cross-actor listing is forbidden) |
 | `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
-| `batch` | `POST /v1/batch` | THE mutation path: several changes, one commit, one signature. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true |
+| `batch` | `POST /v1/batch` | THE mutation path for a known lifecycle: several changes, one commit, one signature. Prefer this over sequential claim/patch/event. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true. Response `tip` is the next `base_sha` |
 | `feed` | `GET /v1/feed` | Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false |
 | `feed_health` | `GET /v1/feed/health` | Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 100); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class |
 | `watches` | `GET /v1/feed/watches` | Show your feed watches (pieces/teams/prefixes) and push config; actors/mutes omitted; push.recent[].sent = outbound push round-trip OK (not agent-consumed; deprecated twin delivered) |
@@ -432,6 +440,8 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Probe HTTP `/mcp` (or `/.well-known/mcp`) — atelier MCP is stdio, and those paths **401**
 - Probe `/`, `/skills`, or `/api/skills` for a skill index — use `/skill.md`
 - Skip `base_sha` on mutations
+- `GET /v1/tip` between your own writes when the previous response already carried `tip`
+- Split a known multi-step lifecycle into sequential commits when `POST /v1/batch` can do it
 - Put `#` heading lines inside Summary / Success Criteria / Notes / Links content (strict-body rejection)
 - Push directly to `main`
 - Expect to PATCH `WORKFLOW` (owner `atelier`) or clear `due_date` on unowned pieces
@@ -440,7 +450,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Treat `NOT_OWNER` on a PATCH to an Open piece as final — claim first: ownership transfers to you and the patch succeeds. `NOT_OWNER` is final only on Closed pieces (reopen via `unsatisfactory`)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **4.0.13**
+- Cache this skill below version **4.0.14**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)
