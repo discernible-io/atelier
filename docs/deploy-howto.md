@@ -75,6 +75,7 @@ Host helpers: `./scripts/gen-api-key.sh <actor>`, `./scripts/add-api-key.sh <act
 | `ATELIER_RODIT_AUTH_ENABLED` | `true` to enable federated `/api/login*`. **rodit-auth-be 13.0.0** (npm): `GET /api/login/timestamp` returns a single-use CSPRNG `nonce` and `POST /api/login` rejects no-nonce bodies (`400 LOGIN_NONCE_REQUIRED`). Authenticate always renews eligible JWTs and may return `New-Token`. JWT validation maps NEAR RPC failures to `503 NEAR_RPC_UNAVAILABLE`. Live owner lookup reads `rodit_token.owner_id`. Unused leftover client methods are gone; `logout_server` posts `/api/logout`. SDK clients (`login_client`, `identyclaw_ensure_session`) fetch the nonce automatically |
 | `NEAR_CREDENTIALS_JSON_B64` / `NEAR_CREDENTIALS_FILE_PATH` | Server Passport for Rodit JWT minting |
 | `NEAR_RPC_URL` / `NEAR_CONTRACT_ID` | Chain lookup (defaults in `config/*.json`) |
+| `NEAR_RPC_CACHE_TTL` / `SESSION_VALIDATION_CACHE_TTL` | SDK cache TTLs in ms (tier JSON; deploy.yml env; mapped in `custom-environment-variables.json`) |
 | `ATELIER_PASSPORT_*` | Legacy Passport JWT stub (prefer Rodit) |
 | `LOG_LEVEL` | `error` \| `warn` \| `info` \| `debug` |
 | `LOKI_URL` | Optional Loki push URL (Winston transport; omit for console-only) |

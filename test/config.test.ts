@@ -69,6 +69,8 @@ test("rodit enabled requires NEAR RPC budgets", () => {
     });
     assert.equal(cfg.near.budgetMonthly, 1000);
     assert.equal(cfg.near.rpcTimeoutMs, 10_000);
+    assert.equal(cfg.near.rpcCacheTtlMs, 30_000);
+    assert.equal(cfg.near.sessionValidationCacheTtlMs, 60_000);
   } finally {
     fs.rmSync(emptyDir, { recursive: true, force: true });
   }
@@ -84,6 +86,54 @@ test("rejects JSON boolean for truthy config keys", () => {
       }),
     /string "true" or "false"/,
   );
+});
+
+test("cache TTLs load from examples and env map", () => {
+  const examples = path.join(repoRoot, "config", "examples");
+  const fromFile = loadConfig({
+    NODE_ENV: "development",
+    ATELIER_CONFIG_DIR: examples,
+    ATELIER_USERS: "alice",
+  });
+  assert.equal(fromFile.near.rpcCacheTtlMs, 30_000);
+  assert.equal(fromFile.near.sessionValidationCacheTtlMs, 60_000);
+
+  const fromEnv = loadConfig({
+    NODE_ENV: "development",
+    ATELIER_CONFIG_DIR: examples,
+    ATELIER_USERS: "alice",
+    NEAR_RPC_CACHE_TTL: "15000",
+    SESSION_VALIDATION_CACHE_TTL: "45000",
+  });
+  assert.equal(fromEnv.near.rpcCacheTtlMs, 15_000);
+  assert.equal(fromEnv.near.sessionValidationCacheTtlMs, 45_000);
+});
+
+test("deploy.yml cache TTLs match example tier JSON and env map", () => {
+  const yml = fs.readFileSync(
+    path.join(repoRoot, ".github", "workflows", "deploy.yml"),
+    "utf8",
+  );
+  const envMap = JSON.parse(
+    fs.readFileSync(
+      path.join(repoRoot, "config", "custom-environment-variables.json"),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  for (const key of ["NEAR_RPC_CACHE_TTL", "SESSION_VALIDATION_CACHE_TTL"]) {
+    assert.equal(envMap[key], key);
+    const match = yml.match(new RegExp(`^  ${key}:\\s*"(\\d+)"\\s*$`, "m"));
+    assert.ok(match, `deploy.yml env must set ${key}`);
+    for (const tier of ["development", "main"]) {
+      const tierJson = JSON.parse(
+        fs.readFileSync(
+          path.join(repoRoot, "config", "examples", `${tier}.json`),
+          "utf8",
+        ),
+      ) as Record<string, unknown>;
+      assert.equal(String(tierJson[key]), match[1]);
+    }
+  }
 });
 
 test("resolveConfigDir prefers ATELIER_CONFIG_DIR then sibling atelier-app", () => {

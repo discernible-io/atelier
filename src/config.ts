@@ -79,6 +79,10 @@ export type AtelierConfig = {
     credentialsFilePath?: string;
     /** Outbound NEAR RPC deadline (ms). */
     rpcTimeoutMs: number;
+    /** Live NEAR fact cache TTL (ms); SDK env `NEAR_RPC_CACHE_TTL`. */
+    rpcCacheTtlMs: number;
+    /** Session validation cache TTL (ms); SDK env `SESSION_VALIDATION_CACHE_TTL`. */
+    sessionValidationCacheTtlMs: number;
     /** Required when roditAuthEnabled; billable RPC call ceilings. */
     budgetMonthly?: number;
     budgetUserDay?: number;
@@ -342,6 +346,14 @@ export function loadConfig(
         500,
         Number(reader.get("NEAR_RPC_TIMEOUT_MS", 10_000)),
       ),
+      rpcCacheTtlMs: Math.max(
+        1,
+        Number(reader.get("NEAR_RPC_CACHE_TTL", 30_000)),
+      ),
+      sessionValidationCacheTtlMs: Math.max(
+        1,
+        Number(reader.get("SESSION_VALIDATION_CACHE_TTL", 60_000)),
+      ),
       budgetMonthly: optionalPositiveInt(
         reader.get("NEAR_RPC_BUDGET_MONTHLY", undefined),
       ),
@@ -394,6 +406,15 @@ function getConfigReader(): ConfigReader {
 export function validateConfig(cfg: AtelierConfig): void {
   if (!Number.isFinite(cfg.port) || cfg.port <= 0) {
     throw new Error("ATELIER_PORT must be a positive number");
+  }
+  if (!Number.isFinite(cfg.near.rpcCacheTtlMs) || cfg.near.rpcCacheTtlMs <= 0) {
+    throw new Error("NEAR_RPC_CACHE_TTL must be a positive number");
+  }
+  if (
+    !Number.isFinite(cfg.near.sessionValidationCacheTtlMs) ||
+    cfg.near.sessionValidationCacheTtlMs <= 0
+  ) {
+    throw new Error("SESSION_VALIDATION_CACHE_TTL must be a positive number");
   }
   if (!["error", "warn", "info", "debug"].includes(cfg.logLevel)) {
     throw new Error("LOG_LEVEL must be error|warn|info|debug");

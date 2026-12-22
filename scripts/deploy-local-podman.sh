@@ -27,8 +27,8 @@
 #   GHCR_PULL_TOKEN          GHCR token for PULL_FROM_GHCR=1
 #   HEALTH_CHECK_TIMEOUT     Seconds (default: 120)
 #   HEALTH_CHECK_INTERVAL    Seconds (default: 5)
-#   NEAR_RPC_CACHE_TTL       Live NEAR fact cache ms (default: 30000)
-#   SESSION_VALIDATION_CACHE_TTL  Session validation cache ms (default: 60000)
+#   NEAR_RPC_CACHE_TTL       Override; else deploy.yml env (must be in config/custom-environment-variables.json)
+#   SESSION_VALIDATION_CACHE_TTL  Override; else deploy.yml env (must be in the env map)
 #   PULL_FROM_GHCR           When 1, skip local build and podman pull from ghcr.io
 #   REGISTRY                 Default: ghcr.io
 #   REPO_ROOT                Git repo root (default: parent of this script)
@@ -73,8 +73,6 @@ APP_CONTAINER_NAME="${APP_CONTAINER_NAME:-atelier-container}"
 NGINX_CONTAINER_NAME="${NGINX_CONTAINER_NAME:-atelier-nginx}"
 HEALTH_CHECK_TIMEOUT="${HEALTH_CHECK_TIMEOUT:-120}"
 HEALTH_CHECK_INTERVAL="${HEALTH_CHECK_INTERVAL:-5}"
-NEAR_RPC_CACHE_TTL="${NEAR_RPC_CACHE_TTL:-30000}"
-SESSION_VALIDATION_CACHE_TTL="${SESSION_VALIDATION_CACHE_TTL:-60000}"
 REGISTRY="${REGISTRY:-ghcr.io}"
 PULL_FROM_GHCR="${PULL_FROM_GHCR:-0}"
 GITHUB_ACTOR="${GITHUB_ACTOR:-${USER:-github-actions}}"
@@ -123,6 +121,41 @@ github_repository_from_origin() {
   esac
   printf '%s' "$url"
 }
+
+# Cache TTLs: operator env wins; otherwise take deploy.yml env values whose
+# names are mapped in config/custom-environment-variables.json.
+deploy_yml_env() {
+  local key="$1"
+  local file="${REPO_ROOT}/.github/workflows/deploy.yml"
+  local val
+  val="$(awk -v k="$key" '
+    $0 ~ "^  " k ": " {
+      v=$2
+      gsub(/"/, "", v)
+      print v
+      exit
+    }
+  ' "$file")"
+  if [[ -z "$val" ]]; then
+    echo "Missing ${key} in ${file} env:" >&2
+    exit 1
+  fi
+  printf '%s' "$val"
+}
+
+require_mapped_env() {
+  local key="$1"
+  local map="${REPO_ROOT}/config/custom-environment-variables.json"
+  if ! grep -Eq "\"${key}\"[[:space:]]*:[[:space:]]*\"${key}\"" "$map"; then
+    echo "Missing ${key} mapping in ${map}" >&2
+    exit 1
+  fi
+}
+
+require_mapped_env NEAR_RPC_CACHE_TTL
+require_mapped_env SESSION_VALIDATION_CACHE_TTL
+NEAR_RPC_CACHE_TTL="${NEAR_RPC_CACHE_TTL:-$(deploy_yml_env NEAR_RPC_CACHE_TTL)}"
+SESSION_VALIDATION_CACHE_TTL="${SESSION_VALIDATION_CACHE_TTL:-$(deploy_yml_env SESSION_VALIDATION_CACHE_TTL)}"
 
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-$(github_repository_from_origin || echo local/atelier)}"
 APP_IMAGE_NAME="${APP_IMAGE_NAME:-${GITHUB_REPOSITORY}}"

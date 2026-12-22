@@ -32,8 +32,10 @@ env:
   NGINX_IMAGE_NAME: ${{ github.repository }}/atelier-nginx
   HEALTH_CHECK_TIMEOUT: 120
   HEALTH_CHECK_INTERVAL: 5
-  # rodit-auth-be cache TTLs (ms). Live NEAR facts 30s; session validation 60s.
+  # rodit-auth-be cache TTLs (ms). Mapped in config/custom-environment-variables.json;
+  # tier JSON carries the same values. Live NEAR facts 30s; session validation 60s.
   # Stable RODiT metadata stays on the SDK default NEAR_RODIT_CACHE_TTL=300000.
+  # scripts/deploy-local-podman.sh reads these env values.
   NEAR_RPC_CACHE_TTL: "30000"
   SESSION_VALIDATION_CACHE_TTL: "60000"
   TZ: UTC

@@ -85,6 +85,14 @@ export async function initRoditAuth(
   if (credFile) process.env.NEAR_CREDENTIALS_FILE_PATH = credFile;
   if (cfg.near.rpcUrl) process.env.NEAR_RPC_URL = cfg.near.rpcUrl;
   if (cfg.near.contractId) process.env.NEAR_CONTRACT_ID = cfg.near.contractId;
+  if (!process.env.NEAR_RPC_CACHE_TTL) {
+    process.env.NEAR_RPC_CACHE_TTL = String(cfg.near.rpcCacheTtlMs);
+  }
+  if (!process.env.SESSION_VALIDATION_CACHE_TTL) {
+    process.env.SESSION_VALIDATION_CACHE_TTL = String(
+      cfg.near.sessionValidationCacheTtlMs,
+    );
+  }
 
   // Keep a path under data root for SDK config compatibility (not a workshop DB).
   const sessionDir = path.join(cfg.dataRoot, "rodit-sessions");
