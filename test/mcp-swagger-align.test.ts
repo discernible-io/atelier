@@ -138,6 +138,9 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(readme, /claimStatement/);
   assert.match(readme, /last_signed/);
   assert.match(readme, /signature\.filesign/);
+  assert.match(readme, /stored `filesign` package/);
+  assert.match(readme, /filesign\.request/);
+  assert.match(readme, /POST \/v1\/teams\/:id\/events\/:type/);
   assert.match(skill, /attested: true\|false/);
   assert.match(skill, /claimStatement/);
   assert.match(skill, /last_signed/);
