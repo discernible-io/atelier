@@ -67,6 +67,16 @@ export type FilesignPackage = {
   publicKey: string;
 };
 
+/**
+ * Stored trailer package as returned on read surfaces. `request` is the
+ * JCS canonical mutation the gate wrote beside the signed package.
+ * Extra stored fields are kept; encoding is not rewritten.
+ */
+export type FilesignReadPackage = FilesignPackage & {
+  request?: string;
+  [key: string]: unknown;
+};
+
 export function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
@@ -199,12 +209,28 @@ export type CommitSignatureFields = {
   claimStatement?: string | null;
   verified?: boolean;
   reasons?: string[];
+  /** Stored identyclaw.filesign.v1 trailer package (signed, parseable rows). */
+  filesign?: FilesignReadPackage;
 };
+
+/**
+ * Copy the stored Filesign trailer for independent verification.
+ * Returns undefined when the commit is unsigned or the trailer cannot
+ * be parsed. Does not re-sign, re-canonicalize, or rewrite encoding.
+ */
+export function storedFilesignFromMessage(
+  message: string,
+): FilesignReadPackage | undefined {
+  const signed = filesignFromCommitMessage(message);
+  if (!signed) return undefined;
+  return { ...(signed.pkg as FilesignReadPackage) };
+}
 
 /**
  * Read-side signature projection for one commit message. Unsigned commits
  * are `{ attested: false }`. Signed commits carry who / claim / verify
- * so history and piece reads can paint the timeline without a second join.
+ * plus the stored `filesign` package so a client can copy it and verify
+ * independently. History and piece reads share this projection.
  */
 export function signatureFieldsFromMessage(
   message: string,
@@ -221,6 +247,7 @@ export function signatureFieldsFromMessage(
   const report = verifyStoredPackage(signed.pkg);
   const claimType = claimTypeOf(signed.pkg);
   const claimStatement = claimStatementOf(signed.pkg);
+  const filesign = storedFilesignFromMessage(message);
   return {
     attested: true,
     who: whoOf(signed.pkg),
@@ -228,6 +255,7 @@ export function signatureFieldsFromMessage(
     ...(claimStatement ? { claimStatement } : {}),
     verified: report.ok && report.verified,
     reasons: report.reasons ?? [],
+    ...(filesign ? { filesign } : {}),
   };
 }
 

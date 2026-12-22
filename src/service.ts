@@ -656,8 +656,10 @@ export class AtelierService {
   /**
    * Signature summary for the piece revision the reader is looking at.
    * `attested` describes THAT commit only — later unsigned commits never
-   * inherit an older signature. When the viewed revision is unsigned,
-   * `last_signed` names the newest older signed commit, if any.
+   * inherit an older signature. Signed revisions also carry `filesign`,
+   * the stored trailer package. When the viewed revision is unsigned,
+   * `last_signed` names the newest older signed commit, if any, without
+   * embedding that older package.
    */
   pieceSignature(
     idOrPath: string,
@@ -710,7 +712,14 @@ export class AtelierService {
           seq: older.sha,
           at: older.at,
           by: older.actor ?? "unknown",
-          ...olderFields,
+          attested: olderFields.attested,
+          who: olderFields.who,
+          claimType: olderFields.claimType,
+          ...(olderFields.claimStatement
+            ? { claimStatement: olderFields.claimStatement }
+            : {}),
+          verified: olderFields.verified,
+          reasons: olderFields.reasons,
         };
         break;
       }

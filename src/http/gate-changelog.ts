@@ -15,6 +15,9 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.0.13": [
+    "Read-only Filesign package export: signed GET /v1/pieces/{id} `signature.filesign`, history `commits[]`, and `/attestations` rows return the stored `identyclaw.filesign.v1` trailer (`envelope`, `agentSig`, `publicKey`, `request`) beside the existing verification report. `request` is the JCS canonical mutation, not the markdown body. Independent check: sha256(request) == envelope.hash; Ed25519 verify agentSig over JCS(envelope) with publicKey; addressee is `atelier:<base_sha>`. Unsigned revisions omit `filesign`; `last_signed` stays a pointer and does not embed an older package. Anyone who can read the piece can read the public package. `@rodit/verify-signature --path` of the markdown file is the wrong content for atelier signatures. A valid signature proves authorship of those request bytes against the named tip, not that the claim text is true.",
+  ],
   "4.0.12": [
     "Signature read polish: history commits[], feed events, and GET /v1/pieces/{id} `signature` always send `attested: true|false` (unsigned is no longer implied by omission). Signed history and attestation rows carry `who`, `claimType`, `claimStatement`, `verified`, and `reasons`, so a timeline UI can paint Signed / Signature failed from one history call. Piece GET `signature` describes the viewed revision only; when that commit is unsigned, `last_signed` names the newest older signed commit and never implies later unsigned commits are signed. `GET /v1/pieces/{id}/attestations` accepts `before` / returns `next_before` like history (`limit` max 200). When `verified` is true, an offline-unchecked API-challenge reason is informational.",
   ],

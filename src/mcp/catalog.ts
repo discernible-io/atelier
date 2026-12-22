@@ -36,7 +36,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "read",
     http: "GET /v1/pieces/{id}",
     description:
-      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision; unsigned revisions may include last_signed)",
+      "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision, including signature.filesign on a signed revision; unsigned revisions may include last_signed)",
   },
   {
     name: "diff",
@@ -47,7 +47,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "history",
     http: "GET /v1/history",
     description:
-      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons",
+      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package",
   },
   {
     name: "workflow_drift",
@@ -135,7 +135,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "attestations",
     http: "GET /v1/pieces/{id}/attestations",
     description:
-      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons. type is git A/M/D — join seq to history sha",
+      "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package (envelope, agentSig, publicKey, request). type is git A/M/D — join seq to history sha",
   },
   {
     name: "filesign_verify",

@@ -19,7 +19,10 @@ const require2 = createRequire(import.meta.url);
 const nacl = require2("tweetnacl") as {
   sign: {
     keyPair: () => { secretKey: Uint8Array; publicKey: Uint8Array };
-    detached: (m: Uint8Array, sk: Uint8Array) => Uint8Array;
+    detached: {
+      (m: Uint8Array, sk: Uint8Array): Uint8Array;
+      verify: (m: Uint8Array, sig: Uint8Array, pk: Uint8Array) => boolean;
+    };
   };
 };
 
@@ -1366,6 +1369,44 @@ test("filesign: signed mutation embeds a verifiable Filesign trailer", async () 
   assert.equal(piece.json.signature.verified, true);
   assert.equal(piece.json.signature.rev, created.json.tip);
   assert.equal(piece.json.signature.last_signed, undefined);
+
+  const pkg = piece.json.signature.filesign as {
+    envelope: { hash: string; claim?: { type?: string }; addressee?: string };
+    agentSig: string;
+    publicKey: string;
+    request: string;
+  };
+  assert.ok(pkg, "signed revision exports stored filesign package");
+  assert.equal(typeof pkg.request, "string");
+  assert.ok(pkg.request.length > 0);
+  assert.equal(
+    createHash("sha256").update(pkg.request, "utf8").digest("hex"),
+    pkg.envelope.hash,
+  );
+  assert.equal(pkg.envelope.claim?.type, "authorship");
+  assert.match(String(pkg.envelope.addressee ?? ""), /^atelier:/);
+  const { canonicalize } = require2("@rodit/verify-signature") as {
+    canonicalize: (v: unknown) => string;
+  };
+  const sigBytes = Buffer.from(
+    pkg.agentSig.replace(/-/g, "+").replace(/_/g, "/"),
+    "base64",
+  );
+  const pubBytes = Buffer.from(
+    pkg.publicKey.replace(/-/g, "+").replace(/_/g, "/"),
+    "base64",
+  );
+  assert.equal(
+    nacl.sign.detached.verify(
+      new TextEncoder().encode(canonicalize(pkg.envelope)),
+      sigBytes,
+      pubBytes,
+    ),
+    true,
+  );
+  assert.equal(att.json.attestations[0].filesign.request, pkg.request);
+  assert.equal(row.filesign.request, pkg.request);
+  assert.equal(row.filesign.agentSig, pkg.agentSig);
 });
 
 test("signature read: unsigned tip does not inherit an older signature", async () => {
@@ -1397,8 +1438,10 @@ test("signature read: unsigned tip does not inherit an older signature", async (
 
   const piece = await api("GET", `/v1/pieces/${id}`, undefined, aliceAuth);
   assert.equal(piece.json.signature.attested, false);
+  assert.equal(piece.json.signature.filesign, undefined);
   assert.equal(piece.json.signature.last_signed.seq, signedSha);
   assert.equal(piece.json.signature.last_signed.verified, true);
+  assert.equal(piece.json.signature.last_signed.filesign, undefined);
 
   const historical = await api(
     "GET",
@@ -1409,6 +1452,7 @@ test("signature read: unsigned tip does not inherit an older signature", async (
   assert.equal(historical.json.signature.attested, true);
   assert.equal(historical.json.signature.rev, signedSha);
   assert.equal(historical.json.signature.last_signed, undefined);
+  assert.equal(typeof historical.json.signature.filesign?.request, "string");
 
   const hist = await api(
     "GET",
@@ -1422,8 +1466,10 @@ test("signature read: unsigned tip does not inherit an older signature", async (
   );
   assert.equal(tipRow.attested, false);
   assert.equal(tipRow.verified, undefined);
+  assert.equal(tipRow.filesign, undefined);
   assert.equal(createRow.attested, true);
   assert.equal(createRow.verified, true);
+  assert.equal(typeof createRow.filesign?.request, "string");
 
   const page1 = await api(
     "GET",
@@ -1433,6 +1479,7 @@ test("signature read: unsigned tip does not inherit an older signature", async (
   );
   assert.equal(page1.json.attestations.length, 1);
   assert.equal(page1.json.attestations[0].attested, false);
+  assert.equal(page1.json.attestations[0].filesign, undefined);
   assert.ok(page1.json.next_before);
   const page2 = await api(
     "GET",

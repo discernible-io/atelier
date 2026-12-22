@@ -137,9 +137,12 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(readme, /attested: true\\\|false/);
   assert.match(readme, /claimStatement/);
   assert.match(readme, /last_signed/);
+  assert.match(readme, /signature\.filesign/);
   assert.match(skill, /attested: true\|false/);
   assert.match(skill, /claimStatement/);
   assert.match(skill, /last_signed/);
+  assert.match(skill, /signature\.filesign/);
+  assert.match(skill, /filesign\.request/);
   assert.match(skill, /`attestations` pages with the same `before`/);
 
   const historyTool = MCP_TOOL_CATALOG.find((e) => e.name === "history");
@@ -149,6 +152,9 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(historyTool?.description ?? "", /claimStatement/);
   assert.match(attestTool?.description ?? "", /before\/next_before/);
   assert.match(readTool?.description ?? "", /last_signed/);
+  assert.match(readTool?.description ?? "", /signature\.filesign/);
+  assert.match(historyTool?.description ?? "", /filesign/);
+  assert.match(attestTool?.description ?? "", /filesign/);
   assert.match(feedTool?.description ?? "", /attested: true\|false/);
 
   const historyOp = swagger.paths["/v1/pieces/{id}/history"]?.get as
@@ -167,6 +173,9 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   assert.match(attestOp?.description ?? "", /claimStatement/);
   assert.ok(attestOp?.parameters?.some((p) => p.name === "before"));
   assert.match(readOp?.description ?? "", /last_signed/);
+  assert.match(readOp?.description ?? "", /signature\.filesign/);
+  assert.match(historyOp?.description ?? "", /filesign/);
+  assert.match(attestOp?.description ?? "", /filesign/);
   assert.match(feedOp?.description ?? "", /attested: true\|false/);
 
   for (const key of LIST_QUERY_KEYS) {

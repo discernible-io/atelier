@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.0.12",
+    "version": "4.0.13",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -28,7 +28,7 @@
       {
         "name": "read",
         "http": "GET /v1/pieces/{id}",
-        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision; unsigned revisions may include last_signed)"
+        "description": "Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision, including signature.filesign on a signed revision; unsigned revisions may include last_signed)"
       },
       {
         "name": "diff",
@@ -38,7 +38,7 @@
       {
         "name": "history",
         "http": "GET /v1/history",
-        "description": "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons"
+        "description": "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package"
       },
       {
         "name": "workflow_drift",
@@ -113,7 +113,7 @@
       {
         "name": "attestations",
         "http": "GET /v1/pieces/{id}/attestations",
-        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons. type is git A/M/D — join seq to history sha"
+        "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package (envelope, agentSig, publicKey, request). type is git A/M/D — join seq to history sha"
       },
       {
         "name": "filesign_verify",
@@ -121,11 +121,13 @@
         "description": "Dry-run filesign check (no commit): JCSs the submitted body (minus filesign) + hash + report — not a path-aware rewrite. For PATCH omit id (path-only on the real route). Omit filesign for an unsigned dry-run (canonical_request + hash; verified false; reason points at signEnvelope). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id"
       }
     ],
-    "x-httpOnlyOps": ["POST /api/logout"],
+    "x-httpOnlyOps": [
+      "POST /api/logout"
+    ],
     "x-skill": {
       "path": "/skill.md",
       "alias": "/api/skill.md",
-      "version": "4.0.12",
+      "version": "4.0.13",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -159,11 +161,18 @@
     "schemas": {
       "Error": {
         "type": "object",
-        "required": ["error", "requestId", "timestamp"],
+        "required": [
+          "error",
+          "requestId",
+          "timestamp"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
               "code": {
                 "type": "string"
@@ -199,14 +208,24 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["work", "team", "workflow"]
+            "enum": [
+              "work",
+              "team",
+              "workflow"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["Open", "Closed"]
+            "enum": [
+              "Open",
+              "Closed"
+            ]
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "Success",
               "Authoritative",
@@ -231,25 +250,43 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD or null"
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date."
           },
           "scope": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duplicate_of": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "events": {
             "type": "array",
@@ -274,7 +311,12 @@
       },
       "CreateTeamRequest": {
         "type": "object",
-        "required": ["name", "beneficiary", "success_criteria", "base_sha"],
+        "required": [
+          "name",
+          "beneficiary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -309,7 +351,12 @@
       },
       "CreateWorkRequest": {
         "type": "object",
-        "required": ["beneficiary", "summary", "success_criteria", "base_sha"],
+        "required": [
+          "beneficiary",
+          "summary",
+          "success_criteria",
+          "base_sha"
+        ],
         "properties": {
           "beneficiary": {
             "type": "string",
@@ -330,19 +377,31 @@
             "description": "Empty or self on create (allowlisted). Server sets immutable rodit_id from session."
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; required when owner set (anti-zombie). Omit or null for backlog; \"\" accepted as alias of null (2.4.1)."
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded). Meaning is caller-defined (start-by, complete-by, etc.). Independent of due_date. \"\" accepted as alias of null (2.4.1)."
           },
           "scope": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "inspired_by": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Parent piece id — appends `- inspired: [new](…)` on the target Links. Unowned targets skip edit checks; owned still require edit (CC-0005)"
           },
           "notes": {
@@ -381,7 +440,10 @@
       },
       "ClaimWorkRequest": {
         "type": "object",
-        "required": ["due_date", "base_sha"],
+        "required": [
+          "due_date",
+          "base_sha"
+        ],
         "properties": {
           "due_date": {
             "type": "string",
@@ -409,7 +471,9 @@
       },
       "JoinTeamRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -419,7 +483,9 @@
       },
       "PatchWorkRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -444,22 +510,37 @@
             "type": "string"
           },
           "due_date": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "YYYY-MM-DD; null clears (\"\" accepted as alias — 2.4.1). Anti-zombie: an owned Open piece must keep a due_date — clear it in a release-style PATCH together with owner."
           },
           "time": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional HH:MM (24-hour, zero-padded); null clears (\"\" accepted as alias — 2.4.1). Meaning is caller-defined."
           },
           "scope": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
           },
           "approved_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "inspired_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "summary": {
             "type": "string"
@@ -493,7 +574,9 @@
       },
       "EventRequest": {
         "type": "object",
-        "required": ["base_sha"],
+        "required": [
+          "base_sha"
+        ],
         "properties": {
           "base_sha": {
             "type": "string",
@@ -518,7 +601,10 @@
       },
       "PromoteProposalRequest": {
         "type": "object",
-        "required": ["ref", "base_sha"],
+        "required": [
+          "ref",
+          "base_sha"
+        ],
         "properties": {
           "ref": {
             "type": "string"
@@ -534,7 +620,11 @@
       "FilesignPackage": {
         "type": "object",
         "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\" (same base_sha as the mutation / verify body). Incomplete package (missing/null envelope) → INVALID_SIGNATURE naming filesign.envelope. INTENT REQUIRED (2.5.0): envelope.claim { type, statement } is mandatory — claim-less packages → INVALID_SIGNATURE naming filesign.envelope.claim; claim.type must fit the strict claim↔mutation map (create/claim/patch → authorship|witness; complete/communicate → declaration|approval|witness; abandon/duplicate/unsatisfactory → declaration|witness; transact → authorship|witness|declaration|approval; receipt is never a mutation intent; unknown ops presence-only) — out-of-set type → INVALID_SIGNATURE naming the expected set. agentSig (64 bytes) and publicKey (32 bytes) are base64url (optional = padding) — wrong length/alphabet → INVALID_SIGNATURE naming the field. Optional for federated (Passport/RODiT) actors; verified by the gate before commit; anyone can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
-        "required": ["envelope", "agentSig", "publicKey"],
+        "required": [
+          "envelope",
+          "agentSig",
+          "publicKey"
+        ],
         "properties": {
           "envelope": {
             "type": "object",
@@ -551,7 +641,7 @@
           },
           "request": {
             "type": "string",
-            "description": "The JCS canonical request string the hash covers (added by the gate in the commit trailer)"
+            "description": "The JCS canonical request string the hash covers (added by the gate in the commit trailer). Required on read exports (`signature.filesign`, history, attestations): this is the mutation bytes, not the markdown body. Independent check: sha256(request) == envelope.hash; Ed25519 verify agentSig over JCS(envelope) with publicKey."
           }
         }
       },
@@ -606,7 +696,10 @@
             "type": "string"
           },
           "team": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tip": {
             "type": "string",
@@ -623,7 +716,10 @@
             "type": "string"
           },
           "close_reason": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Close reason at event time (deleted/restored events)"
           },
           "derived": {
@@ -694,7 +790,11 @@
                   "mode": {
                     "type": "string",
                     "nullable": true,
-                    "enum": ["standard-webhooks", "rodit", null],
+                    "enum": [
+                      "standard-webhooks",
+                      "rodit",
+                      null
+                    ],
                     "description": "Resolved push signing/delivery mode"
                   },
                   "recent": {
@@ -721,7 +821,11 @@
                         "mode": {
                           "type": "string",
                           "nullable": true,
-                          "enum": ["standard-webhooks", "rodit", null]
+                          "enum": [
+                            "standard-webhooks",
+                            "rodit",
+                            null
+                          ]
                         },
                         "causeCode": {
                           "type": "string"
@@ -776,7 +880,10 @@
             "properties": {
               "mode": {
                 "type": "string",
-                "enum": ["rodit", "standard-webhooks"],
+                "enum": [
+                  "rodit",
+                  "standard-webhooks"
+                ],
                 "description": "F2: force the delivery mode — overrides the secret-based default (secret present = standard-webhooks)"
               },
               "webhook_url": {
@@ -801,7 +908,12 @@
       },
       "HistoryCommit": {
         "type": "object",
-        "required": ["sha", "at", "message", "attested"],
+        "required": [
+          "sha",
+          "at",
+          "message",
+          "attested"
+        ],
         "properties": {
           "sha": {
             "type": "string"
@@ -821,11 +933,17 @@
             "description": "Always present. True when the commit carries a Filesign: trailer (same derivation as feed events)"
           },
           "who": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Signer roditId from the Filesign envelope (signed rows only)"
           },
           "claimType": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "envelope.claim.type (signed rows only)"
           },
           "claimStatement": {
@@ -838,8 +956,13 @@
           },
           "reasons": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "description": "Verification reasons. When verified is true, an offline-unchecked API-challenge reason is informational"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           },
           "type": {
             "type": "string",
@@ -1147,7 +1270,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["work", "team", "workflow"]
+              "enum": [
+                "work",
+                "team",
+                "workflow"
+              ]
             }
           },
           {
@@ -1163,7 +1290,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["Open", "Closed"]
+              "enum": [
+                "Open",
+                "Closed"
+              ]
             }
           },
           {
@@ -1242,7 +1372,12 @@
             "description": "true = only pieces with a non-empty owner; false = only unowned",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1251,7 +1386,12 @@
             "description": "true = only pieces with due_date; false = only without",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1284,7 +1424,12 @@
             "description": "true = only pieces with time; false = only without",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1293,7 +1438,12 @@
             "description": "true = only pieces with scope; false = only without",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1310,7 +1460,12 @@
             "description": "true = only peer-cards; false = only non-cards (Directory: peer_card=true&status=Open)",
             "schema": {
               "type": "string",
-              "enum": ["true", "false", "1", "0"]
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ]
             }
           },
           {
@@ -1344,7 +1499,12 @@
             "description": "Fat-list fields to project onto each row (default omits notes + events). Comma-separated or repeated: notes, events",
             "schema": {
               "type": "string",
-              "enum": ["notes", "events", "notes,events", "events,notes"]
+              "enum": [
+                "notes",
+                "events",
+                "notes,events",
+                "events,notes"
+              ]
             }
           },
           {
@@ -1376,7 +1536,10 @@
             "description": "Sort direction (default asc); empty sort keys last in asc",
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "asc"
             }
           },
@@ -1444,7 +1607,7 @@
         ],
         "responses": {
           "200": {
-            "description": "tip + piece + signature for the viewed revision (attested/verified/who/claimType/claimStatement; unsigned revisions may include last_signed) + warnings"
+            "description": "tip + piece + signature for the viewed revision (attested/verified/who/claimType/claimStatement; signed revisions include signature.filesign; unsigned revisions may include last_signed) + warnings"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1454,7 +1617,7 @@
           }
         },
         "x-mcp-tool": "read",
-        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet). Response includes signature for THAT revision only: attested/verified/who/claimType/claimStatement; unsigned revisions may carry last_signed for the newest older signed commit. Later unsigned commits never inherit an older signature."
+        "description": "Get piece. ?at=<sha> reads the piece AS OF that commit (404 when it did not exist yet). Response includes signature for THAT revision only: attested/verified/who/claimType/claimStatement; a signed revision also includes signature.filesign (stored trailer package with request). Unsigned revisions omit filesign and may carry last_signed for the newest older signed commit. Later unsigned commits never inherit an older signature or package. filesign.request is the JCS canonical mutation, not the markdown body."
       }
     },
     "/v1/pieces/{id}/history": {
@@ -1508,7 +1671,7 @@
           }
         },
         "x-mcp-tool": "history",
-        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
+        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/history": {
@@ -1567,7 +1730,7 @@
           }
         },
         "x-mcp-tool": "history",
-        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
+        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
       }
     },
     "/v1/pieces/{id}/attestations": {
@@ -1579,7 +1742,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Verify a piece's Filesign commit signatures (anyone can verify)",
-        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. Signed rows carry who, claimType, claimStatement, verified, reasons. before/next_before page like history (limit max 200). type is git A/M/D — join seq to history sha, not type. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
+        "description": "Replays every identyclaw.filesign.v1 trailer on the piece's commit history, offline-first: agentSig over the JCS envelope + request hash match. attested=false rows are unsigned commits; verified=true rows are cryptographically sound. Signed rows carry who, claimType, claimStatement, verified, reasons, and the stored filesign package (envelope, agentSig, publicKey, request). before/next_before page like history (limit max 200). type is git A/M/D — join seq to history sha, not type. filesign.request is the canonical mutation, not the markdown body. The optional on-chain roditId↔publicKey binding is available via @rodit/verify-signature's NEAR RPC mode.",
         "parameters": [
           {
             "name": "id",
@@ -1609,7 +1772,7 @@
         ],
         "responses": {
           "200": {
-            "description": "tip + path + per-commit attestation rows (seq, at, by, type A/M/D, attested, who, claimType, claimStatement, verified, reasons) + optional before/next_before"
+            "description": "tip + path + per-commit attestation rows (seq, at, by, type A/M/D, attested, who, claimType, claimStatement, verified, reasons, filesign on signed rows) + optional before/next_before"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1634,7 +1797,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["op"],
+                "required": [
+                  "op"
+                ],
                 "additionalProperties": true,
                 "properties": {
                   "op": {
@@ -1739,7 +1904,9 @@
         "description": "Asserts the projection sees every doc change the walked history holds: work/teams doc_changes == events_projected (one event per (commit, doc) change by construction). The walk is bounded to a recent window (walk_cap, 100 commits - the probe never blocks the event loop; full-depth equality is the CI gate test's job). A canary walk distinguishes empty history from a starved walk (output-size caps / git failure, healthy=false with detail). 3.0.0: the per-call deep walk is REMOVED (event-loop blockage) - the full-history guarantee lives at BOOT (ATELIER_BOOT_DEEP_HEALTH=false skips); this probe's window proves liveness, not deep integrity.",
         "operationId": "getFeedHealth",
         "x-mcp-tool": "feed_health",
-        "tags": ["feed"],
+        "tags": [
+          "feed"
+        ],
         "responses": {
           "200": {
             "description": "Health snapshot (healthy may be false - that is the point)"
@@ -2202,27 +2369,43 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["ops", "base_sha"],
+                "required": [
+                  "ops",
+                  "base_sha"
+                ],
                 "properties": {
                   "ops": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["op"],
+                      "required": [
+                        "op"
+                      ],
                       "properties": {
                         "op": {
                           "type": "string",
-                          "enum": ["create_work", "claim", "patch", "event"]
+                          "enum": [
+                            "create_work",
+                            "claim",
+                            "patch",
+                            "event"
+                          ]
                         },
                         "due_date": {
                           "type": "string"
                         },
                         "time": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "Optional HH:MM (24-hour) on create_work/patch"
                         },
                         "scope": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "Optional freeform scope tag; meaning is caller-defined (lane, area, project). \"\" accepted as alias of null (clears). Listable via scope_set or exact scope=."
                         },
                         "type": {
@@ -2251,11 +2434,17 @@
                           "description": "Per-target content freshness (2.4.0): echo THIS target's rev (GET /v1/pieces/{id}). Rejected on a piece created in the same bundle (no revision yet)."
                         },
                         "owner": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "patch: owner transfer/takeover (team-member rule); \"\" releases"
                         },
                         "beneficiary": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "Success recipient (freeform nickname)"
                         },
                         "team": {
@@ -2279,7 +2468,10 @@
                           "description": "patch: Links section body (owner-gated)"
                         },
                         "inspired_by": {
-                          "type": ["string", "null"],
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "description": "patch: provenance link (reciprocal rights on the parent)"
                         },
                         "peer_card": {
@@ -2405,7 +2597,9 @@
         "description": "Same handler and transitions as POST /v1/work/{id}/events/{type} - teams take status events (1.9.11). Teams are born Closed/Authoritative; reopen via unsatisfactory, then close again with complete or communicate from Open (4.0.0 peer closing events).",
         "operationId": "fireTeamEvent",
         "x-mcp-tool": "event",
-        "tags": ["teams"],
+        "tags": [
+          "teams"
+        ],
         "responses": {
           "200": {
             "description": "event applied"
