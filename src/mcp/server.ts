@@ -374,6 +374,7 @@ async function main() {
       base_sha: z.string(),
       owner: z.string().optional(),
       idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
     },
     async (input) => {
       try {
@@ -385,6 +386,13 @@ async function main() {
           base_sha: input.base_sha,
           owner: input.owner,
           idempotency_key: input.idempotency_key,
+          filesign: input.filesign,
+          signingRequest: input.filesign
+            ? canonicalRequest("create_team", {
+                ...input,
+                filesign: undefined,
+              })
+            : undefined,
         });
         return ok({ tip: out.sha, piece: publicPiece(out.doc) });
       } catch (e) {
@@ -526,6 +534,7 @@ async function main() {
       time: z.string().nullable().optional(),
       scope: z.string().nullable().optional(),
       approved_by: z.string().nullable().optional(),
+      rodit_id: z.string().optional(),
       inspired_by: z.string().nullable().optional(),
       summary: z.string().optional(),
       success_criteria: z.string().optional(),
@@ -550,6 +559,7 @@ async function main() {
           time: input.time,
           scope: input.scope,
           approved_by: input.approved_by,
+          rodit_id: input.rodit_id,
           inspired_by: input.inspired_by,
           summary: input.summary,
           successCriteria: input.success_criteria,
@@ -663,12 +673,14 @@ async function main() {
           inspired_by: z.string().optional(),
           id: z.string().optional(),
           peer_card: z.boolean().optional(),
+          replace_peer_card: z.boolean().optional(),
           if_match: z.string().optional(),
           fields: z.record(z.string(), z.unknown()).optional(),
         }),
       ),
       id: z.string().optional(),
-      base_sha: z.string(),
+      base_sha: z.string().optional(),
+      expected_version: z.string().optional(),
       if_match: z.string().optional(),
       confirm_empty: z.boolean().optional(),
       filesign: z.string().optional(),
@@ -696,6 +708,7 @@ async function main() {
                     links: f.links as string | undefined,
                     id: f.id as string | undefined,
                     peer_card: f.peer_card as boolean | undefined,
+                    replace_peer_card: f.replace_peer_card as boolean | undefined,
                   },
                 }
               : {};
@@ -725,6 +738,9 @@ async function main() {
               : {}),
             ...(o.id !== undefined ? { id: o.id } : {}),
             ...(o.peer_card !== undefined ? { peer_card: o.peer_card } : {}),
+            ...(o.replace_peer_card !== undefined
+              ? { replace_peer_card: o.replace_peer_card }
+              : {}),
             ...(o.if_match !== undefined ? { if_match: o.if_match } : {}),
             ...nestedFields,
           };
@@ -732,7 +748,7 @@ async function main() {
         const out = service.batch(
           actor,
           { id: input.id, ops, confirm_empty: input.confirm_empty },
-          input.base_sha,
+          input.base_sha ?? input.expected_version ?? "",
           input.filesign
             ? {
                 filesign: input.filesign,

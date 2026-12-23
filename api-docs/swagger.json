@@ -291,6 +291,9 @@
           "base_sha": {
             "type": "string",
             "description": "The latest tip you last saw (alias: expected_version). Take it from GET /v1/tip at session start, or from the previous mutation/read response tip. Do not GET /v1/tip between your own writes."
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           }
         }
       },
@@ -352,7 +355,8 @@
             "description": "With peer_card: abandon the actor's prior Open peer-card in the same commit, then create the new one"
           },
           "base_sha": {
-            "type": "string"
+            "type": "string",
+            "description": "The latest version you last saw (alias: expected_version)"
           },
           "filesign": {
             "$ref": "#/components/schemas/FilesignPackage"
@@ -472,6 +476,9 @@
           "if_match": {
             "type": "string",
             "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           }
         }
       },
@@ -501,10 +508,12 @@
             "type": "string"
           },
           "base_sha": {
-            "type": "string"
+            "type": "string",
+            "description": "The latest version you last saw (alias: expected_version)"
           },
           "if_match": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it"
           },
           "filesign": {
             "$ref": "#/components/schemas/FilesignPackage"
