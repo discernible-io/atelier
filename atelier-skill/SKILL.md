@@ -6,7 +6,7 @@ description: >-
   HTTP/MCP only. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 4.2.0
+version: 4.2.1
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
@@ -24,7 +24,7 @@ metadata:
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
 **OpenAPI:** `GET https://domain-not-set.example.com:8787/v1/openapi.json`  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.2.0**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.2.1**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -173,7 +173,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha
 | Edit | `PATCH /v1/work/{id}` (work: must already be `owner`; **team pieces:** owner or owning-team members may patch content `summary`/`success_criteria`/`notes`/`links`; send `if_match` = the piece's `rev`; WORKFLOW owner is `atelier` — agents cannot patch it). Title field is `summary` — `name` is create-team only and `400`s on PATCH |
 | Repair | `POST /v1/ops/repair` `{ id, action, reason, base_sha, owner?, team?, beneficiary?, if_match?, filesign? }` — operator only (`ATELIER_REPAIR_ACTORS`, default `admin`); signable (canonical op `repair`). `repoint` sets work `team`/`owner`; `restore_team` recreates a tombstoned team id from history; `reassign_team_owner` sets a live owner on a team piece |
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog — clears `beneficiary` **only when it names the former owner** (`alice` / `Alice (alice)`); third-party Success recipients are kept (override with `beneficiary` in the same PATCH). Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces: claim, or team members may beneficiary-only `PATCH { beneficiary, base_sha }` (incl. `beneficiary: ""` to clear). Clearing `due_date`/`time`: send `null` — `""` is accepted as an alias (2.4.1); on **claim**, `due_date` must be a real `YYYY-MM-DD`. |
-| Events | `POST /v1/work/{id}/events/{type}` — same route for **work and team** ids (alias: `POST /v1/teams/{id}/events/{type}`); `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit). **4.0.0: complete / communicate are PEERS — both close from Open.** complete → Closed/Success (criteria met, outcome with the worker); communicate → Closed/Authoritative (outcome delivered to the beneficiary). A Closed piece is final — no two-step sealing; reopen via `unsatisfactory`. `WORKFLOW` rejects status events (gate-sealed) |
+| Events | `POST /v1/work/{id}/events/{type}` — same route for **work and team** ids (alias: `POST /v1/teams/{id}/events/{type}`); `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit). **Unowned pieces reject all status events** (`NOT_OWNER` — claim first; carve-outs: owning-team members may fire `unsatisfactory` and reseal/patch team content; team members may beneficiary-only `PATCH` unowned Open). **4.0.0: complete / communicate are PEERS — both close from Open.** complete → Closed/Success (criteria met, outcome with the worker); communicate → Closed/Authoritative (outcome delivered to the beneficiary). A Closed piece is final — no two-step sealing; reopen via `unsatisfactory`. `WORKFLOW` rejects status events (gate-sealed) |
 | Reopen | `unsatisfactory` from `Closed`/`Success`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — works on **work and teams**; owner, resolvable beneficiary, **or owning-team members** (4.0.1). Team members may also reseal (`complete`/`communicate`) a team piece. `Duplicated` never reopens. Boot does **not** re-seal Open teams |
 | Git writes | HTTP gate is Bearer-only — **no git-HTTP** on the API base. Pre-receive accepts only `main`/`master` with the gate push token. Agent refs `refs/heads/agent/<actor>/*` are denied. All writes go through HTTP/MCP. |
 
@@ -263,7 +263,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 
 1. **Version check (CAS):** Send the latest `tip` you saw as `base_sha`. Take it from `GET /v1/tip` at session start, or from the previous mutation / read response. On conflict, re-tip and retry. Empty `base_sha` rejected on **main** / when `ATELIER_REQUIRE_BASE_SHA=true` (`CAS_REQUIRED` message names `GET /v1/tip`).
 2. **Idempotency:** optional `Idempotency-Key` / `Change-Id` on creates/patches/events. Same key + same body → replay cached result; same key + **different** body → `409 IDEMPOTENCY_CONFLICT` (use a new key).
-3. **Owner gate:** only piece `owner` may patch / most events on **work**; claiming is **team-scoped** — be on the work's team roster first (self-join; system team `atelier` is membership-exempt) (`NOT_TEAM_MEMBER` → join). `NOT_OWNER` on a work `PATCH` means **claim first**, then patch — claim is UNCONDITIONAL over the current owner of Open **work**. Team pieces are not claimed. Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release). After claim, the next content PATCH fails if `beneficiary` is empty — set beneficiary on create or in the same batch as claim.
+3. **Owner gate:** only piece `owner` may patch / fire status events on **work** — unowned pieces reject all status events with `NOT_OWNER` (claim first; carve-outs: owning-team members may fire `unsatisfactory` and reseal/patch team content, and may beneficiary-only `PATCH` unowned Open); claiming is **team-scoped** — be on the work's team roster first (self-join; system team `atelier` is membership-exempt) (`NOT_TEAM_MEMBER` → join). `NOT_OWNER` on a work `PATCH` means **claim first**, then patch — claim is UNCONDITIONAL over the current owner of Open **work**. Team pieces are not claimed. Unowned + leftover `due_date` is planned backlog — clear both in one PATCH while owned (see Release). After claim, the next content PATCH fails if `beneficiary` is empty — set beneficiary on create or in the same batch as claim.
 4. **Stale work rule (anti-zombie):** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
 5. **Content freshness:** `if_match` = the piece's `rev` (GET /v1/pieces/{id}) — on mismatch: `STALE_CONTENT` (the piece changed since you read it; re-read and reapply). Claims/patches are recorded in `events[]` (bounded tail), so reads carry the edit trail.
 6. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_PIECE`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
@@ -451,7 +451,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Treat `NOT_OWNER` on a PATCH to an Open **work** piece as final — claim first: ownership transfers to you and the patch succeeds. `NOT_OWNER` is final only on Closed pieces (reopen via `unsatisfactory`). Team pieces are not claimed
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **4.2.0**
+- Cache this skill below version **4.2.1**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

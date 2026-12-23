@@ -15,6 +15,10 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.2.1": [
+    "Skill clarity (quilt-wired-stool item 2): status events require ownership — unowned pieces reject ALL status events with NOT_OWNER (claim first). Carve-outs: owning-team members may fire unsatisfactory and reseal/patch team content; team members may beneficiary-only PATCH unowned Open pieces.",
+    "Contract-surface alignment pass: swagger EventRequest/CreateTeamRequest now document filesign (both routes process signatures); base_sha expected_version alias described uniformly; MCP create_team is signable, batch ops accept replace_peer_card, batch body accepts expected_version, patch_work accepts rodit_id; README claim map includes repair → authorship|witness|declaration; catalog repair/watch descriptions corrected.",
+  ],
   "4.2.0": [
     "Operator repair: POST /v1/ops/repair (MCP repair) with action repoint | restore_team | reassign_team_owner. Callers in ATELIER_REPAIR_ACTORS (default admin). Team pieces are not claimed; NOT_OWNER no longer promises team-piece claim.",
     "Team-member symmetry: owning-team members may PATCH team content and complete/communicate a team piece (system team atelier stays owner-gated for those). unsatisfactory member challenge unchanged.",
