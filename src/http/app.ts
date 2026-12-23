@@ -288,15 +288,44 @@ export function createApp(
     req.body?.base_sha ?? req.body?.expected_version ?? "";
 
   // --- #25 mutation field honesty ---
-  // Unknown fields are never silently dropped: mutation responses carry
-  // ignored[] (naming them); batch ops reject them outright (INVALID_FIELD).
-  const MUTATION_FIELDS = new Set([
-    "id",
-    "name",
+  // Unknown fields 400 INVALID_FIELD. Allowlists are route-specific so a
+  // create-only key (name, peer_card, duplicate_of) cannot 200-noop on PATCH.
+  const TRANSPORT_FIELDS = [
     "base_sha",
     "expected_version",
     "if_match",
     "filesign",
+  ] as const;
+  const CREATE_TEAM_FIELDS = new Set([
+    ...TRANSPORT_FIELDS,
+    "name",
+    "owner",
+    "beneficiary",
+    "summary",
+    "success_criteria",
+    "successCriteria",
+  ]);
+  const CREATE_WORK_FIELDS = new Set([
+    ...TRANSPORT_FIELDS,
+    "id",
+    "beneficiary",
+    "team",
+    "owner",
+    "due_date",
+    "time",
+    "scope",
+    "inspired_by",
+    "summary",
+    "success_criteria",
+    "successCriteria",
+    "notes",
+    "links",
+    "peer_card",
+    "replace_peer_card",
+  ]);
+  const CLAIM_FIELDS = new Set([...TRANSPORT_FIELDS, "due_date"]);
+  const PATCH_FIELDS = new Set([
+    ...TRANSPORT_FIELDS,
     "beneficiary",
     "team",
     "owner",
@@ -312,12 +341,18 @@ export function createApp(
     "links",
     "approved_by",
     "rodit_id",
-    "duplicate_of",
-    "acting_actor",
-    "confirm_wipe",
-    "peer_card",
-    "replace_peer_card",
   ]);
+  const EVENT_FIELDS = new Set([...TRANSPORT_FIELDS, "duplicate_of"]);
+  const REPAIR_FIELDS = new Set([
+    ...TRANSPORT_FIELDS,
+    "id",
+    "action",
+    "owner",
+    "team",
+    "beneficiary",
+    "reason",
+  ]);
+  const JOIN_FIELDS = new Set([...TRANSPORT_FIELDS]);
   const WATCHES_FIELDS = new Set([
     "pieces",
     "teams",
@@ -330,10 +365,14 @@ export function createApp(
   ]);
   // 1.6.0: hard 400 — unknown fields are rejected BY NAME (never silently
   // dropped, never warned-and-ignored). The message teaches the remedy.
-  const rejectJunkFields = (
-    req: Request,
-    allowed: Set<string> = MUTATION_FIELDS,
-  ): void => {
+  const rejectJunkFields = (req: Request, allowed: Set<string>): void => {
+    if (allowed === PATCH_FIELDS && req.body && "name" in req.body) {
+      throw new GateError(
+        "invalid_field",
+        "unknown field(s): name — PATCH title field is summary (POST /v1/teams uses name)",
+        400,
+      );
+    }
     const junk = Object.keys(req.body ?? {}).filter(
       (k) => !allowed.has(k) && !k.startsWith("x-"),
     );
@@ -731,7 +770,7 @@ export function createApp(
 
   app.post("/v1/teams", (req, res, next) => {
     try {
-      rejectJunkFields(req);
+      rejectJunkFields(req, CREATE_TEAM_FIELDS);
       const out = service.createTeam(actorOf(req), {
         name: req.body.name,
         owner: req.body.owner,
@@ -757,6 +796,7 @@ export function createApp(
 
   app.post("/v1/teams/:id/join", (req, res, next) => {
     try {
+      rejectJunkFields(req, JOIN_FIELDS);
       const out = service.joinTeam(actorOf(req), req.params.id, baseShaOf(req));
       res.json({ tip: out.sha, piece: publicPiece(out.doc) });
     } catch (e) {
@@ -766,7 +806,7 @@ export function createApp(
 
   app.post("/v1/work", (req, res, next) => {
     try {
-      rejectJunkFields(req);
+      rejectJunkFields(req, CREATE_WORK_FIELDS);
       const out = service.createWork(actorOf(req), {
         beneficiary: req.body.beneficiary,
         team: req.body.team,
@@ -803,7 +843,7 @@ export function createApp(
 
   app.post("/v1/work/:id/claim", (req, res, next) => {
     try {
-      rejectJunkFields(req);
+      rejectJunkFields(req, CLAIM_FIELDS);
       const out = service.claim(
         actorOf(req),
         req.params.id,
@@ -830,7 +870,7 @@ export function createApp(
 
   app.patch("/v1/work/:id", (req, res, next) => {
     try {
-      rejectJunkFields(req);
+      rejectJunkFields(req, PATCH_FIELDS);
       const out = service.patch(actorOf(req), {
         id: req.params.id,
         base_sha: baseShaOf(req),
@@ -875,7 +915,7 @@ export function createApp(
     next: NextFunction,
   ): void => {
     try {
-      rejectJunkFields(req);
+      rejectJunkFields(req, EVENT_FIELDS);
       const out = service.event(
         actorOf(req),
         String(req.params.id ?? ""),
@@ -937,6 +977,35 @@ export function createApp(
     "filesign",
     "confirm_empty",
   ]);
+  app.post("/v1/ops/repair", (req, res, next) => {
+    try {
+      rejectJunkFields(req, REPAIR_FIELDS);
+      const out = service.repair(actorOf(req), {
+        id: String(req.body.id || ""),
+        action: String(req.body.action || ""),
+        owner: req.body.owner,
+        team: req.body.team,
+        beneficiary: req.body.beneficiary,
+        reason: req.body.reason,
+        base_sha: baseShaOf(req),
+        if_match: req.body.if_match,
+        idempotency_key: idemKey(req),
+        filesign: req.body.filesign,
+        signingRequest: req.body.filesign
+          ? canonicalRequest("repair", req.body)
+          : undefined,
+        signingRoditId: roditIdOf(req),
+      });
+      res.json({
+        tip: out.sha,
+        piece: publicPiece(out.doc),
+        warnings: out.warnings,
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
   app.post("/v1/batch", (req, res, next) => {
     try {
       const batchJunk = Object.keys(req.body ?? {}).filter(

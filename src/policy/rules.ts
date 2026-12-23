@@ -194,6 +194,8 @@ type AuthzAction =
   | "edit"
   | "event_owner"
   | "event_unsatisfactory"
+  | "event_team_reseal"
+  | "edit_team_content"
   | "edit_beneficiary_unowned";
 
 /**
@@ -234,6 +236,19 @@ export function assertCanAct(
     );
   }
 
+  if (action === "event_team_reseal" || action === "edit_team_content") {
+    // 4.2.0: members who can unseal a team piece may restore it. System team
+    // `atelier` stays owner-gated for reseal/content (owner is the gate).
+    if (actor === owner || allow.includes(actor)) return;
+    throw new GateError(
+      "not_owner",
+      action === "event_team_reseal"
+        ? "only the owner or the team's members may complete/communicate a team piece"
+        : "only the owner or the team's members may patch team content (summary/notes/links/success_criteria)",
+      403,
+    );
+  }
+
   if (action === "edit_beneficiary_unowned") {
     // Team-member carve-out: set/clear beneficiary on
     // unowned Open pieces (content edits stay owner-gated).
@@ -258,9 +273,13 @@ export function assertCanAct(
     // claim doesn't apply: the message stays terminal (reopen via
     // unsatisfactory).
     const remedy =
-      doc.frontmatter.status === "Open"
-        ? "only the owner may modify this piece — claim it first: claim transfers ownership from any current owner (unowned, team-owned, or actor-owned; team members only; the former owner stays subscribed)"
-        : "only the owner may modify this piece (the piece is Closed — reopen via unsatisfactory if the challenge is needed)";
+      doc.frontmatter.kind === "team"
+        ? doc.frontmatter.status === "Open"
+          ? "only the owner may modify this team piece — team pieces are not claimed via POST /v1/work/{id}/claim; owning-team members may patch team content and reseal; an operator may POST /v1/ops/repair with action reassign_team_owner"
+          : "only the owner may modify this team piece — team pieces are not claimed (the piece is Closed — reopen via unsatisfactory if the challenge is needed)"
+        : doc.frontmatter.status === "Open"
+          ? "only the owner may modify this piece — claim it first: claim transfers ownership from any current owner (unowned, team-owned, or actor-owned; team members only; the former owner stays subscribed)"
+          : "only the owner may modify this piece (the piece is Closed — reopen via unsatisfactory if the challenge is needed)";
     throw new GateError("not_owner", remedy, 403);
   }
 }

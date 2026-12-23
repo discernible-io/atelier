@@ -31,7 +31,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD",
   },
   {
     name: "read",
@@ -82,13 +82,13 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "patch_work",
     http: "PATCH /v1/work/{id}",
     description:
-      "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true",
+      "Patch work fields (owner-gated; team members may patch team content; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). Title field is summary — name → INVALID_FIELD. links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true",
   },
   {
     name: "event",
     http: "POST /v1/work/{id}/events/{type}",
     description:
-      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id)",
+      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Team members may complete/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)",
   },
   {
     name: "batch",
@@ -125,6 +125,12 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     http: "GET /v1/pieces/{id}/attestations",
     description:
       "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package (envelope, agentSig, publicKey, request). type is git A/M/D — join seq to history sha",
+  },
+  {
+    name: "repair",
+    http: "POST /v1/ops/repair",
+    description:
+      "Operator ownership repair (ATELIER_REPAIR_ACTORS; default admin). action=repoint|restore_team|reassign_team_owner; requires reason + base_sha. Team pieces are not claimed — use reassign_team_owner when owner is atelier or a dead principal",
   },
   {
     name: "filesign_verify",

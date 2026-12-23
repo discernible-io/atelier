@@ -275,6 +275,7 @@ const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
   // expressible in one package, so transact accepts any mutation intent
   // except receipt.
   transact: ["authorship", "witness", "declaration", "approval"],
+  repair: ["authorship", "witness", "declaration"],
 };
 
 const EVENT_CLAIM_SETS: Record<string, readonly string[]> = {

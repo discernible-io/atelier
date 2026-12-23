@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.1.0",
+    "version": "4.2.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -23,7 +23,7 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD"
       },
       {
         "name": "read",
@@ -68,12 +68,12 @@
       {
         "name": "patch_work",
         "http": "PATCH /v1/work/{id}",
-        "description": "Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true"
+        "description": "Patch work fields (owner-gated; team members may patch team content; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). Title field is summary — name → INVALID_FIELD. links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true"
       },
       {
         "name": "event",
         "http": "POST /v1/work/{id}/events/{type}",
-        "description": "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id)"
+        "description": "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Team members may complete/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)"
       },
       {
         "name": "batch",
@@ -106,6 +106,11 @@
         "description": "Verify a piece's Filesign commit signatures (identyclaw.filesign.v1; offline-first; anyone can verify any signature). before/next_before page like history (limit max 200). Rows always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package (envelope, agentSig, publicKey, request). type is git A/M/D — join seq to history sha"
       },
       {
+        "name": "repair",
+        "http": "POST /v1/ops/repair",
+        "description": "Operator ownership repair (ATELIER_REPAIR_ACTORS; default admin). action=repoint|restore_team|reassign_team_owner; requires reason + base_sha. Team pieces are not claimed — use reassign_team_owner when owner is atelier or a dead principal"
+      },
+      {
         "name": "filesign_verify",
         "http": "POST /v1/filesign/verify",
         "description": "Dry-run filesign check (no commit): JCSs the submitted body (minus filesign) + hash + report — not a path-aware rewrite. For PATCH omit id (path-only on the real route). Omit filesign for an unsigned dry-run (canonical_request + hash; verified false; reason points at signEnvelope). With filesign: envelope required; agentSig/publicKey base64url 64/32 bytes — INVALID_SIGNATURE names the failing field (never 500). Pass the same base_sha as the mutation (addressee atelier:<base_sha>); PATCH canonical excludes path id, batch/transact includes body id"
@@ -114,7 +119,7 @@
     "x-httpOnlyOps": ["POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
-      "version": "4.1.0",
+      "version": "4.2.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -286,13 +291,6 @@
           "base_sha": {
             "type": "string",
             "description": "The latest tip you last saw (alias: expected_version). Take it from GET /v1/tip at session start, or from the previous mutation/read response tip. Do not GET /v1/tip between your own writes."
-          },
-          "ignored": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
@@ -358,13 +356,6 @@
           },
           "filesign": {
             "$ref": "#/components/schemas/FilesignPackage"
-          },
-          "ignored": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
@@ -386,13 +377,6 @@
           "if_match": {
             "type": "string",
             "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
-          },
-          "ignored": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
           }
         }
       },
@@ -467,13 +451,6 @@
             "type": "string",
             "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
           },
-          "ignored": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
-          },
           "confirm_empty": {
             "type": "boolean",
             "description": "Required confirmation when a whole-field write would set Notes/Summary to EMPTY (including whitespace-only) over non-empty content (the degraded-read recipe); 400 otherwise"
@@ -490,18 +467,47 @@
           },
           "duplicate_of": {
             "type": "string",
-            "description": "Required for event type duplicate"
+            "description": "Survivor id for event type duplicate. Optional when the piece field duplicate_of is already set"
           },
           "if_match": {
             "type": "string",
             "description": "Optional content precondition: the piece's rev (latest commit sha on the piece, returned by GET /v1/pieces/{id}). 409 STALE_CONTENT when the piece changed since you read it — protects untouched fields from being clobbered by a stale write"
+          }
+        }
+      },
+      "RepairRequest": {
+        "type": "object",
+        "required": ["id", "action", "reason", "base_sha"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Target piece id (work for repoint; team id for restore_team / reassign_team_owner)"
           },
-          "ignored": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
+          "action": {
+            "type": "string",
+            "enum": ["repoint", "restore_team", "reassign_team_owner"]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Non-empty operator reason recorded in the commit message"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "beneficiary": {
+            "type": "string"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "if_match": {
+            "type": "string"
+          },
+          "filesign": {
+            "$ref": "#/components/schemas/FilesignPackage"
           }
         }
       },
@@ -1515,7 +1521,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Dry-run filesign check (no commit): echoes canonical request + hash + report",
-        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event|transact>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. PATCH: piece id is URL-only (not in canonical). EVENT: type IS in the canonical (binds the transition); path id is not — dry-run must send type. batch/transact: body id IS included. filesign is OPTIONAL: omit it for an UNSIGNED DRY-RUN that returns canonical_request + hash (report.verified false) so first-time signers can learn the exact bytes to sign; with filesign, returns the full verify report. Incomplete packages (missing/null envelope) and encoding failures on agentSig/publicKey → INVALID_SIGNATURE naming the field (base64url, 64/32 bytes) — never bare \"bad signature size\" and never 500. addressee must be atelier:<base_sha> using the same base_sha as the mutation (omit base_sha → bare atelier:).",
+        "description": "Canonical request spec: JCS (RFC 8785) of { op: <one of create_work|create_team|claim|patch|event|transact|repair>, ...body minus filesign } — op at TOP LEVEL alongside the flattened body fields, base_sha included, UTF-8, sha256. PATCH: piece id is URL-only (not in canonical). EVENT: type IS in the canonical (binds the transition); path id is not — dry-run must send type. batch/transact: body id IS included. filesign is OPTIONAL: omit it for an UNSIGNED DRY-RUN that returns canonical_request + hash (report.verified false) so first-time signers can learn the exact bytes to sign; with filesign, returns the full verify report. Incomplete packages (missing/null envelope) and encoding failures on agentSig/publicKey → INVALID_SIGNATURE naming the field (base64url, 64/32 bytes) — never bare \"bad signature size\" and never 500. addressee must be atelier:<base_sha> using the same base_sha as the mutation (omit base_sha → bare atelier:).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1533,7 +1539,8 @@
                       "claim",
                       "patch",
                       "event",
-                      "transact"
+                      "transact",
+                      "repair"
                     ]
                   },
                   "filesign": {
@@ -1893,7 +1900,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Owner edit / transfer / fields (approved_by: own actor id only)",
+        "summary": "Owner edit / transfer / fields (team members may patch team content; approved_by: own actor id only). PATCH title is summary — name → INVALID_FIELD",
         "parameters": [
           {
             "name": "id",
@@ -1996,6 +2003,42 @@
           }
         },
         "x-mcp-tool": "event"
+      }
+    },
+    "/v1/ops/repair": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-access-level": "authenticated",
+        "summary": "Operator ownership repair (repoint / restore_team / reassign_team_owner)",
+        "description": "Gated operator repair. Caller must be in ATELIER_REPAIR_ACTORS (default: admin when allowlisted). restore_team recreates teams/{id}.md from the last historical revision. Team pieces are not claimed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepairRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "repaired"
+          },
+          "403": {
+            "description": "FORBIDDEN — caller is not a repair operator"
+          }
+        },
+        "x-mcp-tool": "repair"
       }
     },
     "/v1/batch": {

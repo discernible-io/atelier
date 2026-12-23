@@ -52,11 +52,16 @@ function bootService(): {
     /* ignore */
   }
   const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
+  const repairActors = cfg.repairActors
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,
     idempotencyDir: cfg.idempotencyDir,
     watches,
+    ...(repairActors.length ? { repairActors } : {}),
   });
   // Own-process wake bridge for the shared feed wait loop: commits made via
   // this MCP session wake its long-polls directly. Commits landing in the
@@ -934,6 +939,42 @@ async function main() {
   );
 
   server.tool(
+    "repair",
+    desc("repair", "Operator ownership repair"),
+    {
+      id: z.string(),
+      action: z.enum(["repoint", "restore_team", "reassign_team_owner"]),
+      reason: z.string(),
+      base_sha: z.string(),
+      owner: z.string().optional(),
+      team: z.string().optional(),
+      beneficiary: z.string().optional(),
+      if_match: z.string().optional(),
+      idempotency_key: z.string().optional(),
+      filesign: z.string().optional(),
+    },
+    async (input) => {
+      try {
+        const { filesign, ...repairBody } = input;
+        const out = service.repair(actor, {
+          ...repairBody,
+          filesign,
+          signingRequest: filesign
+            ? canonicalRequest("repair", repairBody)
+            : undefined,
+        });
+        return ok({
+          tip: out.sha,
+          piece: publicPiece(out.doc),
+          warnings: out.warnings,
+        });
+      } catch (e) {
+        return toolError(e);
+      }
+    },
+  );
+
+  server.tool(
     "filesign_verify",
     desc("filesign_verify", "Dry-run signature check"),
     {
@@ -944,6 +985,7 @@ async function main() {
         "patch",
         "event",
         "transact",
+        "repair",
       ]),
       body: z.record(z.string(), z.unknown()),
       // Optional: omit for unsigned dry-run (canonical_request + hash).

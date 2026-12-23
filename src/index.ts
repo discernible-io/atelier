@@ -82,12 +82,17 @@ async function main(): Promise<void> {
     });
   }
   const watches = new WatchStore(path.join(cfg.dataRoot, "watches"));
+  const repairActors = cfg.repairActors
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const service = new AtelierService(store, {
     requireBaseSha: cfg.requireBaseSha,
     auth,
     allowMissingTeamBootstrap: false,
     idempotencyDir: cfg.idempotencyDir,
     watches,
+    ...(repairActors.length ? { repairActors } : {}),
   });
 
   if (auth.users.length === 0) {

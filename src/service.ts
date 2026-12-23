@@ -112,6 +112,11 @@ type ServiceOptions = {
   idempotencyDir?: string;
   /** Optional feed watches — beneficiary auto-subscribe on register / complete. */
   watches?: WatchStore;
+  /**
+   * Actors allowed to POST /v1/ops/repair. Default: `admin` when that actor
+   * is allowlisted; override with ATELIER_REPAIR_ACTORS.
+   */
+  repairActors?: string[];
 };
 
 type CreateWorkInput = {
@@ -809,7 +814,7 @@ export class AtelierService {
     if (!op) {
       throw new GateError(
         "invalid_signature",
-        "op required (create_work|create_team|claim|patch|event|transact)",
+        "op required (create_work|create_team|claim|patch|event|transact|repair)",
         400,
       );
     }
@@ -1334,7 +1339,7 @@ export class AtelierService {
               : members;
           assertCanAct(actor, current, "edit_beneficiary_unowned", allow);
         } else {
-          assertCanAct(actor, current, "edit");
+          this.assertCanEditPiece(actor, current, f);
         }
         this.assertOwnerPrincipal(f.owner);
         const nextApproved =
@@ -1432,7 +1437,7 @@ export class AtelierService {
             fm.team === "atelier",
           );
         } else {
-          assertCanAct(actor, current, "event_owner");
+          this.assertCanFireOwnerEvent(actor, current, eventType);
         }
         assertWorkEventTransition(eventType as FireableEventType, fm);
         fm = { ...fm, rodit_id: this.stableRoditId(fm) };
@@ -1457,16 +1462,18 @@ export class AtelierService {
           fm.status = "Open";
           fm.close_reason = null;
         } else if (eventType === "duplicate") {
-          if (!step.duplicate_of) {
+          const duplicateOf = step.duplicate_of || fm.duplicate_of || "";
+          if (!duplicateOf) {
             throw new GateError(
               "duplicate_of_required",
               "duplicate requires duplicate_of id",
             );
           }
+          step.duplicate_of = duplicateOf;
           // Reciprocal link on the TARGET — resolved from EVOLVING state so
           // a bundle that already touched the target folds the link into the
           // same final render (never a second change for the same path).
-          const tEvo = ensureDoc(step.duplicate_of);
+          const tEvo = ensureDoc(duplicateOf);
           const tDoc: AtelierPiece = {
             path: tEvo.path,
             frontmatter: tEvo.fm,
@@ -1483,8 +1490,8 @@ export class AtelierService {
           }
           fm.status = "Closed";
           fm.close_reason = "Duplicated";
-          fm.duplicate_of = step.duplicate_of;
-          ev.duplicate_of = step.duplicate_of;
+          fm.duplicate_of = duplicateOf;
+          ev.duplicate_of = duplicateOf;
         }
         fm = { ...fm, events: [...fm.events, ev] };
         applied.push(`event:${eventType}${suffix}`);
@@ -1973,6 +1980,84 @@ export class AtelierService {
     return this.listAll().find(
       (d) => d.frontmatter.kind === "team" && d.frontmatter.id === teamId,
     );
+  }
+
+  /** Roster of a team piece. System team `atelier` stays owner-gated. */
+  private teamPieceMembers(doc: AtelierPiece): string[] {
+    if (doc.frontmatter.kind !== "team") return [];
+    if (doc.frontmatter.id === SYSTEM_TEAM_ID) return [];
+    return parseMembers(doc.body.links);
+  }
+
+  private repairActorSet(): Set<string> {
+    if (this.opts.repairActors) return new Set(this.opts.repairActors);
+    const users = this.opts.auth?.users ?? [];
+    return new Set(users.includes("admin") ? ["admin"] : []);
+  }
+
+  private assertRepairActor(actor: string): void {
+    if (this.repairActorSet().has(actor)) return;
+    throw new GateError(
+      "forbidden",
+      "only repair operators may POST /v1/ops/repair (ATELIER_REPAIR_ACTORS; default admin)",
+      403,
+    );
+  }
+
+  private teamContentOnlyPatch(
+    input: Partial<PatchWorkInput> & Partial<CreateWorkInput>,
+  ): boolean {
+    return (
+      input.owner === undefined &&
+      input.due_date === undefined &&
+      input.time === undefined &&
+      input.scope === undefined &&
+      input.team === undefined &&
+      input.approved_by === undefined &&
+      input.inspired_by === undefined &&
+      input.beneficiary === undefined
+    );
+  }
+
+  private assertCanEditPiece(
+    actor: string,
+    doc: AtelierPiece,
+    input: Partial<PatchWorkInput> & Partial<CreateWorkInput>,
+  ): void {
+    if (
+      doc.frontmatter.kind === "team" &&
+      actor !== doc.frontmatter.owner &&
+      this.teamContentOnlyPatch(input)
+    ) {
+      assertCanAct(actor, doc, "edit_team_content", this.teamPieceMembers(doc));
+      return;
+    }
+    assertCanAct(actor, doc, "edit");
+  }
+
+  private assertCanFireOwnerEvent(
+    actor: string,
+    doc: AtelierPiece,
+    eventType: string,
+  ): void {
+    if (
+      doc.frontmatter.kind === "team" &&
+      (eventType === "complete" || eventType === "communicate")
+    ) {
+      assertCanAct(actor, doc, "event_team_reseal", this.teamPieceMembers(doc));
+      return;
+    }
+    assertCanAct(actor, doc, "event_owner");
+  }
+
+  private lastTeamMarkdown(id: string): string | null {
+    const rel = `teams/${id}.md`;
+    const hist = this.store.pathHistory(rel, 200);
+    for (const row of hist) {
+      const raw = this.store.showFile(row.sha, rel);
+      if (raw?.trim()) return raw;
+    }
+    return null;
   }
 
   private assertTeamExists(teamId: string): void {
@@ -2723,7 +2808,7 @@ export class AtelierService {
                 : members;
             assertCanAct(actor, doc, "edit_beneficiary_unowned", allow);
           } else {
-            assertCanAct(actor, doc, "edit");
+            this.assertCanEditPiece(actor, doc, input);
           }
         }
 
@@ -3002,7 +3087,7 @@ export class AtelierService {
           doc.frontmatter.team === "atelier",
         );
       } else {
-        assertCanAct(actor, doc, "event_owner");
+        this.assertCanFireOwnerEvent(actor, doc, eventType);
       }
       assertWorkEventTransition(eventType, doc.frontmatter);
 
@@ -3028,20 +3113,22 @@ export class AtelierService {
           fm.status = "Closed";
           fm.close_reason = "Abandoned";
           break;
-        case "duplicate":
-          if (!duplicate_of) {
+        case "duplicate": {
+          const duplicateOf =
+            duplicate_of || doc.frontmatter.duplicate_of || "";
+          if (!duplicateOf) {
             throw new GateError(
               "duplicate_of_required",
               "duplicate requires duplicate_of id",
             );
           }
-          this.get(duplicate_of);
+          this.get(duplicateOf);
           fm.status = "Closed";
           fm.close_reason = "Duplicated";
-          fm.duplicate_of = duplicate_of;
-          ev.duplicate_of = duplicate_of;
+          fm.duplicate_of = duplicateOf;
+          ev.duplicate_of = duplicateOf;
           {
-            const target = this.get(duplicate_of);
+            const target = this.get(duplicateOf);
             if (this.reciprocalAppend(actor, target)) {
               changes.push({
                 path: target.path,
@@ -3050,6 +3137,7 @@ export class AtelierService {
             }
           }
           break;
+        }
         case "communicate":
           fm.status = "Closed";
           fm.close_reason = "Authoritative";
@@ -3098,6 +3186,234 @@ export class AtelierService {
       warnings: this.pieceWarnings(updated),
     };
     this.idempotencySet(actor, idempotency_key, sha, result, idemRequest);
+    return result;
+  }
+
+  /**
+   * Operator ownership repair (4.2.0). Restores the 1.6.0 breakglass hole as
+   * a gated route: repoint work off a missing team, restore a tombstoned
+   * team id, or reassign a team-piece owner that no login can act as.
+   */
+  repair(
+    actor: string,
+    input: {
+      id: string;
+      action: string;
+      owner?: string;
+      team?: string;
+      beneficiary?: string;
+      reason?: string;
+      base_sha: string;
+      if_match?: string;
+      idempotency_key?: string;
+      filesign?: unknown;
+      signingRequest?: string;
+      signingRoditId?: string;
+    },
+  ): { doc: AtelierPiece; sha: string; warnings: string[] } {
+    const idemRequest = idempotencyFingerprint(input);
+    const cached = this.idempotencyReplay<ReturnType<AtelierService["repair"]>>(
+      actor,
+      input.idempotency_key,
+      idemRequest,
+    );
+    if (cached) return cached;
+
+    const shaIn = this.requireBaseSha(input.base_sha);
+    this.assertActors(actor);
+    this.assertRepairActor(actor);
+    const action = String(input.action || "");
+    const reason = String(input.reason || "").trim();
+    if (!reason) {
+      throw new GateError(
+        "invalid_field",
+        "repair requires a non-empty reason",
+        400,
+      );
+    }
+    if (
+      action !== "repoint" &&
+      action !== "restore_team" &&
+      action !== "reassign_team_owner"
+    ) {
+      throw new GateError(
+        "invalid_field",
+        "repair action must be repoint | restore_team | reassign_team_owner",
+        400,
+      );
+    }
+
+    const { sha, result: repairOut } = this.commitViaLock(shaIn, actor, () => {
+      if (action === "restore_team") {
+        try {
+          this.get(input.id);
+          throw new GateError(
+            "invalid_piece",
+            `team ${input.id} already exists — restore_team is only for a missing id`,
+            400,
+          );
+        } catch (e) {
+          if (!(e instanceof GateError) || e.code !== "not_found") throw e;
+        }
+        const raw = this.lastTeamMarkdown(input.id);
+        if (!raw) {
+          throw new GateError(
+            "not_found",
+            `no historical teams/${input.id}.md to restore`,
+            404,
+          );
+        }
+        const parsed = parsePiece(`teams/${input.id}.md`, raw);
+        if (
+          parsed.frontmatter.kind !== "team" ||
+          parsed.frontmatter.id !== input.id
+        ) {
+          throw new GateError(
+            "invalid_piece",
+            `historical teams/${input.id}.md is not a matching team piece`,
+            400,
+          );
+        }
+        const repaired = this.repairOrphanedTeamOwner(parsed.frontmatter);
+        const fm = this.recordEvent(repaired.fm, "patch", actor, {
+          fm: parsed.frontmatter,
+          body: parsed.body,
+        });
+        this.assertRenderable(fm, parsed.body);
+        const trailer = this.filesignTrailer(
+          actor,
+          input.filesign,
+          input.signingRequest,
+          shaIn,
+          input.signingRoditId,
+          { op: "repair" },
+        );
+        return {
+          changes: [
+            { path: parsed.path, content: renderPiece(fm, parsed.body) },
+          ],
+          message: `repair restore_team ${input.id}: ${reason}`,
+          trailer,
+          result: { doc: parsed },
+        };
+      }
+
+      const doc = this.get(input.id);
+      this.checkContentFreshness(doc, input.if_match);
+
+      if (action === "reassign_team_owner") {
+        if (doc.frontmatter.kind !== "team") {
+          throw new GateError(
+            "invalid_piece",
+            "reassign_team_owner applies only to kind:team pieces",
+            400,
+          );
+        }
+        const nextOwner = String(input.owner || "").trim();
+        if (!nextOwner) {
+          throw new GateError(
+            "invalid_field",
+            "reassign_team_owner requires owner",
+            400,
+          );
+        }
+        this.assertOwnerPrincipal(nextOwner);
+        const fm = this.recordEvent(
+          {
+            ...doc.frontmatter,
+            owner: nextOwner,
+            beneficiary:
+              input.beneficiary !== undefined
+                ? input.beneficiary
+                : doc.frontmatter.beneficiary || nextOwner,
+          },
+          "patch",
+          actor,
+          { fm: doc.frontmatter, body: doc.body },
+        );
+        assertAntiZombie(fm);
+        this.assertRenderable(fm, doc.body);
+        const trailer = this.filesignTrailer(
+          actor,
+          input.filesign,
+          input.signingRequest,
+          shaIn,
+          input.signingRoditId,
+          { op: "repair" },
+        );
+        return {
+          changes: [{ path: doc.path, content: renderPiece(fm, doc.body) }],
+          message: `repair reassign_team_owner ${input.id}: ${reason}`,
+          trailer,
+          result: { doc },
+        };
+      }
+
+      // repoint
+      if (doc.frontmatter.kind !== "work") {
+        throw new GateError(
+          "invalid_piece",
+          "repoint applies only to kind:work pieces",
+          400,
+        );
+      }
+      if (input.team === undefined && input.owner === undefined) {
+        throw new GateError(
+          "invalid_field",
+          "repoint requires team and/or owner",
+          400,
+        );
+      }
+      const nextTeam =
+        input.team !== undefined ? input.team : doc.frontmatter.team;
+      if (input.team !== undefined) this.assertTeamExists(nextTeam);
+      const nextOwner =
+        input.owner !== undefined ? input.owner : doc.frontmatter.owner;
+      if (nextOwner) this.assertOwnerPrincipal(nextOwner);
+      let nextBeneficiary =
+        input.beneficiary !== undefined
+          ? input.beneficiary
+          : doc.frontmatter.beneficiary;
+      if (nextOwner && !nextBeneficiary) nextBeneficiary = nextOwner;
+      const fm = this.recordEvent(
+        {
+          ...doc.frontmatter,
+          team: nextTeam,
+          owner: nextOwner,
+          beneficiary: nextBeneficiary,
+        },
+        "patch",
+        actor,
+        { fm: doc.frontmatter, body: doc.body },
+      );
+      assertWorkRequiredFields(fm);
+      assertAntiZombie(fm);
+      this.assertRenderable(fm, doc.body);
+      const trailer = this.filesignTrailer(
+        actor,
+        input.filesign,
+        input.signingRequest,
+        shaIn,
+        input.signingRoditId,
+        { op: "repair" },
+      );
+      return {
+        changes: [{ path: doc.path, content: renderPiece(fm, doc.body) }],
+        message: `repair repoint ${input.id}: ${reason}`,
+        trailer,
+        result: { doc },
+      };
+    });
+    const updated = parsePiece(
+      repairOut.doc.path,
+      this.readRequired(repairOut.doc.path),
+    );
+    const result = {
+      doc: updated,
+      sha,
+      warnings: this.pieceWarnings(updated),
+    };
+    this.idempotencySet(actor, input.idempotency_key, sha, result, idemRequest);
     return result;
   }
 
@@ -3538,6 +3854,8 @@ export function publicListPiece(
     summary: doc.body.summary,
     success_criteria: doc.body.successCriteria,
     links: doc.body.links,
+    notes_bytes: Buffer.byteLength(doc.body.notes, "utf8"),
+    notes_sha256: sha256Hex(doc.body.notes),
     ...(include.notes ? { notes: doc.body.notes } : {}),
   };
 }

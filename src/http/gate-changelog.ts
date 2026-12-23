@@ -15,6 +15,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.2.0": [
+    "Operator repair: POST /v1/ops/repair (MCP repair) with action repoint | restore_team | reassign_team_owner. Callers in ATELIER_REPAIR_ACTORS (default admin). Team pieces are not claimed; NOT_OWNER no longer promises team-piece claim.",
+    "Team-member symmetry: owning-team members may PATCH team content and complete/communicate a team piece (system team atelier stays owner-gated for those). unsatisfactory member challenge unchanged.",
+    "List rows always carry notes_bytes and notes_sha256 (stub detection without include=notes). PATCH allowlist is route-specific: name/duplicate_of/peer_card on PATCH → 400. Duplicate event uses payload duplicate_of or the piece field.",
+  ],
   "4.1.0": [
     "BREAKING: retired GET /v1/history — history lives only at GET /v1/pieces/{id}/history. MCP history requires id (path addressing dropped).",
     "BREAKING: retired GET /v1/proposals and POST /v1/proposals/promote, plus MCP list_proposals and promote_proposal. Pre-receive accepts only main/master with the gate push token; refs/heads/agent/<actor>/* are denied.",

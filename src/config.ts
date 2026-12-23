@@ -42,6 +42,8 @@ export type AtelierConfig = {
   lokiTlsSkipVerify: boolean;
   /** When true, mutating routes require a non-empty base_sha. */
   requireBaseSha: boolean;
+  /** Comma-separated actors allowed to POST /v1/ops/repair. Empty → admin if allowlisted. */
+  repairActors: string;
   /** Boot-time full-depth feed health walk (default true; slow-boot opt-out). */
   bootDeepHealth: boolean;
   gitBackend: GitBackendKind;
@@ -295,6 +297,7 @@ export function loadConfig(
       reader.get("ATELIER_REQUIRE_BASE_SHA", requireDefault ? "true" : "false"),
       requireDefault,
     ),
+    repairActors: asString(reader.get("ATELIER_REPAIR_ACTORS", "")),
     bootDeepHealth: truthy(
       reader.get("ATELIER_BOOT_DEEP_HEALTH", "true"),
       true,
