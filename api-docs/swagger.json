@@ -98,7 +98,7 @@
       {
         "name": "watch",
         "http": "PUT /v1/feed/watches",
-        "description": "Set feed watches: pieces[]/teams[]/prefixes[] (unwatch = omit id); optional prune_closed drops Closed pieces from pieces[]; push.webhook_url (+ rotate_push_secret → push_secret + push_secret_whsec; push.mode persists). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0"
+        "description": "Set feed watches: pieces[]/teams[]/prefixes[] (unwatch = omit id); optional prune_closed drops Closed pieces from pieces[]; push_webhook_url / push_mode (HTTP PUT body nests them as push: { webhook_url, mode }; rotate_push_secret → push_secret + push_secret_whsec). Federated URL may also resolve from peer-card/passport. actors[]/mutes[] removed 1.6.0"
       },
       {
         "name": "attestations",
@@ -108,7 +108,7 @@
       {
         "name": "repair",
         "http": "POST /v1/ops/repair",
-        "description": "Operator ownership repair (ATELIER_REPAIR_ACTORS; default admin). action=repoint|restore_team|reassign_team_owner; requires reason + base_sha. Team pieces are not claimed — use reassign_team_owner when owner is atelier or a dead principal"
+        "description": "Operator ownership repair (ATELIER_REPAIR_ACTORS; default admin). action=repoint|restore_team|reassign_team_owner; requires reason + base_sha (optional if_match; signable via filesign — canonical op repair). Team pieces are not claimed — use reassign_team_owner when owner is atelier or a dead principal"
       },
       {
         "name": "filesign_verify",

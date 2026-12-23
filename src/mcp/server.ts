@@ -708,7 +708,9 @@ async function main() {
                     links: f.links as string | undefined,
                     id: f.id as string | undefined,
                     peer_card: f.peer_card as boolean | undefined,
-                    replace_peer_card: f.replace_peer_card as boolean | undefined,
+                    replace_peer_card: f.replace_peer_card as
+                      | boolean
+                      | undefined,
                   },
                 }
               : {};
