@@ -202,13 +202,24 @@ export function parseListPiecesQuery(
   const scope = firstString(raw.scope);
   if (scope !== undefined) q.scope = scope;
 
-  // Accept boolean (MCP) or string (HTTP query).
+  // Accept boolean (MCP) or string (HTTP query). Strict enum (swagger
+  // declares true|false|1|0): anything else → 400 INVALID_FIELD. Garbage
+  // values used to silently coerce to `false` and flip the filter
+  // (F11, quilt-wired-stool).
   if ("peer_card" in raw) {
     const pc = raw.peer_card;
-    if (typeof pc === "boolean") q.peer_card = pc;
-    else {
+    if (typeof pc === "boolean") {
+      q.peer_card = pc;
+    } else {
       const s = firstString(pc);
-      if (s !== undefined) q.peer_card = s === "true" || s === "1";
+      if (s === "true" || s === "1") q.peer_card = true;
+      else if (s === "false" || s === "0") q.peer_card = false;
+      else if (s !== undefined)
+        throw new GateError(
+          "invalid_field",
+          `peer_card must be true|false (1/0 accepted) — to find an actor's card use peer_card=true&owner=<actor>, or read the card by id (GET /v1/pieces/{actor}-{word}-{word}); got ${JSON.stringify(s)}`,
+          400,
+        );
     }
   }
 

@@ -227,6 +227,42 @@ test("peer_card filter", () => {
   assert.deepEqual(parseListPiecesQuery({ peer_card: "0" }), {
     peer_card: false,
   });
+  assert.deepEqual(parseListPiecesQuery({ peer_card: "1" }), {
+    peer_card: true,
+  });
+  assert.deepEqual(parseListPiecesQuery({ peer_card: "false" }), {
+    peer_card: false,
+  });
+  assert.deepEqual(parseListPiecesQuery({ peer_card: true }), {
+    peer_card: true,
+  });
+  // F11 (quilt-wired-stool): garbage values used to silently coerce to
+  // `false` and flip the filter — now a strict 400 naming the remedy.
+  assert.throws(
+    () => parseListPiecesQuery({ peer_card: "zzz-nonexistent-token" }),
+    (e: unknown) =>
+      e instanceof GateError &&
+      e.code === "invalid_field" &&
+      /peer_card must be true\|false/.test(e.message) &&
+      /peer_card=true&owner=/.test(e.message),
+  );
+  assert.throws(
+    () => parseListPiecesQuery({ peer_card: "bdshbmlhsdbh" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_field",
+  );
+  assert.throws(
+    () => parseListPiecesQuery({ peer_card: "" }),
+    (e: unknown) => e instanceof GateError && e.code === "invalid_field",
+  );
+  // Documented composition: a specific actor's card.
+  assert.deepEqual(
+    filterAndSortPieces(withCards, {
+      peer_card: true,
+      owner: "alice",
+      sort: "id",
+    }).map((d) => d.frontmatter.id),
+    ["alice-plum-ocean"],
+  );
 });
 
 test("owner_set / due_date_set parse", () => {
