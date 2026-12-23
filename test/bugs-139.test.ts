@@ -211,7 +211,7 @@ test("B2c: if_match rejects writes against a stale piece revision", () => {
   assert.equal(ok.doc.body.summary, "safe write");
 });
 
-test("B3: /v1/history path entries carry the commit actor", () => {
+test("B3: piece history commits carry the commit actor", () => {
   freshRoot();
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");

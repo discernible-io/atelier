@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.0.15",
+    "version": "4.1.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -12,8 +12,8 @@
       },
       {
         "name": "openapi",
-        "http": "GET /api-docs/swagger.json",
-        "description": "OpenAPI 3 contract (same as /v1/openapi.json)"
+        "http": "GET /v1/openapi.json",
+        "description": "OpenAPI 3 contract"
       },
       {
         "name": "tip",
@@ -37,8 +37,8 @@
       },
       {
         "name": "history",
-        "http": "GET /v1/history",
-        "description": "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package"
+        "http": "GET /v1/pieces/{id}/history",
+        "description": "Bounded git history by piece id; before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package"
       },
       {
         "name": "workflow_drift",
@@ -74,16 +74,6 @@
         "name": "event",
         "http": "POST /v1/work/{id}/events/{type}",
         "description": "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id)"
-      },
-      {
-        "name": "list_proposals",
-        "http": "GET /v1/proposals",
-        "description": "List own agent proposal refs (defaults to caller; cross-actor listing is forbidden)"
-      },
-      {
-        "name": "promote_proposal",
-        "http": "POST /v1/proposals/promote",
-        "description": "Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden)"
       },
       {
         "name": "batch",
@@ -124,8 +114,7 @@
     "x-httpOnlyOps": ["POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
-      "alias": "/api/skill.md",
-      "version": "4.0.15",
+      "version": "4.1.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -513,21 +502,6 @@
               "type": "string"
             },
             "description": "Fields you sent that the gate did not understand and DID NOT apply — never silently dropped (batch rejects these outright with 400 INVALID_FIELD)"
-          }
-        }
-      },
-      "PromoteProposalRequest": {
-        "type": "object",
-        "required": ["ref", "base_sha"],
-        "properties": {
-          "ref": {
-            "type": "string"
-          },
-          "base_sha": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
           }
         }
       },
@@ -971,20 +945,7 @@
       "get": {
         "security": [],
         "x-access-level": "public",
-        "summary": "This OpenAPI document (same as api-docs/swagger.json)",
-        "responses": {
-          "200": {
-            "description": "openapi"
-          }
-        },
-        "x-mcp-tool": "openapi"
-      }
-    },
-    "/api-docs/swagger.json": {
-      "get": {
-        "security": [],
-        "x-access-level": "public",
-        "summary": "OpenAPI contract (peer api-docs/swagger.json layout)",
+        "summary": "This OpenAPI document",
         "responses": {
           "200": {
             "description": "openapi"
@@ -998,26 +959,6 @@
         "security": [],
         "x-access-level": "public",
         "summary": "Federated-peer agent skill (idclawserver-style markdown playbook)",
-        "responses": {
-          "200": {
-            "description": "text/markdown skill with YAML frontmatter",
-            "content": {
-              "text/markdown": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        },
-        "x-mcp-tool": "skill"
-      }
-    },
-    "/api/skill.md": {
-      "get": {
-        "security": [],
-        "x-access-level": "public",
-        "summary": "Alias of /skill.md",
         "responses": {
           "200": {
             "description": "text/markdown skill with YAML frontmatter",
@@ -1487,65 +1428,6 @@
             "schema": {
               "type": "integer",
               "default": 20
-            }
-          },
-          {
-            "name": "before",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Page-back cursor for commits[] only: commits strictly OLDER than this sha (exclusive). Does not filter events[]"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "history",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HistoryResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        },
-        "x-mcp-tool": "history",
-        "description": "Git + tip-frontmatter event history. before/next_before page commits[] only; events[] is the tip bounded tail (not cursorable). Commits carry actor + type + changed_fields + attested always; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package. Per-revision CONTENT via GET /v1/pieces/{id}?at=<sha>; diff via /diff?from&to."
-      }
-    },
-    "/v1/history": {
-      "get": {
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "x-access-level": "authenticated",
-        "summary": "History by path or id",
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer"
             }
           },
           {
@@ -2114,77 +1996,6 @@
           }
         },
         "x-mcp-tool": "event"
-      }
-    },
-    "/v1/proposals": {
-      "get": {
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "x-access-level": "authenticated",
-        "summary": "List own agent proposal refs",
-        "description": "Defaults to the authenticated actor's refs/heads/agent/<actor>/*. Query actor= must match the caller.",
-        "parameters": [
-          {
-            "name": "actor",
-            "in": "query",
-            "description": "Optional actor filter; defaults to caller. Cross-actor listing is forbidden.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "refs"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        },
-        "x-mcp-tool": "list_proposals"
-      }
-    },
-    "/v1/proposals/promote": {
-      "post": {
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "x-access-level": "authenticated",
-        "summary": "Gated merge of own refs/heads/agent/<actor>/* into main",
-        "description": "ref must be under refs/heads/agent/<caller>/*. Cross-actor promote is forbidden. Proposal trees may only add/modify work/**/*.md and teams/**/*.md; promoted frontmatter must be attributable to the caller.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromoteProposalRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "promoted"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        },
-        "x-mcp-tool": "promote_proposal"
       }
     },
     "/v1/batch": {

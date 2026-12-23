@@ -59,11 +59,11 @@ if (!toolsMatch || !httpOnlyMatch || !skillVersionMatch || infoVersionPatched) {
   if (!toolsMatch || !httpOnlyMatch) {
     swagger.info["x-mcpTools"] = catalogTools;
     swagger.info["x-httpOnlyOps"] = catalogHttpOnly;
+    const prevSkill = swagger.info["x-skill"] || {};
     swagger.info["x-skill"] = {
-      ...(swagger.info["x-skill"] || {}),
       path: "/skill.md",
-      alias: "/api/skill.md",
       version: SKILL_VERSION,
+      changelog: prevSkill.changelog || "/v1/skill/changelog",
       mirror: "atelier-skill/SKILL.md",
     };
     text = `${JSON.stringify(swagger, null, 2)}\n`;

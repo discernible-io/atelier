@@ -237,32 +237,21 @@ test("pre-receive policy blocks main without matching gate push token", () => {
   assert.equal(tagDenied.ok, false);
 });
 
-test("pre-receive allows agent proposal refs for actor", () => {
+test("pre-receive denies agent refs", () => {
   const updates = parsePreReceiveStdin(
     "0000000000000000000000000000000000000000 abc refs/heads/agent/alice/idea\n",
   );
-  const users = "alice,bob";
-  assert.equal(
-    evaluateReceiveBatch(updates, {
-      ATELIER_ACTOR: "alice",
-      ATELIER_USERS: users,
-    }).ok,
-    true,
-  );
-  assert.equal(
-    evaluateReceiveBatch(updates, {
-      ATELIER_ACTOR: "bob",
-      ATELIER_USERS: users,
-    }).ok,
-    false,
-  );
-  // Fail closed when actor or users unbound.
-  assert.equal(
-    evaluateReceiveBatch(updates, { ATELIER_USERS: users }).ok,
-    false,
-  );
-  assert.equal(
-    evaluateReceiveBatch(updates, { ATELIER_ACTOR: "alice" }).ok,
-    false,
-  );
+  const denied = evaluateReceiveBatch(updates, {
+    ATELIER_ACTOR: "alice",
+    ATELIER_USERS: "alice,bob",
+  });
+  assert.equal(denied.ok, false);
+  assert.match(denied.ok ? "" : denied.message, /only main via gate/);
+  // Matching gate token still does not authorize non-main refs.
+  const tokenDenied = evaluateReceiveBatch(updates, {
+    gateAllowToken: "tok-a",
+    ATELIER_GATE_PUSH_TOKEN: "tok-a",
+  });
+  assert.equal(tokenDenied.ok, false);
+  assert.match(tokenDenied.ok ? "" : tokenDenied.message, /only main via gate/);
 });

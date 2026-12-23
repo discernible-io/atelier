@@ -1,17 +1,13 @@
 /**
- * Shared push policy for bare-repo pre-receive hook and HTTP promote path.
+ * Shared push policy for the bare-repo pre-receive hook.
  *
  * Rules:
  * - Direct pushes to main/master are denied unless the one-time gate push
  *   token in atelier-gate.allow matches ATELIER_GATE_PUSH_TOKEN (env
  *   ATELIER_GATE is ignored; file presence alone is not enough).
- * - Agent pushes may only update refs/heads/agent/<actor>/* where <actor>
- *   matches a bound ATELIER_ACTOR (fail closed when unset).
- * - ATELIER_USERS allowlist is required and fail-closed when empty.
- * - Deletes of main are denied; foreign proposal deletes require bound actor.
- * - Non-markdown / disallowed paths in agent refs are enforced by the CLI
- *   via content-policy (not this pure policy module).
- * - A valid gate token never authorizes non-main refs (tags, other branches).
+ * - All other refs are denied, including tags and former agent proposal
+ *   branches. Writes go through the gate HTTP/MCP API.
+ * - A valid gate token never authorizes non-main refs.
  */
 
 type ReceiveUpdate = {
@@ -34,17 +30,7 @@ type PolicyEnv = {
   gateAllowToken?: string;
 };
 
-const ZERO = "0000000000000000000000000000000000000000";
-
 type PolicyVerdict = { ok: true } | { ok: false; message: string };
-
-function parseUsers(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
 
 function gateTokenMatches(env: PolicyEnv): boolean {
   const fileTok = (env.gateAllowToken || "").trim();
@@ -56,7 +42,7 @@ function evaluateReceiveUpdate(
   update: ReceiveUpdate,
   env: PolicyEnv,
 ): PolicyVerdict {
-  const { newSha, ref } = update;
+  const { ref } = update;
   const isAuthorizedGatePush = gateTokenMatches(env);
 
   if (ref === "refs/heads/main" || ref === "refs/heads/master") {
@@ -70,53 +56,9 @@ function evaluateReceiveUpdate(
     return { ok: true };
   }
 
-  const agentMatch = /^refs\/heads\/agent\/([^/]+)\/(.+)$/.exec(ref);
-  if (agentMatch) {
-    const refActor = agentMatch[1];
-    if (refActor.includes("-")) {
-      return {
-        ok: false,
-        message:
-          "atelier: actor names must not contain '-' (peer-card ids are {actor}-{word}-{word})",
-      };
-    }
-    if (!env.ATELIER_ACTOR) {
-      return {
-        ok: false,
-        message:
-          "atelier: ATELIER_ACTOR not bound to the pusher; agent ref rejected",
-      };
-    }
-    const users = parseUsers(env.ATELIER_USERS);
-    if (!users.length) {
-      return {
-        ok: false,
-        message:
-          "atelier: ATELIER_USERS allowlist missing or empty; agent ref rejected",
-      };
-    }
-    if (!users.includes(refActor)) {
-      return {
-        ok: false,
-        message: `atelier: actor ${refActor} not in ATELIER_USERS`,
-      };
-    }
-    if (env.ATELIER_ACTOR !== refActor) {
-      return {
-        ok: false,
-        message: `atelier: actor ${env.ATELIER_ACTOR} may only push refs/heads/agent/${env.ATELIER_ACTOR}/*`,
-      };
-    }
-    if (newSha === ZERO) {
-      // delete of own proposal ref (actor already matched)
-      return { ok: true };
-    }
-    return { ok: true };
-  }
-
   return {
     ok: false,
-    message: `atelier: ref ${ref} not allowed (only main via gate, or refs/heads/agent/<actor>/*)`,
+    message: `atelier: ref ${ref} not allowed (only main via gate)`,
   };
 }
 

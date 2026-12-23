@@ -5,8 +5,7 @@ import type { RepoStore } from "./types.js";
 /**
  * Forge backends use the same local bare+worktree writer; origin points at
  * GitHub/GitLab. The gate remains the sole writer to protected `main`.
- * Users/agents fetch-only from the forge; proposal refs land under
- * refs/heads/agent/<actor>/*.
+ * Users/agents fetch-only from the forge; all writes go through the gate.
  */
 export function createRepoStore(cfg: AtelierConfig): RepoStore {
   const base: GitStoreConfig = {

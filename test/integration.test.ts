@@ -450,35 +450,20 @@ test("workflow repair seeds system team and clears drift", async () => {
   assert.equal(work.json.piece.team, "atelier");
 });
 
-test("proposals list is scoped; cross-actor promote forbidden", async () => {
-  const mine = await api("GET", "/v1/proposals");
-  assert.equal(mine.status, 200);
-  assert.ok(Array.isArray(mine.json.refs));
-  assert.ok(
-    mine.json.refs.every((r: string) =>
-      r.startsWith("refs/heads/agent/alice/"),
-    ),
-  );
-
-  const foreign = await api("GET", "/v1/proposals?actor=bob");
-  assert.equal(foreign.status, 403);
-
-  const asBob = await api("GET", "/v1/proposals", undefined, {
-    authorization: "Bearer bob-dev-key",
-  });
-  assert.equal(asBob.status, 200);
-  assert.ok(
-    asBob.json.refs.every((r: string) => r.startsWith("refs/heads/agent/bob/")),
-  );
-
-  const tip = await api("GET", "/v1/tip");
-  const promote = await api("POST", "/v1/proposals/promote", {
-    ref: "refs/heads/agent/bob/nope",
-    base_sha: tip.json.sha,
-    message: "should fail",
-  });
-  assert.equal(promote.status, 403);
-  assert.equal(promote.json.error.code, "FORBIDDEN");
+test("retired 4.1.0 routes 404 with Bearer", async () => {
+  const retired = [
+    ["GET", "/v1/history"],
+    ["GET", "/v1/proposals"],
+    ["POST", "/v1/proposals/promote"],
+    ["GET", "/api-docs/swagger.json"],
+    ["GET", "/api/skill.md"],
+  ] as const;
+  for (const [method, p] of retired) {
+    const res = await api(method, p);
+    assert.equal(res.status, 404, `${method} ${p}`);
+  }
+  const hist = await api("GET", "/v1/pieces/WORKFLOW/history");
+  assert.equal(hist.status, 200);
 });
 
 test("team-scoped claim takeover and owner-gated edit", async () => {
@@ -589,12 +574,6 @@ test("health and openapi", async () => {
     undefined,
   );
 
-  const s = await fetch(`${base}/api-docs/swagger.json`);
-  assert.equal(s.status, 200);
-  const swagger = await s.json();
-  assert.equal(swagger.info.title, "atelier");
-  assert.deepEqual(swagger.paths["/health"], spec.paths["/health"]);
-
   const skill = await fetch(`${base}/skill.md`);
   assert.equal(skill.status, 200);
   assert.match(skill.headers.get("content-type") || "", /markdown/);
@@ -605,7 +584,12 @@ test("health and openapi", async () => {
   assert.match(md, /identyclaw_request/);
   assert.match(md, /does \*\*not\*\* inherit the home IdentyClaw/i);
 
-  const skillAlias = await fetch(`${base}/api/skill.md`);
-  assert.equal(skillAlias.status, 200);
-  assert.equal(await skillAlias.text(), md);
+  const swaggerAlias = await fetch(`${base}/api-docs/swagger.json`, {
+    headers: { authorization: `Bearer ${key}` },
+  });
+  assert.equal(swaggerAlias.status, 404);
+  const skillAlias = await fetch(`${base}/api/skill.md`, {
+    headers: { authorization: `Bearer ${key}` },
+  });
+  assert.equal(skillAlias.status, 404);
 });

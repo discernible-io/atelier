@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * OpenAPI contract — source of truth is api-docs/swagger.json (peer API layout).
- * Served at GET /v1/openapi.json (and /api-docs/swagger.json).
+ * OpenAPI contract — source of truth is api-docs/swagger.json.
+ * Served at GET /v1/openapi.json.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const swaggerPath = path.resolve(here, "../../api-docs/swagger.json");

@@ -4,7 +4,6 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ZERO_SHA, validateAgentTreeDelta } from "./content-policy.js";
 import {
   evaluateReceiveBatch,
   parsePreReceiveStdin,
@@ -55,18 +54,6 @@ const verdict = evaluateReceiveBatch(updates, {
 if (!verdict.ok) {
   process.stderr.write(`${verdict.message}\n`);
   process.exit(1);
-}
-
-// Content intake: agent refs may only carry allowlisted markdown paths.
-const dir = gitDir();
-for (const u of updates) {
-  if (!/^refs\/heads\/agent\//.test(u.ref)) continue;
-  if (!u.newSha || u.newSha === ZERO_SHA) continue;
-  const content = validateAgentTreeDelta(u.oldSha, u.newSha, { gitDir: dir });
-  if (!content.ok) {
-    process.stderr.write(`${content.message}\n`);
-    process.exit(1);
-  }
 }
 
 process.exit(0);

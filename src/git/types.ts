@@ -109,15 +109,6 @@ export interface RepoStore {
   installPreReceiveHook(cliAbsolutePath: string, runner?: string): void;
   /** Write bare-repo ATELIER_USERS allowlist file consumed by pre-receive. */
   writeUsersAllowlist(users: string[]): void;
-  /** Promote an agent proposal ref into main via fast-forward or merge commit. */
-  promoteProposal(
-    ref: string,
-    actor: string,
-    baseSha: string,
-    message: string,
-  ): string;
-  /** List refs under refs/heads/agent/ */
-  listProposalRefs(actorFilter?: string): string[];
   /**
    * Reconcile worktree drift (out-of-band changes): tombstone-commit
    * deletions, reset other drift to origin/main. Returns what it did.

@@ -18,8 +18,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   },
   {
     name: "openapi",
-    http: "GET /api-docs/swagger.json",
-    description: "OpenAPI 3 contract (same as /v1/openapi.json)",
+    http: "GET /v1/openapi.json",
+    description: "OpenAPI 3 contract",
   },
   {
     name: "tip",
@@ -46,9 +46,9 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   },
   {
     name: "history",
-    http: "GET /v1/history",
+    http: "GET /v1/pieces/{id}/history",
     description:
-      "Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package",
+      "Bounded git history by piece id; before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package",
   },
   {
     name: "workflow_drift",
@@ -89,18 +89,6 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     http: "POST /v1/work/{id}/events/{type}",
     description:
       "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id)",
-  },
-  {
-    name: "list_proposals",
-    http: "GET /v1/proposals",
-    description:
-      "List own agent proposal refs (defaults to caller; cross-actor listing is forbidden)",
-  },
-  {
-    name: "promote_proposal",
-    http: "POST /v1/proposals/promote",
-    description:
-      "Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden)",
   },
   {
     name: "batch",

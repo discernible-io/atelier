@@ -140,11 +140,6 @@ export function createApp(
     res.json(openApiSpec);
   });
 
-  // Peer layout: api-docs/swagger.json is the repo contract; also served over HTTP.
-  app.get("/api-docs/swagger.json", (_req, res) => {
-    res.json(openApiSpec);
-  });
-
   const sendSkill = (req: Request, res: Response) => {
     res.type("text/markdown; charset=utf-8").send(
       buildAtelierSkillMarkdown(req, {
@@ -155,7 +150,6 @@ export function createApp(
     );
   };
   app.get("/skill.md", sendSkill);
-  app.get("/api/skill.md", sendSkill);
 
   app.get("/v1/skill/changelog", (req, res) => {
     const history = Object.keys(SKILL_RELEASE_DELTAS).sort((a, b) =>
@@ -193,9 +187,7 @@ export function createApp(
   const publicPaths = new Set([
     "/health",
     "/v1/openapi.json",
-    "/api-docs/swagger.json",
     "/skill.md",
-    "/api/skill.md",
     "/v1/skill/changelog",
     "/api/login",
     "/api/login/timestamp",
@@ -457,28 +449,6 @@ export function createApp(
         ...hist,
         ...(before ? { before } : {}),
         // Pagination cursor: page back with before=<this> (absent = genesis).
-        ...(hist.commits.length >= limit
-          ? { next_before: hist.commits[hist.commits.length - 1].sha }
-          : {}),
-      });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.get("/v1/history", (req, res, next) => {
-    try {
-      const pathOrId = String(req.query.path || req.query.id || "");
-      if (!pathOrId) {
-        throw new GateError("invalid_piece", "path or id query required");
-      }
-      const limit = Math.max(1, Math.min(Number(req.query.limit || 20), 100));
-      const beforeQ = (req.query.before as string | undefined) || undefined;
-      const hist = service.history(pathOrId, limit, beforeQ);
-      res.json({
-        tip: service.tip(),
-        ...hist,
-        ...(beforeQ ? { before: beforeQ } : {}),
         ...(hist.commits.length >= limit
           ? { next_before: hist.commits[hist.commits.length - 1].sha }
           : {}),
@@ -1009,41 +979,6 @@ export function createApp(
         applied: out.applied,
         ...(out.dup_scan ? { dup_scan: out.dup_scan } : {}),
       });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.get("/v1/proposals", (req, res, next) => {
-    try {
-      const self = actorOf(req);
-      const requested = req.query.actor as string | undefined;
-      if (requested && requested !== self) {
-        throw new GateError(
-          "forbidden",
-          "cannot list another actor's proposals",
-          403,
-        );
-      }
-      const filter = requested || self;
-      res.json({
-        tip: service.tip(),
-        refs: service.listProposals(filter),
-      });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.post("/v1/proposals/promote", (req, res, next) => {
-    try {
-      const out = service.promoteProposal(
-        actorOf(req),
-        req.body.ref,
-        baseShaOf(req),
-        req.body.message,
-      );
-      res.json(out);
     } catch (e) {
       next(e);
     }

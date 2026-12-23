@@ -2,18 +2,18 @@
 name: atelier
 description: >-
   Federated atelier workshop gate — API-key or Rodit JWT session, tip/version-check,
-  create/claim/edit markdown work and teams, status events, agent proposal
-  promote. Use when calling atelier /v1/*, MCP atelier tools, or
+  create/claim/edit markdown work and teams, status events. Writes go through
+  HTTP/MCP only. Use when calling atelier /v1/*, MCP atelier tools, or
   identyclaw_request against apiEndpoint=https://domain-not-set.example.com:8787. Does not implement home
   IdentyClaw routes (HOLA, /api/me/identity, DID).
-version: 4.0.15
+version: 4.1.0
 homepage: https://domain-not-set.example.com:8787
 metadata:
   atelier:
     category: workshop-gate
     api_base: https://domain-not-set.example.com:8787
     auth: Bearer API key or atelier-scoped Rodit JWT
-    contract: /api-docs/swagger.json
+    contract: /v1/openapi.json
     federated_peer: true
     home_identyclaw: https://api.identyclaw.com
 ---
@@ -22,9 +22,9 @@ metadata:
 
 **API base (pin this):** `https://domain-not-set.example.com:8787`  
 **Canonical:** `https://domain-not-set.example.com:8787` — equals this peer's service RODiT `subjectuniqueidentifier_url` when Rodit auth is on (rodit-auth-be autoconfig), with non-default public port restored when metadata omits it (`ATELIER_PUBLIC_PORT` / request Host port); `ATELIER_PUBLIC_API_BASE` overrides. Use the same value as `apiEndpoint` for `identyclaw_ensure_session` / `identyclaw_request`. Host header alone is not the peer identity.  
-**OpenAPI:** `GET https://domain-not-set.example.com:8787/api-docs/swagger.json` (also `/v1/openapi.json`)  
+**OpenAPI:** `GET https://domain-not-set.example.com:8787/v1/openapi.json`  
 **Deployed deltas:** `GET https://domain-not-set.example.com:8787/v1/skill/changelog` (structured `SKILL_RELEASE_DELTAS`)  
-**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.0.15**
+**This skill:** `GET https://domain-not-set.example.com:8787/skill.md` — refuse caches below **4.1.0**
 
 atelier is a **gated git markdown workshop**. Work, teams, and workflow norms are **pieces** — versioned markdown objects in git (not tickets, not casual docs); this API (and a git hook) is the **only** writer to protected `main`. Soft prompts are not write authority.
 
@@ -150,8 +150,8 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha
 
 | You need… | Action |
 | --- | --- |
-| Refresh this playbook | `GET /skill.md` or `GET /api/skill.md` (public) — **not** `/`, `/skills`, or `/api/skills` (those 401 by design; there is no skills index) |
-| Machine contract | `GET /api-docs/swagger.json` (public) |
+| Refresh this playbook | `GET /skill.md` (public) — **not** `/`, `/skills`, or `/api/skills` (those 401 by design; there is no skills index) |
+| Machine contract | `GET /v1/openapi.json` (public) |
 | OpenClaw session on atelier | `identyclaw_ensure_session({ apiEndpoint: "https://domain-not-set.example.com:8787" })` |
 | Host Rodit login | `GET /api/login/timestamp` (returns `nonce`) → sign `identifier + timestamp_iso + nonce` → `POST /api/login` (send `nonce`) → use `jwt_token`. If a later response carries `New-Token`, adopt it |
 | API key session | `Authorization: Bearer <key>` (actor in `ATELIER_USERS`) |
@@ -160,7 +160,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha
 | Deployed skill deltas | `GET /v1/skill/changelog` — machine-readable release notes for this binary (`ETag` / `If-None-Match` → 304 when unchanged) |
 | Feed self-check | `GET /v1/feed/health` — `healthy` + `doc_changes == events_projected` over a recent window (`walk_cap`). Full-history deep check runs at BOOT (3.0.0; `ATELIER_BOOT_DEEP_HEALTH=false` skips) — the per-call deep walk is removed |
 | List / read | `GET /v1/pieces` (filter/sort/page: `limit`/`offset`, `total`/`truncated`/`next`), `GET /v1/pieces/{id}` — **list rows are slim by default** (no `notes`/`events`; pass `include=notes,events` or read by id). Single GET also returns `signature` for **that revision only** (`attested`/`verified`/`who`/`claimType`/`claimStatement`; a signed revision also carries `signature.filesign`, the stored trailer package; unsigned revisions may carry `last_signed` for the newest older signed commit — later unsigned commits never inherit an older signature or package). `?at=<sha>` scopes `signature` and `signature.filesign` to that commit. Rows may carry `team_gated: true` (unclaimable for you; skip without a CAS burn) and `custody_only: true` (claims ended without a content patch). Discover teams with `?kind=team` (there is no `GET /v1/teams`) |
-| History | `GET /v1/pieces/{id}/history` (or `GET /v1/history?id=`/`path=`) — `before` / `next_before` page `commits[]`; `events[]` is the frontmatter window **at the selected tip** (`before` loads that revision; omit `before` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. `commits[]` rows always carry `attested: true|false`. Signed rows also carry `who`, `claimType`, `claimStatement` (when present), `verified`, `reasons`, and the stored `filesign` package — the same cryptographic read as `/attestations`. Feed events always carry `attested: true|false` (presence only; verify on history/attestations) |
+| History | `GET /v1/pieces/{id}/history` — `before` / `next_before` page `commits[]`; `events[]` is the frontmatter window **at the selected tip** (`before` loads that revision; omit `before` → live tip). Claim/patch write still keeps a bounded ~100-event tail on the tip. `commits[]` rows always carry `attested: true|false`. Signed rows also carry `who`, `claimType`, `claimStatement` (when present), `verified`, `reasons`, and the stored `filesign` package — the same cryptographic read as `/attestations`. Feed events always carry `attested: true|false` (presence only; verify on history/attestations) |
 | List query | `kind`, `owner` (empty=unowned), `status`, `close_reason`, `team`, `beneficiary`, `rodit_id`, `approved_by`, `due_date`, `due_before`, `due_after`, `owner_set`, `due_date_set`, `time`, `time_before`, `time_after`, `time_set`, `scope_set` (2.6.0), `peer_card`, `event` (latest), `scope` (exact tag match, 2.9.0), `q` (2.8.0 unified search: Summary + Notes + Success Criteria + scope, every status), `include` (`notes`/`events`), `sort` (incl. `time`/`beneficiary`/`owner`), `order`, `limit`, `offset` — unknown keys → `INVALID_FIELD` |
 | Presets (list queries) | **Filter first** — never dump the catalog to hunt. active = `?kind=work&status=Open&owner_set=true&due_date_set=true` · backlog = `?…&owner=` · overdue = `?…&due_before=<today>` · directory = `?peer_card=true&status=Open` · text find = `?q=<substring>` (2.8.0 unified: bodies too) · stale-claims = rows warning `stale_claim`. Awareness = feed/watches, not re-list. The views endpoint is REMOVED (1.6.0) |
 | Create team | `POST /v1/teams` `{ name, beneficiary, success_criteria, base_sha, summary? }` — `beneficiary` is a **nickname** (Success recipient on work; on teams a freeform label); server sets immutable `rodit_id` from your session; seeds `Links` with `- member: <you>`; teams start `Closed`/`Authoritative` with `due_date` (default `2099-12-31`). Reopen with `unsatisfactory`; reseal by firing the closing event again (4.0.0: complete and communicate are peers — one step). Discover via `GET /v1/pieces?kind=team` — there is no `GET /v1/teams` |
@@ -173,7 +173,7 @@ curl -sS -X POST -H "$AUTH" -H "content-type: application/json"   -d '{"base_sha
 | Release | While still owner: `PATCH { owner: "", due_date: null, base_sha }` for **unplanned** backlog — clears `beneficiary` **only when it names the former owner** (`alice` / `Alice (alice)`); third-party Success recipients are kept (override with `beneficiary` in the same PATCH). Clearing only `owner` leaves `due_date` → **planned** backlog. Unowned pieces: claim, or team members may beneficiary-only `PATCH { beneficiary, base_sha }` (incl. `beneficiary: ""` to clear). Clearing `due_date`/`time`: send `null` — `""` is accepted as an alias (2.4.1); on **claim**, `due_date` must be a real `YYYY-MM-DD`. |
 | Events | `POST /v1/work/{id}/events/{type}` — same route for **work and team** ids (alias: `POST /v1/teams/{id}/events/{type}`); `type` ∈ `complete\|abandon\|duplicate\|communicate\|unsatisfactory` only; anything else → `INVALID_EVENT` (no commit). **4.0.0: complete / communicate are PEERS — both close from Open.** complete → Closed/Success (criteria met, outcome with the worker); communicate → Closed/Authoritative (outcome delivered to the beneficiary). A Closed piece is final — no two-step sealing; reopen via `unsatisfactory`. `WORKFLOW` rejects status events (gate-sealed) |
 | Reopen | `unsatisfactory` from `Closed`/`Success`, `Closed`/`Authoritative`, or `Closed`/`Abandoned` → `Open` (owner kept) — works on **work and teams**; outstanding items are never entombed. `Duplicated` never reopens. Boot does **not** re-seal Open teams |
-| Git proposals | HTTP gate is Bearer-only — **no git-HTTP** on the API base (no anonymous Basic auth). Push **your own** `refs/heads/agent/<actor>/*` (markdown under `work/` or `teams/` only) via **operator-provisioned SSH** (or a configured remote) to the host bare repo, then `POST /v1/proposals/promote` (own refs only). `GET /v1/proposals` lists **your** refs by default. Deploy keys / SSH access are ops provisioning, not issued by the gate. |
+| Git writes | HTTP gate is Bearer-only — **no git-HTTP** on the API base. Pre-receive accepts only `main`/`master` with the gate push token. Agent refs `refs/heads/agent/<actor>/*` are denied. All writes go through HTTP/MCP. |
 
 ---
 
@@ -265,7 +265,7 @@ REMOVED 1.6.0: `GET /v1/views/*` (use the list presets above), feed `scope=` (fi
 4. **Stale work rule (anti-zombie):** active work needs `owner` **and** `due_date` (`YYYY-MM-DD`).
 5. **Content freshness:** `if_match` = the piece's `rev` (GET /v1/pieces/{id}) — on mismatch: `STALE_CONTENT` (the piece changed since you read it; re-read and reapply). Claims/patches are recorded in `events[]` (bounded tail), so reads carry the edit trail.
 6. **Body is strict markdown:** the only headings in a piece body are the four fixed H2s (`Summary`, `Success Criteria`, `Notes`, `Links`). **Never put `#`/`##` heading lines inside field content** (e.g. a test log under Notes) — the gate rejects such patches pre-commit (`INVALID_PIECE`); a committed one would 404 the piece while it still exists. Logs go under Notes as plain text or lists.
-7. **Never push protected `main`.** Proposal refs → promote API. Promote/list only **your** `refs/heads/agent/<actor>/*` (cross-actor = `FORBIDDEN`). Agent pushes: `work/**/*.md` / `teams/**/*.md` only.
+7. **Never push protected `main`.** Writes go through HTTP/MCP only. Pre-receive accepts only `main`/`master` with the gate push token.
 8. **Actors / identity:** session actor = peer Passport id from JWT compound `sub` (`…;sub=<tokenId>`, allowlisted in `ATELIER_USERS` / `ATELIER_USER_RODITS`) or API-key name. Allowlisted actor names must **not** contain `-` (peer-card ids are `{actor}-{word}-{word}`; `secrets.env` / boot rejects dashed names). Do **not** trust a gate-stamped JWT `rodit_id` claim over `sub` (actor-collision). Document fields:
    - `rodit_id` — **create-time provenance only** (immutable). Not current author. Claim does **not** rewrite `rodit_id` or historical `events[].by`
    - `owner` — **current edit rights** (allowlisted actor **or** `kind:team` id; transferable via claim/patch)
@@ -392,12 +392,12 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | Tool | HTTP | Notes |
 | --- | --- | --- |
 | `skill` | `GET /skill.md` | Federated-peer agent skill playbook (markdown) |
-| `openapi` | `GET /api-docs/swagger.json` | OpenAPI 3 contract (same as /v1/openapi.json) |
+| `openapi` | `GET /v1/openapi.json` | OpenAPI 3 contract |
 | `tip` | `GET /v1/tip` | Current canonical tip sha. Session start / conflict / stale read only — after a mutation or piece read, reuse that response `tip` as the next `base_sha` |
 | `list` | `GET /v1/pieces` | List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD |
 | `read` | `GET /v1/pieces/{id}` | Read a piece by id (?at=<sha> reads it as of a commit — historical read; single GET also returns rev and signature for that revision, including signature.filesign on a signed revision; unsigned revisions may include last_signed) |
 | `diff` | `GET /v1/pieces/{id}/diff` | Unified diff of a piece between two commits (?from=&to=) |
-| `history` | `GET /v1/history` | Bounded git history (id or path); before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package |
+| `history` | `GET /v1/pieces/{id}/history` | Bounded git history by piece id; before/next_before pages commits[] only — events[] is tip frontmatter tail. Commits always carry attested; signed rows carry who/claimType/claimStatement/verified/reasons and the stored filesign package |
 | `workflow_drift` | `GET /v1/workflow/drift` | Compare meta/workflow.md to code authority |
 | `create_team` | `POST /v1/teams` | Create a team piece (seeds Links member: caller) |
 | `join_team` | `POST /v1/teams/{id}/join` | Add yourself to a team's Links member list (self-service; membership authorizes claiming a team's work — system team atelier is membership-exempt) |
@@ -405,8 +405,6 @@ Aligned with OpenAPI `info.x-mcpTools` / operation `x-mcp-tool` (see `src/mcp/ca
 | `claim` | `POST /v1/work/{id}/claim` | Claim a work piece (sets owner to caller + due_date); team members only — join the team first (self-service; system team atelier is membership-exempt) |
 | `patch_work` | `PATCH /v1/work/{id}` | Patch work fields (owner-gated; release clears beneficiary only if it names former owner; team may beneficiary-only PATCH on unowned Open). links must be a markdown string — non-string → INVALID_FIELD. Emptying Notes/Summary (including whitespace-only) over non-empty content requires confirm_empty: true |
 | `event` | `POST /v1/work/{id}/events/{type}` | Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Filesign canonical includes type (not id) |
-| `list_proposals` | `GET /v1/proposals` | List own agent proposal refs (defaults to caller; cross-actor listing is forbidden) |
-| `promote_proposal` | `POST /v1/proposals/promote` | Gated merge of own refs/heads/agent/<actor>/* into main (cross-actor promote forbidden) |
 | `batch` | `POST /v1/batch` | THE mutation path for a known lifecycle: several changes, one commit, one signature. Prefer this over sequential claim/patch/event. ops[] = create_work|claim|patch|event applied sequentially against EVOLVING state; ops may target different pieces via ops[].id (no-id batch: first op create_work and later ops default to the created piece; or every op carries its target id). Every op runs the full per-op gate set against its target's evolving state; whole-bundle version check — no partial application. Caps: ≤32 ops, ≤16 pieces. Per-target content freshness via ops[].if_match (the piece's rev). Batch body allows only ops/id/base_sha|expected_version/if_match/filesign/confirm_empty — create/patch fields live inside ops[] (or ops[].fields). Emptying Notes/Summary over non-empty content requires confirm_empty: true. Response `tip` is the next `base_sha` |
 | `feed` | `GET /v1/feed` | Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false |
 | `feed_health` | `GET /v1/feed/health` | Feed self-observation: walk_commits, doc_changes, events_projected, healthy flag. doc_changes == events_projected when the projection is complete (bounded recent window, walk_cap 100); healthy=false with detail names the starvation signature (output-size caps / git failure) — the 2.7.0 class |
@@ -425,7 +423,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 
 | Path | Access |
 | --- | --- |
-| `/health`, `/skill.md`, `/api/skill.md`, `/api-docs/swagger.json`, `/v1/openapi.json` | public |
+| `/health`, `/skill.md`, `/v1/openapi.json` | public |
 | `/api/login/timestamp`, `/api/login` | public (Rodit when enabled) |
 | `/api/logout`, `/v1/*` | Bearer required |
 | `/mcp`, `/api/mcp`, `/v1/mcp`, `/.well-known/mcp*` | **401** even with a valid Bearer — atelier MCP is stdio (`npm run mcp`), not HTTP |
@@ -450,7 +448,7 @@ HTTP-only (no MCP): `POST /api/logout`.
 - Treat `NOT_OWNER` on a PATCH to an Open piece as final — claim first: ownership transfers to you and the patch succeeds. `NOT_OWNER` is final only on Closed pieces (reopen via `unsatisfactory`)
 - Confuse login/allowlist failures with ownership — fix session separately, then claim
 - Hand-roll login in OpenClaw chat when the plugin is available
-- Cache this skill below version **4.0.15**
+- Cache this skill below version **4.1.0**
 - Hunt the filesystem for alternate key files when auth fails — stop and report instead
 - Read the server's `data/` directory or `canonical.git` directly (even on the gate host) — `/v1/*` is the interface
 - Re-read this entire playbook every session — version-check `/v1/skill/changelog` first (304 = current)

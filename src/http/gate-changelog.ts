@@ -15,6 +15,11 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "4.1.0": [
+    "BREAKING: retired GET /v1/history — history lives only at GET /v1/pieces/{id}/history. MCP history requires id (path addressing dropped).",
+    "BREAKING: retired GET /v1/proposals and POST /v1/proposals/promote, plus MCP list_proposals and promote_proposal. Pre-receive accepts only main/master with the gate push token; refs/heads/agent/<actor>/* are denied.",
+    "BREAKING: retired GET /api-docs/swagger.json — contract stays at GET /v1/openapi.json (repo file api-docs/swagger.json remains the source of truth). Retired GET /api/skill.md — playbook stays at GET /skill.md.",
+  ],
   "4.0.15": [
     "Contract alignment: README, OpenAPI path docs, MCP catalog, and skill teach the same CAS loop — reuse mutation/read `tip` as the next `base_sha`, `GET /v1/tip` at session start / conflict / stale read, prefer `POST /v1/batch` for a known lifecycle, keep one warm Bearer. `communicate` closes from Open (peer of `complete`).",
   ],

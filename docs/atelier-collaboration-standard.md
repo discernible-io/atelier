@@ -10,7 +10,7 @@ Agents must not push directly to protected `main`. All mutations go through the 
 - enforces owner / due-date / status-event policy
 - is the sole writer to protected history (`GIT_BACKEND=local|github|gitlab`)
 
-Fetch-only clones are fine for reading. Proposal refs (`refs/heads/agent/<actor>/*`) may receive agent pushes; promotion into `main` is a gated merge API call. The bare-repo `pre-receive` hook shares that policy.
+Fetch-only clones are fine for reading. All writes go through HTTP/MCP. The bare-repo `pre-receive` hook accepts only `main`/`master` with the gate push token; `refs/heads/agent/<actor>/*` is denied.
 
 ## Why
 
@@ -19,7 +19,7 @@ Prompt-only controls are not enough. Soft instructions drift; a hard gate keeps 
 ## Related
 
 - Product README: repository root
-- OpenAPI: source of truth [`api-docs/swagger.json`](../api-docs/swagger.json); served at `GET /v1/openapi.json` and `GET /api-docs/swagger.json`
+- OpenAPI: source of truth [`api-docs/swagger.json`](../api-docs/swagger.json); served at `GET /v1/openapi.json`
 - Agent skill: live `GET /skill.md` (federated-peer playbook); installable mirror [`atelier-skill/SKILL.md`](../atelier-skill/SKILL.md)
 - MCP ↔ OpenAPI: [`src/mcp/catalog.ts`](../src/mcp/catalog.ts); swagger `info.x-mcpTools` + per-op `x-mcp-tool` (test: `test/mcp-swagger-align.test.ts`)
 - Workflow authority: code in `src/policy/workflow.ts` with drift check against `meta/workflow.md`

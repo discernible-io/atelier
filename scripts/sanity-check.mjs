@@ -151,7 +151,13 @@ const agentRefs = git(bareDir, [
   "refs/heads/agent/",
 ]).out;
 const agentRefCount = agentRefs ? agentRefs.split("\n").length : 0;
-info(`proposals: ${agentRefCount} agent ref(s) (report only)`);
+if (agentRefCount) {
+  warn(
+    `leftover refs/heads/agent/*: ${agentRefCount} (proposal workflow retired in 4.1.0)`,
+  );
+} else {
+  info("no leftover refs/heads/agent/*");
+}
 
 // ---- 2. worktree drift --------------------------------------------------
 const status = git(workTree, ["status", "--porcelain"]).out;

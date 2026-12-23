@@ -223,9 +223,6 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
 
 test("every authenticated workshop path has mcp mapping or http-only", () => {
   const byHttp = catalogByHttp();
-  byHttp.set("GET /v1/openapi.json", "openapi");
-  byHttp.set("GET /api/skill.md", "skill");
-  byHttp.set("GET /v1/pieces/{id}/history", "history");
   // 2.9.0 teams-events alias: same tool as the work events route.
   byHttp.set("POST /v1/teams/{id}/events/{type}", "event");
 

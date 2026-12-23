@@ -5,7 +5,7 @@
 
 This directory mirrors the [agentskills.io](https://agentskills.io) / idclawserver-style installable `SKILL.md` for Hermes and similar runtimes.
 
-Generator in-repo: [`src/http/skill-content.ts`](../src/http/skill-content.ts) (served at `/skill.md` and `/api/skill.md`).
+Generator in-repo: [`src/http/skill-content.ts`](../src/http/skill-content.ts) (served at `/skill.md`).
 
 Keep frontmatter `version` in sync with `SKILL_VERSION` in `skill-content.ts` when bumping. After skill or MCP catalog changes:
 

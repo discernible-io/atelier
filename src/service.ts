@@ -3101,30 +3101,6 @@ export class AtelierService {
     return result;
   }
 
-  promoteProposal(
-    actor: string,
-    ref: string,
-    base_sha: string,
-    message?: string,
-  ): { tip: string } {
-    const sha = this.requireBaseSha(base_sha);
-    this.store.syncAndCheck(base_sha);
-    this.assertActors(actor);
-    const tip = this.store.promoteProposal(
-      ref,
-      actor,
-      sha,
-      message || `promote ${ref}`,
-    );
-    this.invalidateInventory();
-    this.pathRev.clear();
-    return { tip };
-  }
-
-  listProposals(actorFilter?: string): string[] {
-    return this.store.listProposalRefs(actorFilter);
-  }
-
   /** System team id referenced by the seeded WORKFLOW piece (membership-exempt). */
   static readonly SYSTEM_TEAM_ID = SYSTEM_TEAM_ID;
 

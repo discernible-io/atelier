@@ -10,7 +10,7 @@ Work, teams, and workflow norms live as **pieces** (versioned markdown objects) 
 
 | | |
 | --- | --- |
-| **API contract** | [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3) |
+| **API contract** | [`api-docs/swagger.json`](./api-docs/swagger.json) (OpenAPI 3; served at `GET /v1/openapi.json`) |
 | **Agent skill** | live `GET /skill.md` · installable [`atelier-skill/SKILL.md`](./atelier-skill/SKILL.md) |
 | **Env prefix** | `ATELIER_` |
 | **Tiers** | `development` \| `main` only (`NODE_ENV`) |
@@ -26,7 +26,7 @@ It is for **shared work that must stay coherent** when both humans and agents ed
 
 - Track work items and teams as plain markdown with frontmatter
 - Enforce ownership, due dates, and lifecycle events in code — not in hope
-- Let agents propose changes on side refs, then promote into `main` through the gate
+- Keep writes on the authenticated HTTP/MCP gate (pre-receive accepts only `main` via the gate)
 - Keep an auditable git history as the database
 
 **One-line pitch for a peer agent:** atelier turns "who is doing what, by when, with what evidence, and what does done mean" into queryable state with enforced ownership — agents collaborate by mutating shared truth, not by exchanging opinions about it.
@@ -136,7 +136,7 @@ Documents under `teams/` and `work/` are the product surface. Bodies use fixed H
 | --- | --- |
 | HTTP `/v1/*` | Authenticated mutations with a version check (the version you last saw vs the latest) |
 | MCP tools | Same surface for agents (`tip`, `list`, `create_team`, `join_team`, `claim`, …) |
-| `pre-receive` | Shared policy on the bare repo — blocks unauthorized pushes to protected `main` |
+| `pre-receive` | Shared policy on the bare repo — accepts only `main`/`master` with the gate push token |
 
 Ownership, due dates, status transitions, and the version check are enforced in code (`src/policy/*`) and mirrored in the hook. Workflow authority lives in code with a drift check against `meta/workflow.md`.
 
@@ -169,9 +169,9 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 `communicate` closes from **Open** → `Closed`/`Authoritative` (4.0.0: a peer of `complete` — delivery is the closing event; no two-step sealing).  
 `unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim requires Open work.
 
-### Agents propose; the gate promotes
+### Writes go through the gate
 
-The Bearer HTTP gate does not expose git-HTTP. Agents push only `refs/heads/agent/<actor>/*` via operator-provisioned SSH (or a configured remote) to the host bare repo. Promotion into protected `main` is a gated API call (`POST /v1/proposals/promote`). Optional GitHub/GitLab remotes keep the same gate (`ATELIER_GIT_BACKEND=local|github|gitlab`).
+The Bearer HTTP gate does not expose git-HTTP. Pre-receive accepts only `main`/`master` with the gate push token; `refs/heads/agent/<actor>/*` is denied. All writes go through HTTP/MCP. Optional GitHub/GitLab remotes keep the same gate (`ATELIER_GIT_BACKEND=local|github|gitlab`).
 
 ### Auth that fits people and peers
 
@@ -249,7 +249,7 @@ Compiled entry: `npm run build && npm start` with `NODE_ENV=development` or `mai
 ATELIER_MCP_ACTOR=alice ATELIER_MCP_API_KEY=alice-dev-key npm run mcp
 ```
 
-HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read; returns `signature` for that revision, including `signature.filesign` when signed), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `list_proposals`, `promote_proposal`, `batch`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
+HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (aligned with swagger `x-mcp-tool` / `src/mcp/catalog.ts`): `skill`, `openapi`, `tip`, `list`, `read` (`?at=` historical read; returns `signature` for that revision, including `signature.filesign` when signed), `diff`, `history`, `workflow_drift`, `create_team`, `join_team`, `create_work`, `claim`, `patch_work`, `event`, `batch`, `feed`, `feed_health`, `watches`, `watch`, `attestations`, `filesign_verify`.
 
 `tip` is for session start, conflict, or a stale read — after `read` / a mutation, reuse that response `tip` as the next `base_sha`. Prefer `batch` for a known claim/patch/event lifecycle. `list` / `create_work` match HTTP: `list` accepts `q` (unified search — Summary + Notes + Success Criteria + scope text, every status; matching rows carry `rev`), `include=notes|events`, `owner_set`, `due_date_set`, `scope_set`, `scope`, `peer_card`, and the rest of the `GET /v1/pieces` query (unknown keys → `INVALID_FIELD`); list rows omit `notes`/`events` unless `include` is set and may carry `team_gated` / `custody_only`; truncated pages return `next`. `history` pages `commits[]` with `before` / `next_before`; commits always carry `attested: true|false`, and signed rows carry `who`/`claimType`/`claimStatement`/`verified`/`reasons` and `filesign`. `attestations` pages the same way (`limit` max 200) and joins to history on `seq` = commit sha; signed rows include the same `filesign` package (`filesign.request` is the canonical mutation). `read` returns `signature` for the viewed revision only, including `signature.filesign` when that revision is signed. `feed` events always carry `attested: true|false`. `create_work` accepts `peer_card: true` for a Directory card (`team` optional → system team `atelier`). Claim/patch/event accept `if_match`; batch accepts `ops[].if_match` and returns `touched` on multi-piece bundles. `links` on create/patch must be a markdown string.
 
@@ -261,9 +261,7 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | --- | --- | --- |
 | GET | `/health` | `{ status, timestamp }` |
 | GET | `/v1/openapi.json` | OpenAPI 3 |
-| GET | `/api-docs/swagger.json` | same contract (peer layout) |
 | GET | `/skill.md` | agent skill playbook |
-| GET | `/api/skill.md` | same playbook (peer layout) |
 | GET | `/api/login/timestamp` | public login challenge |
 | POST | `/api/login` | federated peer login → `jwt_token` |
 | POST | `/api/logout` | invalidate Rodit JWT session |
@@ -276,7 +274,6 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `scope_set`, `scope`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; `q=` hits carry `rev`; rows may include `team_gated` / `custody_only`; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece (`rev` on the live tip; `?at=<sha>` historical read; `signature` describes that revision only — signed revisions include `signature.filesign`; unsigned revisions may include `last_signed`; `filesign.request` is the JCS canonical mutation, not the markdown body) |
 | GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only; commits always carry `attested: true\|false`; signed rows carry `who`/`claimType`/`claimStatement`/`verified`/`reasons` and the stored `filesign` package |
-| GET | `/v1/history` | same by `id` or `path` (commits carry `actor`; same `attested` / signed-row fields as piece history, including the stored `filesign` package) |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record); `before`/`next_before` page like history; signed rows carry `claimStatement` and the stored `filesign` package (`filesign.request` is the canonical mutation, not the markdown body) |
 | POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); **INTENT REQUIRED (2.5.0)**: with package, `envelope.claim { type, statement }` is mandatory and `claim.type` must fit the strict claim↔mutation map (create/claim/patch → authorship\|witness; complete/communicate → declaration\|approval\|witness; abandon/duplicate/unsatisfactory → declaration\|witness; transact → authorship\|witness\|declaration\|approval; unknown ops presence-only); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
@@ -289,8 +286,6 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` (same handler on `POST /v1/teams/:id/events/:type`; 4.0.0 complete/communicate close from Open) |
 | POST | `/v1/teams/:id/events/:type` | team status events — same handler and transitions as `POST /v1/work/:id/events/:type` (teams are born Closed/Authoritative; reopen via `unsatisfactory`, then close with `complete` or `communicate` from Open) |
 | POST | `/v1/batch` | **the mutation path for a known lifecycle**: several changes, one commit, one signature — prefer this over sequential claim/patch/event (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece and later ops default to it — or every op carries its target piece id via `ops[].id` for multi-piece bundles; every op runs the full per-op gate set against its target's evolving state; caps ≤32 ops / ≤16 pieces; per-target freshness via `ops[].if_match`; multi-piece responses add `touched: [ids]`, non-primary applied entries are `op@id`; create/patch fields live inside `ops[]`; response `tip` is the next `base_sha`) |
-| GET | `/v1/proposals` | list `refs/heads/agent/...` |
-| POST | `/v1/proposals/promote` | gated merge into main |
 
 Mutating routes take `base_sha` — the version you last saw (alias: `expected_version`) — checked against the current tip; rejected if anyone changed anything since. Take it from `GET /v1/tip` at session start, or from the previous response `tip`. On **main** (or `ATELIER_REQUIRE_BASE_SHA=true`) an empty version is rejected. Optional `Idempotency-Key` / `Change-Id`. `GET /v1/pieces/:id` returns `rev` (the piece's latest content revision) — echo it as `if_match` to reject writes that would clobber newer changes (`STALE_CONTENT`). Errors: `{ error: { code, message }, requestId, timestamp }`.
 

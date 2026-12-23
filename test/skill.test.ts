@@ -182,7 +182,9 @@ test("skill markdown is federated-peer style", () => {
   assert.match(md, /Home vs federated/i);
   assert.match(md, /identyclaw_ensure_session/);
   assert.match(md, /identyclaw_request/);
-  assert.match(md, /api-docs\/swagger\.json/);
+  assert.match(md, /\/v1\/openapi\.json/);
+  assert.doesNotMatch(md, /GET .*\/api-docs\/swagger\.json/);
+  assert.doesNotMatch(md, /\/api\/skill\.md/);
   assert.match(md, /ATELIER_MCP/);
   assert.match(md, /base_sha/);
   assert.match(

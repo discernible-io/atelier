@@ -328,17 +328,14 @@ async function main() {
     "history",
     desc("history", "History"),
     {
-      id: z.string().optional(),
-      path: z.string().optional(),
+      id: z.string(),
       limit: z.number().int().min(1).max(100).optional(),
       before: z.string().optional(),
     },
-    async ({ id, path: docPath, limit, before }) => {
+    async ({ id, limit, before }) => {
       try {
-        const key = id ?? docPath;
-        if (!key) throw new GateError("invalid_piece", "id or path required");
         const lim = Math.max(1, Math.min(limit ?? 20, 100));
-        const hist = service.history(key, lim, before);
+        const hist = service.history(id, lim, before);
         return ok({
           tip: service.tip(),
           ...hist,
@@ -623,50 +620,6 @@ async function main() {
           piece: publicPiece(out.doc),
           warnings: out.warnings,
         });
-      } catch (e) {
-        return toolError(e);
-      }
-    },
-  );
-
-  server.tool(
-    "list_proposals",
-    desc("list_proposals", "List proposals"),
-    { actor: z.string().optional() },
-    async ({ actor: filter }) => {
-      if (filter && filter !== actor) {
-        return toolError(
-          new GateError(
-            "forbidden",
-            "cannot list another actor's proposals",
-            403,
-          ),
-        );
-      }
-      return ok({
-        tip: service.tip(),
-        refs: service.listProposals(filter || actor),
-      });
-    },
-  );
-
-  server.tool(
-    "promote_proposal",
-    desc("promote_proposal", "Promote proposal"),
-    {
-      ref: z.string(),
-      base_sha: z.string(),
-      message: z.string().optional(),
-    },
-    async (input) => {
-      try {
-        const out = service.promoteProposal(
-          actor,
-          input.ref,
-          input.base_sha,
-          input.message,
-        );
-        return ok(out);
       } catch (e) {
         return toolError(e);
       }
