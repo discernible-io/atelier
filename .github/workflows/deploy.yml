@@ -219,9 +219,8 @@ jobs:
               exit 1
             fi
 
-            TIER='${{ env.NODE_ENV }}'
-            if [ ! -f ${{ env.APP_DIR }}/config/${TIER}.json ]; then
-              echo "config/${TIER}.json missing; run init-atelier-app.sh on the host" >&2
+            if [ ! -f ${{ env.APP_DIR }}/config/${{ env.NODE_ENV }}.json ]; then
+              echo 'config/${{ env.NODE_ENV }}.json missing; run init-atelier-app.sh on the host' >&2
               exit 1
             fi
             chmod 755 ${{ env.APP_DIR }}/config || true
