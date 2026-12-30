@@ -327,7 +327,7 @@ npm run build
 
 ## Deploy
 
-First-time host: `./scripts/init.sh` (see Quick start). Details: [docs/deploy-howto.md](docs/deploy-howto.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI: `.github/workflows/ci.yml`. Dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`. Post-deploy constitution suite: `npm run deploy:api-suite`. Set `DOMAIN` / repository variable `ATELIER_DOMAIN` (and nginx `server_name`) before TLS deploy — repo default is `domain-not-set.example.com`.
+First-time host: `./scripts/init.sh` (see Quick start). Details: [docs/deploy-howto.md](docs/deploy-howto.md). Host secrets template: [docs/secrets.env.example](docs/secrets.env.example). CI and dual-tier Podman: `.github/workflows/deploy.yml` and `./scripts/deploy-local-podman.sh`. Post-deploy constitution suite: `npm run deploy:api-suite`. Set `DOMAIN` / repository variable `ATELIER_DOMAIN` (and nginx `server_name`) before TLS deploy — repo default is `domain-not-set.example.com`.
 
 ## License
 

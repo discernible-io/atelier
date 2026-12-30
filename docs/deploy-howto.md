@@ -19,8 +19,8 @@ The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to 
 
 | Workflow | When | Role |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | PR + push | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test |
-| `.github/workflows/deploy.yml` | push `main` / `development` | Build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
+| `.github/workflows/deploy.yml` | PR | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test, workflow drift |
+| `.github/workflows/deploy.yml` | push `main` / `development` | Same verify guards, then build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
 
 Trivy image scan is deferred (out of scope for current compliance pass).
 
