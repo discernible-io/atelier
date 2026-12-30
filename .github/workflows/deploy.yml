@@ -1,5 +1,5 @@
 name: deploy
-# redeploy-trigger: 2026-12-30 — retry main after SSH secret update
+# redeploy-trigger: 2026-12-30b — retry main after SSH_HOST_MAIN set to IP
 
 on:
   push:
