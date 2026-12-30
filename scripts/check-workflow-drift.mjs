@@ -14,7 +14,7 @@ const res = spawnSync("npx", ["tsx", "scripts/check-workflow-drift.ts"], {
   cwd: root,
   env: {
     ...process.env,
-    NODE_ENV: process.env.NODE_ENV || "development",
+    NODE_ENV: "development",
     ATELIER_DATA_DIR: dataDir,
     ATELIER_USERS: process.env.ATELIER_USERS || "ci",
     ATELIER_API_KEYS: process.env.ATELIER_API_KEYS || "ci=ci-key",

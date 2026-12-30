@@ -19,8 +19,7 @@ The gate keeps a tip-scoped in-memory piece inventory and syncs the worktree to 
 
 | Workflow | When | Role |
 | --- | --- | --- |
-| `.github/workflows/deploy.yml` | PR | Verify: gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test, workflow drift |
-| `.github/workflows/deploy.yml` | push `main` / `development` | Same verify guards, then build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
+| `.github/workflows/deploy.yml` | push `main` / `development` | gitleaks, package-age, `npm ci`, audit, biome, typecheck, build, test, workflow drift; build+push API + nginx GHCR images (SHA; `:latest` on main); SSH Podman deploy + linger; advisory health + `deploy-api-suite` |
 
 Trivy image scan is deferred (out of scope for current compliance pass).
 
@@ -131,7 +130,7 @@ Set `DOMAIN` (and nginx `server_name` in `nginx/nginx.*.conf`) to your real host
 
 1. From the product clone: `./scripts/init.sh` (seeds sibling `../atelier-app/`; mode 0600 on `secrets/secrets.env`).
 2. Set `DOMAIN` / nginx `server_name`, issue LE for that hostname, install PEMs into `$APP_DIR/certs/`.
-3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `SSH_KNOWN_HOSTS_*`, `GHCR_PULL_TOKEN`; set `ATELIER_DOMAIN` if using Actions deploy.
+3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `GHCR_PULL_TOKEN`; set `ATELIER_DOMAIN` if using Actions deploy. Deploy refreshes `known_hosts` with `ssh-keyscan` against `SSH_HOST_*`.
 4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh` (defaults `APP_DIR` to `<repo>/../atelier-app`).
 5. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 

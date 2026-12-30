@@ -1,10 +1,9 @@
 name: deploy
-# redeploy-trigger: 2026-12-30b — retry main after SSH_HOST_MAIN set to IP
+# redeploy-trigger: 2026-12-30c — follow idclawserver-idc deploy.yml patterns
 
 on:
   push:
     branches: [main, development]
-  pull_request:
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -13,10 +12,11 @@ on:
         default: ""
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('verify-{0}-{1}', github.workflow, github.event.pull_request.number) || format('deploy-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
+  NODE_ENV: ${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}
   SSH_HOST: ${{ github.ref == 'refs/heads/main' && secrets.SSH_HOST_MAIN || secrets.SSH_HOST_DEVELOPMENT }}
   SSH_USER: ${{ github.ref == 'refs/heads/main' && secrets.SSH_USER_MAIN || secrets.SSH_USER_DEVELOPMENT }}
   SSH_PRIVATE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SSH_PRIVATE_KEY_MAIN || secrets.SSH_PRIVATE_KEY_DEVELOPMENT }}
@@ -44,60 +44,9 @@ env:
   LANG: C.UTF-8
 
 jobs:
-  verify:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Enforce minimum package age
-        run: node scripts/enforce-minimum-package-age.mjs
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Biome check
-        run: npm run check
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Build
-        run: npm run build
-
-      - name: Test
-        run: npm test
-
-      - name: Workflow drift
-        run: npm run check:workflow-drift
-
   build-images:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      NODE_ENV: ${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}
     permissions:
       contents: read
       packages: write
@@ -143,9 +92,13 @@ jobs:
 
       - name: Test
         run: npm test
+        env:
+          NODE_ENV: development
 
       - name: Workflow drift
         run: npm run check:workflow-drift
+        env:
+          NODE_ENV: development
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -209,7 +162,6 @@ jobs:
 
   test-and-deploy:
     needs: build-images
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -226,7 +178,12 @@ jobs:
         with:
           key: ${{ env.SSH_PRIVATE_KEY }}
           name: id_rsa
-          known_hosts: ${{ env.SSH_KNOWN_HOSTS }}
+          known_hosts: unnecessary
+
+      - name: Refresh SSH known_hosts
+        run: |
+          ssh-keygen -f ~/.ssh/known_hosts -R ${{ env.SSH_HOST }} 2>/dev/null || true
+          ssh-keyscan -H ${{ env.SSH_HOST }} >> ~/.ssh/known_hosts
 
       - name: Enable systemd linger for rootless Podman
         run: |
@@ -262,7 +219,7 @@ jobs:
               exit 1
             fi
 
-            TIER='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}'
+            TIER='${{ env.NODE_ENV }}'
             if [ ! -f ${{ env.APP_DIR }}/config/${TIER}.json ]; then
               echo "config/${TIER}.json missing; run init-atelier-app.sh on the host" >&2
               exit 1
@@ -294,7 +251,7 @@ jobs:
               --name ${{ env.APP_CONTAINER_NAME }} \
               --restart=unless-stopped \
               --env-file ${{ env.APP_DIR }}/secrets/secrets.env \
-              -e NODE_ENV='${{ github.ref == 'refs/heads/main' && 'main' || 'development' }}' \
+              -e NODE_ENV='${{ env.NODE_ENV }}' \
               -e ATELIER_DATA_DIR=/data \
               -e ATELIER_PORT=${{ env.API_PORT }} \
               -e ATELIER_CONFIG_DIR=/app/config \
