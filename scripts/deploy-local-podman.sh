@@ -16,7 +16,7 @@
 #   APP_DIR                  App data root (default: <repo>/../atelier-app)
 #   APP_PORT                 Public nginx TLS port (default: 8787)
 #   API_PORT                 Pod-local API port (default: 8080)
-#   DOMAIN                   TLS server_name / health Host (default: domain-not-set.example.com)
+#   DOMAIN                   TLS server_name / health Host (default: domain-not-set.example.com; set in $APP_DIR/deploy.env)
 #   POD_NAME                 Pod name (default: atelier-pod)
 #   APP_CONTAINER_NAME       API container (default: atelier-container)
 #   NGINX_CONTAINER_NAME     Nginx container (default: atelier-nginx)

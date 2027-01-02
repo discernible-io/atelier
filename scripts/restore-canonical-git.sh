@@ -216,8 +216,10 @@ if command -v podman >/dev/null 2>&1 && podman ps -a --format '{{.Names}}' 2>/de
     fi
   done
   sleep 2
-  if curl -fsSk --resolve "atelier.dihola.io:443:127.0.0.1" "https://atelier.dihola.io/health" >/dev/null 2>&1 \
-     || curl -fsSk http://127.0.0.1:8787/health >/dev/null 2>&1; then
+  DOMAIN="${DOMAIN:-domain-not-set.example.com}"
+  APP_PORT="${APP_PORT:-8787}"
+  if curl -fsSk --resolve "${DOMAIN}:${APP_PORT}:127.0.0.1" "https://${DOMAIN}:${APP_PORT}/health" >/dev/null 2>&1 \
+     || curl -fsSk "http://127.0.0.1:${APP_PORT}/health" >/dev/null 2>&1; then
     echo "service healthy after restore"
   else
     echo "WARNING: service did not answer /health — check podman logs atelier-container" >&2

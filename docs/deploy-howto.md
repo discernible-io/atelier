@@ -124,13 +124,13 @@ curl -fsSk --resolve "${DOMAIN}:8787:127.0.0.1" \
   "https://${DOMAIN}:8787/health"
 ```
 
-Set `DOMAIN` (and nginx `server_name` in `nginx/nginx.*.conf`) to your real hostname before production TLS. Actions: repository variable `ATELIER_DOMAIN`.
+Set `DOMAIN` in host `$APP_DIR/deploy.env` (and nginx `server_name`) to your real hostname before TLS deploy. Actions reads repository variables `ATELIER_DOMAIN_DEVELOPMENT` and `ATELIER_DOMAIN_MAIN`.
 
 ## Host checklist (first deploy)
 
 1. From the product clone: `./scripts/init.sh` (seeds sibling `../atelier-app/`; mode 0600 on `secrets/secrets.env`).
 2. Set `DOMAIN` / nginx `server_name`, issue LE for that hostname, install PEMs into `$APP_DIR/certs/`.
-3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `GHCR_PULL_TOKEN`; set `ATELIER_DOMAIN` if using Actions deploy. Deploy refreshes `known_hosts` with `ssh-keyscan` against `SSH_HOST_*`.
+3. Ensure Actions secrets: `SSH_HOST_*`, `SSH_USER_*`, `SSH_PRIVATE_KEY_*`, `GHCR_PULL_TOKEN`; set repository variables `ATELIER_DOMAIN_DEVELOPMENT` and `ATELIER_DOMAIN_MAIN`. Deploy refreshes `known_hosts` with `ssh-keyscan` against `SSH_HOST_*`.
 4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh` (defaults `APP_DIR` to `<repo>/../atelier-app`).
 5. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 

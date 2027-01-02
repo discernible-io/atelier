@@ -63,9 +63,9 @@ test("resolveSkillApiBase prefers Rodit peer URL over Host", () => {
   };
   assert.equal(
     resolveSkillApiBase(req, {
-      peerApiBase: "https://atelier.dihola.io:8787",
+      peerApiBase: "https://atelier.example.com:8787",
     }),
-    "https://atelier.dihola.io:8787",
+    "https://atelier.example.com:8787",
   );
 });
 
@@ -75,36 +75,36 @@ test("resolveSkillApiBase restores :8787 when Rodit peer is bare and Host has po
       name === "x-forwarded-proto"
         ? "https"
         : name === "host"
-          ? "atelier.dihola.io:8787"
+          ? "atelier.example.com:8787"
           : name === "x-forwarded-port"
             ? "8787"
             : undefined,
   };
   assert.equal(
     resolveSkillApiBase(req, {
-      peerApiBase: "https://atelier.dihola.io",
+      peerApiBase: "https://atelier.example.com",
     }),
-    "https://atelier.dihola.io:8787",
+    "https://atelier.example.com:8787",
   );
 });
 
 test("resolveSkillApiBase appends ATELIER_PUBLIC_PORT when Rodit peer is bare", () => {
   assert.equal(
     resolveSkillApiBase(undefined, {
-      peerApiBase: "https://atelier.dihola.io",
+      peerApiBase: "https://atelier.example.com",
       publicPort: 8787,
     }),
-    "https://atelier.dihola.io:8787",
+    "https://atelier.example.com:8787",
   );
 });
 
 test("resolveSkillApiBase publicApiBase wins over Rodit", () => {
   assert.equal(
     resolveSkillApiBase(undefined, {
-      peerApiBase: "https://atelier.dihola.io",
-      publicApiBase: "https://atelier.dihola.io:8787",
+      peerApiBase: "https://atelier.example.com",
+      publicApiBase: "https://atelier.example.com:8787",
     }),
-    "https://atelier.dihola.io:8787",
+    "https://atelier.example.com:8787",
   );
 });
 
@@ -125,11 +125,11 @@ test("peerApiBaseFromOwnRoditConfig reads subjectuniqueidentifier_url", () => {
     peerApiBaseFromOwnRoditConfig({
       own_rodit: {
         metadata: {
-          subjectuniqueidentifier_url: "https://atelier.dihola.io:8787",
+          subjectuniqueidentifier_url: "https://atelier.example.com:8787",
         },
       },
     }),
-    "https://atelier.dihola.io:8787",
+    "https://atelier.example.com:8787",
   );
   assert.equal(
     peerApiBaseFromOwnRoditConfig({
@@ -151,15 +151,15 @@ test("peerApiBaseFromOwnRoditConfig reads subjectuniqueidentifier_url", () => {
 
 test("skill Canonical equals pin (Rodit or Host); never placeholder when Host set", () => {
   const withPeer = buildAtelierSkillMarkdown(undefined, {
-    peerApiBase: "https://atelier.dihola.io:8787",
+    peerApiBase: "https://atelier.example.com:8787",
   });
   assert.match(
     withPeer,
-    /\*\*Canonical:\*\* `https:\/\/atelier\.dihola\.io:8787`/,
+    /\*\*Canonical:\*\* `https:\/\/atelier\.example\.com:8787`/,
   );
   assert.match(
     withPeer,
-    /\*\*API base \(pin this\):\*\* `https:\/\/atelier\.dihola\.io:8787`/,
+    /\*\*API base \(pin this\):\*\* `https:\/\/atelier\.example\.com:8787`/,
   );
   assert.doesNotMatch(withPeer, /Canonical:\*\* `https:\/\/domain-not-set/);
 
