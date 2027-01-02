@@ -4,7 +4,7 @@ import { GateError } from "../types.js";
 
 /** Status events agents may fire via POST /v1/work/{id}/events/{type} (not create). */
 export const FIREABLE_EVENT_TYPES = [
-  "complete",
+  "success",
   "abandon",
   "duplicate",
   "communicate",
@@ -15,17 +15,23 @@ export type FireableEventType = (typeof FIREABLE_EVENT_TYPES)[number];
 
 const FIREABLE = new Set<string>(FIREABLE_EVENT_TYPES);
 
+/** Legacy pre-5.0.0 event name; accepted on write and normalized to success. */
+export function canonicalFireableEventType(type: string): string {
+  return type === "complete" ? "success" : type;
+}
+
 export function assertFireableEventType(
   type: string,
 ): asserts type is FireableEventType {
-  if (type === "create") {
+  const canonical = canonicalFireableEventType(type);
+  if (canonical === "create") {
     throw new GateError(
       "invalid_event",
       `create is recorded at piece creation only (POST /v1/work or POST /v1/teams); fireable event types: ${FIREABLE_EVENT_TYPES.join("|")}`,
       400,
     );
   }
-  if (!FIREABLE.has(type)) {
+  if (!FIREABLE.has(canonical)) {
     throw new GateError(
       "invalid_event",
       `unknown event type "${type}"; allowed: ${FIREABLE_EVENT_TYPES.join("|")}`,
@@ -37,11 +43,12 @@ export function assertFireableEventType(
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Evergreen due_date for Closed/Authoritative normative pieces (teams,
- * WORKFLOW, and work sealed via communicate). Meaning: next review horizon;
- * not an open-work deadline.
+ * Evergreen due_date for Closed/Communicated normative pieces (WORKFLOW
+ * and work sealed via communicate) and for owned Open teams. Meaning: next
+ * review horizon; not an open-work deadline.
  */
 export const AUTHORITATIVE_DUE_DATE = "2099-12-31";
+export const EVERGREEN_DUE_DATE = AUTHORITATIVE_DUE_DATE;
 
 /** Boot-seeded system team — membership-exempt (every allowlisted actor is implicitly a member). */
 export const SYSTEM_TEAM_ID = "atelier";
@@ -115,7 +122,7 @@ function assertTimeFormat(time: string | null): void {
 
 /**
  * Open + owned ⇒ due_date required (anti-zombie).
- * Closed/Authoritative ⇒ due_date required (teams, WORKFLOW, sealed work).
+ * Closed/Communicated ⇒ due_date required (WORKFLOW and sealed work).
  */
 export function assertAntiZombie(fm: Frontmatter): void {
   if (fm.status === "Open" && fm.owner && !fm.due_date) {
@@ -126,12 +133,12 @@ export function assertAntiZombie(fm: Frontmatter): void {
   }
   if (
     fm.status === "Closed" &&
-    fm.close_reason === "Authoritative" &&
+    fm.close_reason === "Communicated" &&
     !fm.due_date
   ) {
     throw new GateError(
       "due_date_required_when_owned",
-      "Closed/Authoritative pieces must have due_date set (teams, WORKFLOW, and sealed work)",
+      "Closed/Communicated pieces must have due_date set (WORKFLOW and sealed work)",
     );
   }
   if (fm.status === "Closed" && !fm.close_reason) {
@@ -243,7 +250,7 @@ export function assertCanAct(
     throw new GateError(
       "not_owner",
       action === "event_team_reseal"
-        ? "only the owner or the team's members may complete/communicate a team piece"
+        ? "only the owner or the team's members may success/communicate a team piece"
         : "only the owner or the team's members may patch team content (summary/notes/links/success_criteria)",
       403,
     );

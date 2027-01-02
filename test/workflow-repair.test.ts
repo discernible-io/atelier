@@ -80,7 +80,7 @@ Events: create|complete|abandon|duplicate|unsatisfactory
     service
       .checkWorkflowDrift()
       .some(
-        (f) => f.severity === "error" && f.message.includes("Authoritative"),
+        (f) => f.severity === "error" && f.message.includes("Communicated"),
       ),
   );
 
@@ -95,7 +95,7 @@ Events: create|complete|abandon|duplicate|unsatisfactory
 
   const raw = store.readFile("meta/workflow.md");
   assert.ok(raw);
-  assert.ok(raw.includes("Authoritative"));
+  assert.ok(raw.includes("Communicated"));
   assert.ok(raw.includes("communicate"));
   assert.ok(raw.includes(formatWorkflowMirrorSuccessCriteria().slice(0, 40)));
   assert.ok(raw.includes(formatWorkflowMirrorNotes().split("\n")[0]));
@@ -103,13 +103,13 @@ Events: create|complete|abandon|duplicate|unsatisfactory
   const workflow = service.get("WORKFLOW");
   assert.equal(workflow.frontmatter.kind, "workflow");
   assert.equal(workflow.frontmatter.status, "Closed");
-  assert.equal(workflow.frontmatter.close_reason, "Authoritative");
+  assert.equal(workflow.frontmatter.close_reason, "Communicated");
 
   const team = service.get("atelier");
   assert.equal(team.frontmatter.kind, "team");
   assert.equal(team.frontmatter.id, "atelier");
-  assert.equal(team.frontmatter.status, "Closed");
-  assert.equal(team.frontmatter.close_reason, "Authoritative");
+  assert.equal(team.frontmatter.status, "Open");
+  assert.equal(team.frontmatter.close_reason, null);
 });
 
 test("ensureWorkflowMirror leaves Open teams open (reopen survives boot)", () => {
@@ -121,8 +121,8 @@ test("ensureWorkflowMirror leaves Open teams open (reopen survives boot)", () =>
     successCriteria: "ship",
     base_sha: service.tip(),
   });
-  assert.equal(created.doc.frontmatter.status, "Closed");
-  assert.equal(created.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(created.doc.frontmatter.status, "Open");
+  assert.equal(created.doc.frontmatter.close_reason, null);
 
   // Plant an Open team (intentional reopen / legacy) — boot must not re-seal.
   const openTeam = `---

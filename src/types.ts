@@ -1,7 +1,7 @@
 export type Status = "Open" | "Closed";
 export type CloseReason =
-  | "Success"
-  | "Authoritative"
+  | "Succeeded"
+  | "Communicated"
   | "Abandoned"
   | "Duplicated";
 export type PieceKind = "work" | "team" | "workflow";
@@ -10,7 +10,7 @@ export type EventType =
   | "claim"
   | "handover"
   | "patch"
-  | "complete"
+  | "success"
   | "abandon"
   | "duplicate"
   | "communicate"

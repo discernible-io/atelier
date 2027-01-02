@@ -60,6 +60,7 @@ import {
 import {
   assertFireableEventType,
   assertWorkEventTransition,
+  canonicalFireableEventType,
 } from "./policy/events.js";
 import {
   AUTHORITATIVE_DUE_DATE,
@@ -110,7 +111,7 @@ type ServiceOptions = {
   allowMissingTeamBootstrap?: boolean;
   /** Durable idempotency directory on the data mount. */
   idempotencyDir?: string;
-  /** Optional feed watches — beneficiary auto-subscribe on register / complete. */
+  /** Optional feed watches — beneficiary auto-subscribe on register / success. */
   watches?: WatchStore;
   /**
    * Actors allowed to POST /v1/ops/repair. Default: `admin` when that actor
@@ -823,7 +824,7 @@ export class AtelierService {
     if (op === "event" && !body.type) {
       throw new GateError(
         "invalid_signature",
-        "event verify requires type (complete|abandon|duplicate|communicate|unsatisfactory) — matches the URL path on POST /v1/work/{id}/events/{type}",
+        "event verify requires type (success|abandon|duplicate|communicate|unsatisfactory) — matches the URL path on POST /v1/work/{id}/events/{type}",
         400,
       );
     }
@@ -1354,7 +1355,7 @@ export class AtelierService {
         }
         const nextOwner = f.owner !== undefined ? f.owner : fm.owner;
         // Release clears only a beneficiary that names the former owner
-        // (their nickname / id); third-party Success recipients are kept.
+        // (their nickname / id); third-party Succeeded recipients are kept.
         let nextBeneficiary =
           f.beneficiary !== undefined ? f.beneficiary : fm.beneficiary;
         if (
@@ -1419,8 +1420,8 @@ export class AtelierService {
         };
         applied.push(`patch${suffix}`);
       } else if (step.op === "event") {
-        const eventType = String(step.type || "");
-        assertFireableEventType(eventType as FireableEventType);
+        const eventType = canonicalFireableEventType(String(step.type || ""));
+        assertFireableEventType(eventType);
         if (eventType === "unsatisfactory") {
           const beneficiaryActor = resolveBeneficiaryActor(
             fm.beneficiary,
@@ -1446,16 +1447,16 @@ export class AtelierService {
           by: actor,
           type: eventType as AtelierEvent["type"],
         };
-        if (eventType === "complete") {
+        if (eventType === "success") {
           fm.status = "Closed";
-          fm.close_reason = "Success";
+          fm.close_reason = "Succeeded";
           evo.completed = true;
         } else if (eventType === "abandon") {
           fm.status = "Closed";
           fm.close_reason = "Abandoned";
         } else if (eventType === "communicate") {
           fm.status = "Closed";
-          fm.close_reason = "Authoritative";
+          fm.close_reason = "Communicated";
           if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
           evo.completed = true;
         } else if (eventType === "unsatisfactory") {
@@ -2042,7 +2043,7 @@ export class AtelierService {
   ): void {
     if (
       doc.frontmatter.kind === "team" &&
-      (eventType === "complete" || eventType === "communicate")
+      (eventType === "success" || eventType === "communicate")
     ) {
       assertCanAct(actor, doc, "event_team_reseal", this.teamPieceMembers(doc));
       return;
@@ -2522,8 +2523,8 @@ export class AtelierService {
     const fm: Frontmatter = {
       id,
       kind: "team",
-      status: "Closed",
-      close_reason: "Authoritative",
+      status: "Open",
+      close_reason: null,
       rodit_id: actor,
       owner,
       beneficiary,
@@ -2836,7 +2837,7 @@ export class AtelierService {
         const nextOwner =
           input.owner !== undefined ? input.owner : doc.frontmatter.owner;
         // Release clears only a beneficiary that names the former owner
-        // (their nickname / id); third-party Success recipients are kept.
+        // (their nickname / id); third-party Succeeded recipients are kept.
         let nextBeneficiary =
           input.beneficiary !== undefined
             ? input.beneficiary
@@ -3056,8 +3057,9 @@ export class AtelierService {
     );
     if (cached) return cached;
 
-    assertFireableEventType(type);
-    const eventType: FireableEventType = type;
+    const canonicalType = canonicalFireableEventType(type);
+    assertFireableEventType(canonicalType);
+    const eventType: FireableEventType = canonicalType;
 
     const shaIn = this.requireBaseSha(base_sha);
     this.assertActors(actor);
@@ -3105,9 +3107,9 @@ export class AtelierService {
       const changes: { path: string; content: string }[] = [];
 
       switch (eventType) {
-        case "complete":
+        case "success":
           fm.status = "Closed";
-          fm.close_reason = "Success";
+          fm.close_reason = "Succeeded";
           break;
         case "abandon":
           fm.status = "Closed";
@@ -3140,7 +3142,7 @@ export class AtelierService {
         }
         case "communicate":
           fm.status = "Closed";
-          fm.close_reason = "Authoritative";
+          fm.close_reason = "Communicated";
           if (!fm.due_date) fm.due_date = AUTHORITATIVE_DUE_DATE;
           break;
         case "unsatisfactory":
@@ -3171,7 +3173,7 @@ export class AtelierService {
     });
     const doc = eventOut.doc;
     const updated = parsePiece(doc.path, this.readRequired(doc.path));
-    if (eventType === "complete" || eventType === "communicate") {
+    if (eventType === "success" || eventType === "communicate") {
       this.autoSubscribeBeneficiary(
         updated.frontmatter.id,
         updated.frontmatter.beneficiary,
@@ -3423,16 +3425,16 @@ export class AtelierService {
   /** Boot-seeded scratch team — probes land here, not on live docs. */
   static readonly SANDBOX_TEAM_ID = "sandbox";
 
-  /** WORKFLOW (and freshly seeded teams) are Closed/Authoritative. */
-  private static isAuthoritativeClosed(fm: Frontmatter): boolean {
-    return fm.status === "Closed" && fm.close_reason === "Authoritative";
+  /** WORKFLOW stays Closed/Communicated and gate-sealed. */
+  private static isCommunicatedClosed(fm: Frontmatter): boolean {
+    return fm.status === "Closed" && fm.close_reason === "Communicated";
   }
 
-  private static asAuthoritativeClosed(fm: Frontmatter): Frontmatter {
+  private static asCommunicatedClosed(fm: Frontmatter): Frontmatter {
     return {
       ...fm,
       status: "Closed",
-      close_reason: "Authoritative",
+      close_reason: "Communicated",
       due_date: fm.due_date || AUTHORITATIVE_DUE_DATE,
     };
   }
@@ -3442,7 +3444,7 @@ export class AtelierService {
     // feed shows each repair as its own event (migrations are writes too).
     let sha = base_sha;
 
-    // 1. Workflow mirror: seed, drift-repair, or re-seal Authoritative.
+    // 1. Workflow mirror: seed, drift-repair, or re-seal Communicated.
     const existing = this.store.readFile("meta/workflow.md");
     const wfChange = (() => {
       if (!existing) {
@@ -3450,7 +3452,7 @@ export class AtelierService {
           id: "WORKFLOW",
           kind: "workflow",
           status: "Closed",
-          close_reason: "Authoritative",
+          close_reason: "Communicated",
           rodit_id: "atelier",
           owner: "atelier",
           beneficiary: "atelier",
@@ -3483,21 +3485,21 @@ export class AtelierService {
         `${doc.body.successCriteria}\n${mirror}\n${doc.body.summary}`,
       );
       const driftErrors = findings.filter((f) => f.severity === "error");
-      // Warn-level missing expected phrases (e.g. Closed/Authoritative due_date)
+      // Warn-level missing expected phrases (e.g. Closed/Communicated due_date)
       // also rewrite the normative mirror — otherwise /v1/workflow/drift stays
       // noisy after team-semantics text updates and agents learn to ignore it.
       const driftPhraseGaps = findings.some((f) =>
         f.message.includes("missing expected phrase"),
       );
       const needsMirrorRepair = driftErrors.length > 0 || driftPhraseGaps;
-      const needsAuthoritative = !AtelierService.isAuthoritativeClosed(
+      const needsCommunicated = !AtelierService.isCommunicatedClosed(
         doc.frontmatter,
       );
       const needsDue =
-        AtelierService.isAuthoritativeClosed(doc.frontmatter) &&
+        AtelierService.isCommunicatedClosed(doc.frontmatter) &&
         !doc.frontmatter.due_date;
-      if (!needsMirrorRepair && !needsAuthoritative && !needsDue) return null;
-      const fm: Frontmatter = AtelierService.asAuthoritativeClosed({
+      if (!needsMirrorRepair && !needsCommunicated && !needsDue) return null;
+      const fm: Frontmatter = AtelierService.asCommunicatedClosed({
         ...doc.frontmatter,
         rodit_id: this.stableRoditId({
           ...doc.frontmatter,
@@ -3530,8 +3532,8 @@ export class AtelierService {
         reason: needsMirrorRepair
           ? "repair workflow mirror drift"
           : needsDue
-            ? "set WORKFLOW due_date for Authoritative"
-            : "close WORKFLOW as Authoritative",
+            ? "set WORKFLOW due_date for Communicated"
+            : "close WORKFLOW as Communicated",
       };
     })();
     if (wfChange) {
@@ -3587,7 +3589,7 @@ export class AtelierService {
     }
 
     // 3. Team repair (own commit): orphaned owners → gate; fill due_date when
-    //    already Authoritative. Do NOT re-seal Open/Success/Abandoned teams —
+    //    owned. Do NOT re-seal Open teams —
     //    unsatisfactory reopen is intentional and survives boot.
     const repairChanges: { path: string; content: string }[] = [];
     const repairReasons: string[] = [];
@@ -3601,8 +3603,7 @@ export class AtelierService {
         continue; // fresh system team queued above
       }
       const orphan = this.repairOrphanedTeamOwner(doc.frontmatter);
-      const needsDue =
-        AtelierService.isAuthoritativeClosed(orphan.fm) && !orphan.fm.due_date;
+      const needsDue = Boolean(orphan.fm.owner) && !orphan.fm.due_date;
       if (!orphan.repaired && !needsDue) continue;
       const fm: Frontmatter = {
         ...orphan.fm,
@@ -3621,9 +3622,7 @@ export class AtelierService {
         );
       }
       if (needsDue) {
-        repairReasons.push(
-          `set team ${doc.frontmatter.id} due_date for Authoritative`,
-        );
+        repairReasons.push(`set team ${doc.frontmatter.id} due_date`);
       }
     }
     if (repairChanges.length) {
@@ -3685,14 +3684,14 @@ export class AtelierService {
     const needsSeed = !existingChangelog;
     const needsMigrate = Boolean(legacyRaw);
     const needsDue =
-      AtelierService.isAuthoritativeClosed(doc.frontmatter) &&
+      AtelierService.isCommunicatedClosed(doc.frontmatter) &&
       !doc.frontmatter.due_date;
 
     if (!versionMoved && !needsSeed && !needsMigrate && !needsDue) {
       return this.tip();
     }
 
-    const fm = AtelierService.asAuthoritativeClosed({
+    const fm = AtelierService.asCommunicatedClosed({
       ...doc.frontmatter,
       rodit_id: this.stableRoditId({
         ...doc.frontmatter,
@@ -3741,8 +3740,8 @@ export class AtelierService {
     const fm: Frontmatter = {
       id,
       kind: "team",
-      status: "Closed",
-      close_reason: "Authoritative",
+      status: "Open",
+      close_reason: null,
       rodit_id: "atelier",
       owner: "atelier",
       beneficiary: "atelier",

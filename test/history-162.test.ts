@@ -57,11 +57,11 @@ test("history commits are timeline-ready: type + changed_fields + actor per comm
     base_sha: service.tip(),
     summary: "history demo (edited)",
   });
-  service.event("alice", id, "complete", service.tip());
+  service.event("alice", id, "success", service.tip());
 
   const hist = service.history(id, 20);
   const types = hist.commits.map((c) => (c as { type?: string }).type);
-  assert.deepEqual(types, ["complete", "patch", "claim", "create"]);
+  assert.deepEqual(types, ["success", "patch", "claim", "create"]);
 
   const claim = hist.commits.find(
     (c) => (c as { type?: string }).type === "claim",
@@ -73,9 +73,12 @@ test("history commits are timeline-ready: type + changed_fields + actor per comm
   );
 
   const complete = hist.commits.find(
-    (c) => (c as { type?: string }).type === "complete",
+    (c) => (c as { type?: string }).type === "success",
   );
-  assert.equal((complete as { close_reason?: string }).close_reason, "Success");
+  assert.equal(
+    (complete as { close_reason?: string }).close_reason,
+    "Succeeded",
+  );
 });
 
 test("history pages back with ?before (exclusive cursor)", () => {

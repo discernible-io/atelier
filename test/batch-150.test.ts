@@ -58,19 +58,19 @@ test("batch without id: create_work first op, later ops apply to the created pie
           } as never,
         },
         { op: "claim", due_date: "2099-03-03" },
-        { op: "event", type: "complete" },
+        { op: "event", type: "success" },
       ],
     },
     service.tip(),
   );
-  assert.deepEqual(out.applied, ["create_work", "claim", "event:complete"]);
+  assert.deepEqual(out.applied, ["create_work", "claim", "event:success"]);
   assert.equal(out.doc.frontmatter.status, "Closed");
-  assert.equal(out.doc.frontmatter.close_reason, "Success");
+  assert.equal(out.doc.frontmatter.close_reason, "Succeeded");
   assert.equal(out.doc.frontmatter.owner, "alice");
   // ONE commit for the whole suite.
   const commits = service.repo.logCommits({ maxCommits: 3 });
   const msg = commits[0].message.split("\n")[0];
-  assert.ok(msg.startsWith("transact create_work+claim+event:complete"), msg);
+  assert.ok(msg.startsWith("transact create_work+claim+event:success"), msg);
 });
 
 test("expected_version is accepted as a plain-English alias for base_sha", () => {
@@ -138,16 +138,12 @@ test("HTTP /v1/batch: snake_case fields, expected_version alias, stale if_match"
           },
         },
         { op: "claim", due_date: "2099-04-04" },
-        { op: "event", type: "complete" },
+        { op: "event", type: "success" },
       ],
       expected_version: tip,
     });
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.deepEqual(r.json.applied, [
-      "create_work",
-      "claim",
-      "event:complete",
-    ]);
+    assert.deepEqual(r.json.applied, ["create_work", "claim", "event:success"]);
     assert.equal(r.json.piece.status, "Closed");
     const id = r.json.piece.id;
 

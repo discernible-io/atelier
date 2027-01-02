@@ -93,17 +93,21 @@ export type ListPiecesPage = {
 
 const KINDS = new Set<PieceKind>(["work", "team", "workflow"]);
 const STATUSES = new Set<Status>(["Open", "Closed"]);
-const CLOSE_REASONS = new Set<CloseReason>([
-  "Success",
-  "Authoritative",
+const CLOSE_REASONS = new Set<string>([
+  "Succeeded",
+  "Communicated",
   "Abandoned",
   "Duplicated",
+  "Success",
+  "Completed",
+  "Authoritative",
 ]);
-const EVENTS = new Set<EventType>([
+const EVENTS = new Set<string>([
   "create",
   "claim",
   "handover",
   "patch",
+  "success",
   "complete",
   "abandon",
   "duplicate",
@@ -237,13 +241,18 @@ export function parseListPiecesQuery(
   if ("close_reason" in raw) {
     const cr = firstString(raw.close_reason);
     if (cr !== undefined) {
-      if (cr !== "" && !CLOSE_REASONS.has(cr as CloseReason)) {
+      if (cr !== "" && !CLOSE_REASONS.has(cr)) {
         throw new GateError(
           "invalid_piece",
-          `close_reason must be Completed|Authoritative|Abandoned|Duplicated (got ${JSON.stringify(cr)})`,
+          `close_reason must be Succeeded|Communicated|Abandoned|Duplicated (got ${JSON.stringify(cr)})`,
         );
       }
-      q.close_reason = cr;
+      q.close_reason =
+        cr === "Success" || cr === "Completed"
+          ? "Succeeded"
+          : cr === "Authoritative"
+            ? "Communicated"
+            : cr;
     }
   }
 
@@ -281,13 +290,13 @@ export function parseListPiecesQuery(
 
   const event = firstString(raw.event);
   if (event !== undefined) {
-    if (!EVENTS.has(event as EventType)) {
+    if (!EVENTS.has(event)) {
       throw new GateError(
         "invalid_piece",
-        `event filter must be create|complete|abandon|duplicate|communicate|unsatisfactory (got ${JSON.stringify(event)})`,
+        `event filter must be create|claim|handover|patch|success|abandon|duplicate|communicate|unsatisfactory (got ${JSON.stringify(event)})`,
       );
     }
-    q.event = event as EventType;
+    q.event = (event === "complete" ? "success" : event) as EventType;
   }
 
   if ("q" in raw && raw.q !== undefined) {
@@ -380,7 +389,11 @@ export function parseListPiecesQuery(
 
 function lastEvent(doc: AtelierPiece) {
   const events = doc.frontmatter.events;
-  return events.length ? events[events.length - 1] : undefined;
+  const last = events.length ? events[events.length - 1] : undefined;
+  if (!last) return undefined;
+  return (last.type as string) === "complete"
+    ? { ...last, type: "success" as const }
+    : last;
 }
 
 function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
@@ -394,7 +407,14 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   if (q.status !== undefined && fm.status !== q.status) return false;
   if (q.close_reason !== undefined) {
     const want = q.close_reason === "" ? null : q.close_reason;
-    if (fm.close_reason !== want) return false;
+    const rawReason = fm.close_reason as string | null;
+    const have =
+      rawReason === "Success" || rawReason === "Completed"
+        ? "Succeeded"
+        : rawReason === "Authoritative"
+          ? "Communicated"
+          : fm.close_reason;
+    if (have !== want) return false;
   }
   if (q.team !== undefined && fm.team !== q.team) return false;
   if (q.beneficiary !== undefined && fm.beneficiary !== q.beneficiary)
@@ -436,7 +456,8 @@ function matches(doc: AtelierPiece, q: ListPiecesQuery): boolean {
   }
   if (q.event !== undefined) {
     const last = lastEvent(doc);
-    if (!last || last.type !== q.event) return false;
+    const wantEvent = (q.event as string) === "complete" ? "success" : q.event;
+    if (!last || last.type !== wantEvent) return false;
   }
   if (q.q !== undefined) {
     // Unified search (operator ruling, 2026-12-18): q= indexes ALL markdown —

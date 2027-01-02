@@ -70,9 +70,9 @@ console.log(
   active.pieces.map((d) => d.id),
 );
 
-const done = await api("POST", `/v1/work/${work.piece.id}/events/complete`, {
+const done = await api("POST", `/v1/work/${work.piece.id}/events/success`, {
   base_sha: claimed.tip,
 });
-console.log("completed", done.piece.status, done.piece.close_reason);
+console.log("closed", done.piece.status, done.piece.close_reason);
 
 console.log("smoke ok");

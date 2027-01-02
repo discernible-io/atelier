@@ -103,7 +103,7 @@ test("golden: non-owner cannot fire owner events (complete)", () => {
   service.claim("alice", work.doc.frontmatter.id, "2099-01-01", service.tip());
   expectError(
     () =>
-      service.event("bob", work.doc.frontmatter.id, "complete", service.tip()),
+      service.event("bob", work.doc.frontmatter.id, "success", service.tip()),
     "not_owner",
     403,
   );
@@ -208,7 +208,7 @@ test("golden: claim requires an Open piece (Closed never re-claims)", () => {
           } as never,
         },
         { op: "claim", due_date: "2099-01-01" },
-        { op: "event", type: "complete" },
+        { op: "event", type: "success" },
       ],
     },
     service.tip(),
@@ -233,12 +233,7 @@ test("golden: complete on an unowned piece rejected (claim first)", () => {
   });
   expectError(
     () =>
-      service.event(
-        "alice",
-        work.doc.frontmatter.id,
-        "complete",
-        service.tip(),
-      ),
+      service.event("alice", work.doc.frontmatter.id, "success", service.tip()),
     "not_owner",
     403,
   );
@@ -263,7 +258,7 @@ test("golden: communicate closes from Open; Closed is final (4.0.0)", () => {
     service.tip(),
   );
   assert.equal(closed.doc.frontmatter.status, "Closed");
-  assert.equal(closed.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(closed.doc.frontmatter.close_reason, "Communicated");
   // Closed is final: the two-step sealing (Success → Authoritative) is gone.
   expectError(
     () =>
@@ -296,7 +291,7 @@ test("golden: unsatisfactory requires a closed state; Duplicated never reopens",
     "invalid_event",
     400,
   );
-  service.event("alice", id, "complete", service.tip());
+  service.event("alice", id, "success", service.tip());
   // Closed/Success → unsatisfactory reopens (Open).
   const reopened = service.event("alice", id, "unsatisfactory", service.tip());
   assert.equal(reopened.doc.frontmatter.status, "Open");
@@ -442,7 +437,7 @@ test("golden: a failed batch leaves NO commit (all-or-nothing)", () => {
               } as never,
             },
             { op: "claim", due_date: "2099-01-01" },
-            { op: "event", type: "complete" },
+            { op: "event", type: "success" },
             { op: "claim", due_date: "2099-02-02" },
           ],
         },
@@ -478,7 +473,7 @@ test("golden: failed batch on existing piece leaves the piece untouched", () => 
           id,
           ops: [
             { op: "patch", fields: { summary: "updated" } as never },
-            { op: "event", type: "complete" },
+            { op: "event", type: "success" },
             { op: "event", type: "communicate" },
           ],
         },

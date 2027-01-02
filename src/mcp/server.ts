@@ -202,7 +202,16 @@ async function main() {
       owner: z.string().optional(),
       status: z.enum(["Open", "Closed"]).optional(),
       close_reason: z
-        .enum(["Success", "Authoritative", "Abandoned", "Duplicated", ""])
+        .enum([
+          "Succeeded",
+          "Communicated",
+          "Abandoned",
+          "Duplicated",
+          "Success",
+          "Completed",
+          "Authoritative",
+          "",
+        ])
         .optional(),
       team: z.string().optional(),
       beneficiary: z.string().optional(),
@@ -223,6 +232,10 @@ async function main() {
       event: z
         .enum([
           "create",
+          "claim",
+          "handover",
+          "patch",
+          "success",
           "complete",
           "abandon",
           "duplicate",
@@ -589,6 +602,7 @@ async function main() {
     {
       id: z.string(),
       type: z.enum([
+        "success",
         "complete",
         "abandon",
         "duplicate",
@@ -653,6 +667,7 @@ async function main() {
           scope: z.string().nullable().optional(),
           type: z
             .enum([
+              "success",
               "complete",
               "abandon",
               "duplicate",

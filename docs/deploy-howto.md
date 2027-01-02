@@ -134,6 +134,18 @@ Set `DOMAIN` (and nginx `server_name` in `nginx/nginx.*.conf`) to your real host
 4. Push to `development` or `main` (or `workflow_dispatch`), or run `./scripts/deploy-local-podman.sh` (defaults `APP_DIR` to `<repo>/../atelier-app`).
 5. Confirm linger: `loginctl show-user <deploy-user> -p Linger` → `Linger=yes`.
 
+## Schema 5.0.0 store migration
+
+Before deploying 5.0.0 onto an existing `$APP_DIR/data` store, rewrite stored piece bytes to the new vocabulary. The script snapshots `canonical.git` first, defaults to dry-run, and applies only with `--yes`. Existing Closed teams stay Closed.
+
+```bash
+./scripts/migrate-schema-5.sh
+./scripts/migrate-schema-5.sh --yes
+# then ./scripts/deploy-local-podman.sh
+```
+
+`--yes` stops the local atelier containers if they are running, because the 4.x gate cannot read the rewritten store. Deploy 5.0.0 immediately afterwards. Rollback is `./scripts/restore-canonical-git.sh --from <pre-schema snapshot> --yes`.
+
 ## Canonical git backups
 
 Incident copies of the bare SoT (`data/canonical.git`) live under `$APP_DIR/backups/canonical/`. The script is portable (bash + git only); retention and paths come from `$APP_DIR/deploy.env` (seeded by `init-atelier-app.sh`). No host cron/systemd unit is installed — schedule externally if you want cadence.

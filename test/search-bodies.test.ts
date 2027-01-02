@@ -130,7 +130,7 @@ test("q= matches success_criteria and scope text", async () => {
 test("q= finds CLOSED pieces' bodies (history stays discoverable)", async () => {
   const id = await create("[infra] search fixture D");
   await patch(id, { notes: "S13 deferred disposition TOKENCLOSED." });
-  await api("POST", `/v1/work/${id}/events/complete`, {
+  await api("POST", `/v1/work/${id}/events/success`, {
     base_sha: await tip(),
   });
   const hit = await q("TOKENCLOSED");

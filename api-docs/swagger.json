@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "atelier",
-    "version": "4.2.2",
+    "version": "5.0.0",
     "description": "Gated git markdown workshop API. The gate is the sole writer to protected main. Agent skill: GET /skill.md. Deployed deltas: GET /v1/skill/changelog. MCP tools: see info.x-mcpTools (aligned with operation x-mcp-tool).",
     "x-mcpTools": [
       {
@@ -23,7 +23,7 @@
       {
         "name": "list",
         "http": "GET /v1/pieces",
-        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD"
+        "description": "List pieces (filter/sort/page: kind, owner, status, close_reason Succeeded|Communicated|Abandoned|Duplicated, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event create|claim|handover|patch|success|abandon|duplicate|communicate|unsatisfactory, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD"
       },
       {
         "name": "read",
@@ -48,7 +48,7 @@
       {
         "name": "create_team",
         "http": "POST /v1/teams",
-        "description": "Create a team piece (seeds Links member: caller)"
+        "description": "Create a team piece born Open (seeds Links member: caller; due_date default 2099-12-31). Teams follow the same status machine as work; team pieces are not claimed"
       },
       {
         "name": "join_team",
@@ -73,7 +73,7 @@
       {
         "name": "event",
         "http": "POST /v1/work/{id}/events/{type}",
-        "description": "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Team members may complete/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)"
+        "description": "Fire a work/team status event (success|abandon|duplicate|communicate|unsatisfactory). success/communicate are peer closing events from Open. Legacy complete is accepted and recorded as success. Team members may success/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)"
       },
       {
         "name": "batch",
@@ -119,7 +119,7 @@
     "x-httpOnlyOps": ["POST /api/logout"],
     "x-skill": {
       "path": "/skill.md",
-      "version": "4.2.2",
+      "version": "5.0.0",
       "changelog": "/v1/skill/changelog",
       "mirror": "atelier-skill/SKILL.md"
     }
@@ -202,8 +202,8 @@
           "close_reason": {
             "type": ["string", "null"],
             "enum": [
-              "Success",
-              "Authoritative",
+              "Succeeded",
+              "Communicated",
               "Abandoned",
               "Duplicated",
               null
@@ -522,7 +522,7 @@
       },
       "FilesignPackage": {
         "type": "object",
-        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\" (same base_sha as the mutation / verify body). Incomplete package (missing/null envelope) → INVALID_SIGNATURE naming filesign.envelope. INTENT REQUIRED (2.5.0): envelope.claim { type, statement } is mandatory — claim-less packages → INVALID_SIGNATURE naming filesign.envelope.claim; claim.type must fit the strict claim↔mutation map (create/claim/patch → authorship|witness; complete/communicate → declaration|approval|witness; abandon/duplicate/unsatisfactory → declaration|witness; transact → authorship|witness|declaration|approval; receipt is never a mutation intent; unknown ops presence-only) — out-of-set type → INVALID_SIGNATURE naming the expected set. agentSig (64 bytes) and publicKey (32 bytes) are base64url (optional = padding) — wrong length/alphabet → INVALID_SIGNATURE naming the field. Optional for federated (Passport/RODiT) actors; verified by the gate before commit; anyone can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
+        "description": "identyclaw.filesign.v1 detached package (@rodit/sign-file). The agent Ed25519-signs the JCS canonical request (op + body minus filesign) with its RODiT key; envelope.addressee must be \"atelier:<base_sha>\" (same base_sha as the mutation / verify body). Incomplete package (missing/null envelope) → INVALID_SIGNATURE naming filesign.envelope. INTENT REQUIRED (2.5.0): envelope.claim { type, statement } is mandatory — claim-less packages → INVALID_SIGNATURE naming filesign.envelope.claim; claim.type must fit the strict claim↔mutation map (create/claim/patch → authorship|witness; success/communicate → declaration|approval|witness; abandon/duplicate/unsatisfactory → declaration|witness; transact → authorship|witness|declaration|approval; receipt is never a mutation intent; unknown ops presence-only) — out-of-set type → INVALID_SIGNATURE naming the expected set. agentSig (64 bytes) and publicKey (32 bytes) are base64url (optional = padding) — wrong length/alphabet → INVALID_SIGNATURE naming the field. Optional for federated (Passport/RODiT) actors; verified by the gate before commit; anyone can verify afterwards (GET /v1/pieces/{id}/attestations or @rodit/verify-signature offline).",
         "required": ["envelope", "agentSig", "publicKey"],
         "properties": {
           "envelope": {
@@ -577,6 +577,7 @@
               "claim",
               "handover",
               "patch",
+              "success",
               "complete",
               "abandon",
               "duplicate",
@@ -842,6 +843,7 @@
               "claim",
               "handover",
               "patch",
+              "success",
               "complete",
               "abandon",
               "duplicate",
@@ -1131,11 +1133,14 @@
           {
             "name": "close_reason",
             "in": "query",
-            "description": "Exact close_reason; empty string matches null",
+            "description": "Exact close_reason Succeeded|Communicated|Abandoned|Duplicated; empty string matches null. Legacy Success|Completed|Authoritative accepted",
             "schema": {
               "type": "string",
               "enum": [
+                "Succeeded",
+                "Communicated",
                 "Success",
+                "Completed",
                 "Authoritative",
                 "Abandoned",
                 "Duplicated",
@@ -1278,11 +1283,15 @@
           {
             "name": "event",
             "in": "query",
-            "description": "Latest frontmatter event type",
+            "description": "Latest frontmatter event type create|claim|handover|patch|success|abandon|duplicate|communicate|unsatisfactory. Legacy complete accepted as success",
             "schema": {
               "type": "string",
               "enum": [
                 "create",
+                "claim",
+                "handover",
+                "patch",
+                "success",
                 "complete",
                 "abandon",
                 "duplicate",
@@ -1732,7 +1741,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Create team markdown",
-        "description": "Creates a kind:team piece seeded Closed/Authoritative with due_date default 2099-12-31 (normative roster). Seeds `## Links` with `- member: <caller>`. Reopen via unsatisfactory; close again with complete or communicate from Open (4.0.0: peer closing events — no two-step sealing). Membership has no separate roles plane — roster is markdown only.",
+        "description": "Creates a kind:team piece born Open with due_date default 2099-12-31. Seeds `## Links` with `- member: <caller>`. Teams follow the same status machine as work. Team pieces are not claimed. Membership has no separate roles plane — roster is markdown only.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1958,7 +1967,7 @@
           }
         ],
         "x-access-level": "authenticated",
-        "summary": "Fire status event on work or team id (4.0.0: complete/communicate close from Open; unsatisfactory reopens Success|Authoritative|Abandoned → Open; WORKFLOW rejected)",
+        "summary": "Fire status event on work or team id (success/communicate close from Open; unsatisfactory reopens Succeeded|Communicated|Abandoned → Open; WORKFLOW rejected). Legacy complete is accepted as success.",
         "parameters": [
           {
             "name": "id",
@@ -1975,6 +1984,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "success",
                 "complete",
                 "abandon",
                 "duplicate",
@@ -2097,6 +2107,7 @@
                         "type": {
                           "type": "string",
                           "enum": [
+                            "success",
                             "complete",
                             "abandon",
                             "duplicate",
@@ -2271,7 +2282,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Team status events (alias of the work events route, 2.9.0)",
-        "description": "Same handler and transitions as POST /v1/work/{id}/events/{type} - teams take status events (1.9.11). Teams are born Closed/Authoritative; reopen via unsatisfactory, then close again with complete or communicate from Open (4.0.0 peer closing events).",
+        "description": "Same handler and transitions as POST /v1/work/{id}/events/{type} - teams take status events. Teams are born Open; close with success or communicate from Open.",
         "operationId": "fireTeamEvent",
         "x-mcp-tool": "event",
         "tags": ["teams"],

@@ -106,7 +106,7 @@ test("S1 regression: claim op after complete in a bundle is rejected", () => {
         "alice",
         id,
         [
-          { op: "event", type: "complete" },
+          { op: "event", type: "success" },
           { op: "claim", due_date: "2099-02-02" },
         ],
         service.tip(),
@@ -132,7 +132,7 @@ test("bug-4 regression: STANDALONE claim on a Closed piece is rejected", () => {
   });
   const id = w.doc.frontmatter.id;
   service.claim("alice", id, "2099-01-01", service.tip());
-  service.event("alice", id, "complete", service.tip());
+  service.event("alice", id, "success", service.tip());
   assert.throws(
     () => service.claim("bob", id, "2099-02-02", service.tip()),
     (e: Error) => e.message.includes("claim requires an Open piece"),
@@ -152,8 +152,8 @@ test("Success rename: complete -> close_reason Success; legacy Completed normali
   });
   const id = w.doc.frontmatter.id;
   service.claim("alice", id, "2099-01-01", service.tip());
-  const done = service.event("alice", id, "complete", service.tip());
-  assert.equal(done.doc.frontmatter.close_reason, "Success");
+  const done = service.event("alice", id, "success", service.tip());
+  assert.equal(done.doc.frontmatter.close_reason, "Succeeded");
 
   // 4.0.0: communicate from Closed/Success is gone — Closed is final.
   assert.throws(
@@ -202,7 +202,7 @@ sc
     service.tip(),
   );
   const parsed = service.get("legacy-piece");
-  assert.equal(parsed.frontmatter.close_reason, "Success");
+  assert.equal(parsed.frontmatter.close_reason, "Succeeded");
 });
 
 test("notes_append removed: batch op rejected as unknown; PATCH field ignored (2.3.0)", async () => {

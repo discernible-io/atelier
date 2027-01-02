@@ -4,9 +4,10 @@ import {
   FIREABLE_EVENT_TYPES,
   type FireableEventType,
   assertFireableEventType,
+  canonicalFireableEventType,
 } from "./rules.js";
 
-export { assertFireableEventType };
+export { assertFireableEventType, canonicalFireableEventType };
 
 /** Human-readable piece state for error messages. */
 function docStateLabel(fm: Frontmatter): string {
@@ -36,15 +37,15 @@ export function assertWorkEventTransition(
     const ok =
       fm.status === "Closed" &&
       fm.close_reason !== "Duplicated" &&
-      (fm.close_reason === "Success" ||
-        fm.close_reason === "Authoritative" ||
+      (fm.close_reason === "Succeeded" ||
+        fm.close_reason === "Communicated" ||
         fm.close_reason === "Abandoned");
     if (!ok) {
       throw new GateError(
         "invalid_event",
         fm.status === "Open"
-          ? `unsatisfactory requires Closed/Success, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`
-          : `unsatisfactory requires Closed/Success, Closed/Authoritative, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`,
+          ? `unsatisfactory requires Closed/Succeeded, Closed/Communicated, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`
+          : `unsatisfactory requires Closed/Succeeded, Closed/Communicated, or Closed/Abandoned (current: ${state}; Duplicated never reopens)`,
         400,
       );
     }
@@ -52,11 +53,9 @@ export function assertWorkEventTransition(
   }
 
   if (eventType === "communicate") {
-    // 4.0.0 (shore-ramp-awoke): communicate is a CLOSING event — a peer of
-    // complete/abandon/duplicate, fired from Open. The two-step sealing
-    // (Closed/Success → Authoritative) is removed: a Closed piece is final,
-    // and delivery is expressed by closing with communicate in the first
-    // place. Reopening runs through unsatisfactory.
+    // communicate is a CLOSING event — a peer of success/abandon/duplicate,
+    // fired from Open. A Closed piece is final; delivery is expressed by
+    // closing with communicate. Reopening runs through unsatisfactory.
     if (fm.status !== "Open") {
       throw new GateError(
         "invalid_event",

@@ -114,7 +114,7 @@ test("non-owner create citing a CLOSED piece succeeds; backlink degrades", async
   const closedId = await create(aliceAuth, "[infra] P2 closed parent");
   const completed = await api(
     "POST",
-    `/v1/work/${closedId}/events/complete`,
+    `/v1/work/${closedId}/events/success`,
     { base_sha: await tip() },
     aliceAuth,
   );
@@ -144,7 +144,7 @@ test("non-owner duplicate event on a CLOSED target succeeds", async () => {
   const closedId = await create(aliceAuth, "[infra] P2 dup target");
   await api(
     "POST",
-    `/v1/work/${closedId}/events/complete`,
+    `/v1/work/${closedId}/events/success`,
     { base_sha: await tip() },
     aliceAuth,
   );
@@ -190,7 +190,7 @@ test("batch event duplicate on CLOSED target succeeds (backlink degrades)", asyn
   const closedId = await create(aliceAuth, "[infra] P2 batch dup target");
   await api(
     "POST",
-    `/v1/work/${closedId}/events/complete`,
+    `/v1/work/${closedId}/events/success`,
     { base_sha: await tip() },
     aliceAuth,
   );

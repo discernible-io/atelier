@@ -109,7 +109,7 @@ test("legacy actor-prefixed id derives peer_card on read", () => {
   assert.equal(normal.peer_card, false);
 });
 
-test("defaults missing approved_by and accepts Authoritative", () => {
+test("defaults missing approved_by and normalizes legacy Authoritative", () => {
   const fm = normalizeFrontmatter({
     id: "1",
     kind: "work",
@@ -120,7 +120,7 @@ test("defaults missing approved_by and accepts Authoritative", () => {
     team: "t",
   });
   assert.equal(fm.approved_by, null);
-  assert.equal(fm.close_reason, "Authoritative");
+  assert.equal(fm.close_reason, "Communicated");
   assert.equal(fm.rodit_id, "alice");
 });
 

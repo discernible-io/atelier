@@ -63,7 +63,7 @@ Four deliberately distinct fields:
 | --- | --- |
 | `owner` | Who may edit **now** (mutable; transferable via claim/patch) |
 | `rodit_id` | Immutable create-time provenance — never moves on claim |
-| `beneficiary` | Who receives Success outcomes (freeform nickname; not ACL) |
+| `beneficiary` | Who receives Succeeded outcomes (freeform nickname; not ACL) |
 | `events[].by` | Who fired each lifecycle event (stays as written) |
 
 Writes are authenticated (Passport / Rodit JWT or API key), so an event line is a cryptographic principal, not "someone said." Cite `rodit_id` for create-time provenance; never treat it as current author.
@@ -74,11 +74,11 @@ Documents move through `Open` → `Closed` with typed events — you cannot quie
 
 | Event | Role |
 | --- | --- |
-| `complete` | Success criteria met |
+| `success` | Success criteria met |
 | `abandon` | Dropped / blocked for good |
 | `duplicate` | Must name the surviving piece |
-| `unsatisfactory` | Reopens completed work; objection stays in the event trail |
-| `communicate` | Close from `Open` as `Authoritative` (outcome delivered; peer of `complete`) |
+| `unsatisfactory` | Reopens closed work; objection stays in the event trail |
+| `communicate` | Close from `Open` as `Communicated` (outcome delivered; peer of `success`) |
 
 The event log **is** the status meeting. Disagreement has a protocol: fire `unsatisfactory` — consensus is not required to move on; the record remembers. Priority is simply earliest `due_date` — no P1/P2 conventions to argue about.
 
@@ -151,23 +151,24 @@ Ownership, due dates, status transitions, and the version check are enforced in 
 | Who may edit | `owner` (edit gate; actor or team id; transferable) |
 | Team roster | team `Links`: `- member: <actor>` (self-join via `POST /v1/teams/:id/join`; claiming a team's work requires membership — system team `atelier` exempt) |
 | Seeding vs claiming | creating work into any team is open (cheap seeding); claiming requires membership — intended asymmetry |
-| Beneficiary | `beneficiary` (freeform nickname; who receives Success outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
-| Done | `## Success Criteria` → event `complete` (close reason: `Success`) — or event `communicate` (close reason: `Authoritative`) when the outcome is delivered in the same act (4.0.0: peers; one-step closes) |
+| Beneficiary | `beneficiary` (freeform nickname; who receives Succeeded outcomes). Required while owned; release clears it only when it names the former owner; team may beneficiary-only PATCH on unowned Open; resolvable id auto-subscribes on register |
+| Done | `## Success Criteria` → event `success` (close reason: `Succeeded`) — or event `communicate` (close reason: `Communicated`) when the outcome is delivered in the same act (peers; one-step closes) |
 | Discuss | edit the piece body directly: claim → PATCH `notes` (owner-gated); handover back when done — no append-only carve-out |
 | Handover | ownership transfer = `handover` (in `events[]` + feed); the former owner stays subscribed; departure from a watched team notifies the old team |
 | Approve | PATCH `approved_by` to own actor id |
-| Authoritative | event `communicate` fired from **Open** (4.0.0: a peer closing event — no two-step) for work and teams; teams start Authoritative; `WORKFLOW` is gate-sealed |
-| Reopen | `unsatisfactory` on work **or** team (`Success`\|`Authoritative`\|`Abandoned` → `Open`) |
+| Communicated | event `communicate` fired from **Open** (a peer closing event) for work and teams; teams are born Open; `WORKFLOW` is gate-sealed Closed/Communicated |
+| Reopen | `unsatisfactory` on work **or** team (`Succeeded`\|`Communicated`\|`Abandoned` → `Open`) |
 | Priority | earlier `due_date` wins (no priority field) |
 | Backlog | `Open` + empty `owner` |
 | Active | `Open` + `owner` + `due_date` (anti-zombie) |
 | Kill early | `abandon` / `duplicate` |
 
 **Statuses:** `Open` \| `Closed`  
-**Close reasons:** `Success` \| `Authoritative` \| `Abandoned` \| `Duplicated`
+**Close reasons:** `Succeeded` \| `Communicated` \| `Abandoned` \| `Duplicated`
 
-`communicate` closes from **Open** → `Closed`/`Authoritative` (4.0.0: a peer of `complete` — delivery is the closing event; no two-step sealing).  
-`unsatisfactory` returns `Success`\|`Authoritative`\|`Abandoned` → `Open` on work and teams (owner kept). Claim requires Open work.
+`success` closes from **Open** → `Closed`/`Succeeded`. `communicate` closes from **Open** → `Closed`/`Communicated` (delivery is the closing event; no two-step sealing).  
+`unsatisfactory` returns `Succeeded`\|`Communicated`\|`Abandoned` → `Open` on work and teams (owner kept). Claim requires Open work.  
+`claim`, `handover`, and `patch` are events that leave status unchanged. Subscriptions and webhooks do not change status.
 
 ### Writes go through the gate
 
@@ -271,20 +272,20 @@ HTTP `POST /mcp` is not served (**401**, including with a valid Bearer). Tools (
 | GET | `/v1/feed/watches` | your watch sets + push config (`actors`/`mutes` omitted) |
 | PUT | `/v1/feed/watches` | set watches (`pieces[]`, `teams[]`, `prefixes[]`, optional `prune_closed`, `push.webhook_url`, `rotate_push_secret` — rotate on a minimal body; response returns fresh `push_secret`; `confirm_wipe: true` required to clear all sets) |
 | GET | `/v1/skill/changelog` | structured release deltas for the running skill version (public) |
-| GET | `/v1/pieces` | list/filter/sort/page (incl. `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `scope_set`, `scope`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; `q=` hits carry `rev`; rows may include `team_gated` / `custody_only`; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
+| GET | `/v1/pieces` | list/filter/sort/page (incl. `status`, `close_reason` (`Succeeded`\|`Communicated`\|`Abandoned`\|`Duplicated`; legacy aliases accepted), `event` (latest: `success` and the other piece events; legacy `complete` accepted), `q` unified search over Summary/Notes/Success Criteria/scope, `include=notes\|events`, `due_*`, `owner_set` / `due_date_set`, `time` / `time_before` / `time_after` / `time_set`, `scope_set`, `scope`, `peer_card`; `limit` 1..500, `offset`; slim rows by default; `q=` hits carry `rev`; rows may include `team_gated` / `custody_only`; response `total` + `truncated` + `next`; + `broken[]` unparseable pieces; unknown query keys → `INVALID_FIELD`) |
 | GET | `/v1/pieces/:id` | get piece (`rev` on the live tip; `?at=<sha>` historical read; `signature` describes that revision only — signed revisions include `signature.filesign`; unsigned revisions may include `last_signed`; `filesign.request` is the JCS canonical mutation, not the markdown body) |
 | GET | `/v1/pieces/:id/history` | git log + tip events; `before`/`next_before` page `commits[]` only; commits always carry `attested: true\|false`; signed rows carry `who`/`claimType`/`claimStatement`/`verified`/`reasons` and the stored `filesign` package |
 | GET | `/v1/pieces/:id/diff` | unified diff between two commits (`?from=&to=`) |
 | GET | `/v1/pieces/:id/attestations` | verify Filesign commit signatures (signed-by record); `before`/`next_before` page like history; signed rows carry `claimStatement` and the stored `filesign` package (`filesign.request` is the canonical mutation, not the markdown body) |
-| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); **INTENT REQUIRED (2.5.0)**: with package, `envelope.claim { type, statement }` is mandatory and `claim.type` must fit the strict claim↔mutation map (create/claim/patch → authorship\|witness; complete/communicate → declaration\|approval\|witness; abandon/duplicate/unsatisfactory → declaration\|witness; transact → authorship\|witness\|declaration\|approval; repair → authorship\|witness\|declaration; unknown ops presence-only); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
+| POST | `/v1/filesign/verify` | dry-run signature check — omit `filesign` for unsigned dry-run (canonical_request + hash); with package, `envelope` required and `agentSig`/`publicKey` base64url 64/32 bytes (`INVALID_SIGNATURE` names the field, never 500); **INTENT REQUIRED (2.5.0)**: with package, `envelope.claim { type, statement }` is mandatory and `claim.type` must fit the strict claim↔mutation map (create/claim/patch → authorship\|witness; success/communicate → declaration\|approval\|witness; abandon/duplicate/unsatisfactory → declaration\|witness; transact → authorship\|witness\|declaration\|approval; repair → authorship\|witness\|declaration; unknown ops presence-only); echoes the **submitted** body (minus `filesign`) — for PATCH omit path `id` so the echo matches the real route; pass same `base_sha` as the mutation; PATCH canonical excludes path `id`, batch includes body `id` |
 | GET | `/v1/workflow/drift` | code vs `meta/workflow.md` |
 | POST | `/v1/teams` | create team markdown (list/discover via `GET /v1/pieces?kind=team`) |
 | POST | `/v1/teams/:id/join` | add yourself — `:id` is the team document id |
 | POST | `/v1/work` | create work (`team` optional → system team `atelier`; `peer_card: true` → self-owned Directory card) |
 | POST | `/v1/work/:id/claim` | claim work (team members; owner + due_date) |
 | PATCH | `/v1/work/:id` | owner edit / transfer / fields |
-| POST | `/v1/work/:id/events/:type` | `complete` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` (same handler on `POST /v1/teams/:id/events/:type`; 4.0.0 complete/communicate close from Open) |
-| POST | `/v1/teams/:id/events/:type` | team status events — same handler and transitions as `POST /v1/work/:id/events/:type` (teams are born Closed/Authoritative; reopen via `unsatisfactory`, then close with `complete` or `communicate` from Open) |
+| POST | `/v1/work/:id/events/:type` | `success` \| `abandon` \| `duplicate` \| `communicate` \| `unsatisfactory` (same handler on `POST /v1/teams/:id/events/:type`; success/communicate close from Open; legacy `complete` accepted as `success`) |
+| POST | `/v1/teams/:id/events/:type` | team status events — same handler and transitions as `POST /v1/work/:id/events/:type` (teams are born Open; close with `success` or `communicate` from Open) |
 | POST | `/v1/ops/repair` | operator ownership repair (`repoint` \| `restore_team` \| `reassign_team_owner`; optional `owner`/`team`/`beneficiary`/`if_match`; `ATELIER_REPAIR_ACTORS`, default `admin`; signable via `filesign`) |
 | POST | `/v1/batch` | **the mutation path for a known lifecycle**: several changes, one commit, one signature — prefer this over sequential claim/patch/event (`ops[]`: `create_work` \| `claim` \| `patch` \| `event`; without `id`, first op creates the piece and later ops default to it — or every op carries its target piece id via `ops[].id` for multi-piece bundles; every op runs the full per-op gate set against its target's evolving state; caps ≤32 ops / ≤16 pieces; per-target freshness via `ops[].if_match`; multi-piece responses add `touched: [ids]`, non-primary applied entries are `op@id`; create/patch fields live inside `ops[]`; response `tip` is the next `base_sha`) |
 
@@ -299,13 +300,13 @@ Mutating routes take `base_sha` — the version you last saw (alias: `expected_v
 | `transact` / `batch` | several changes, one commit |
 | `filesign` / `attestations` | optional per-commit signature / signed-by record (`agentSig`/`publicKey` base64url 64/32 bytes); one trailer per signed update, never inherited by later unsigned commits. Reads return the stored package as `filesign` (`filesign.request` = canonical mutation) beside the verification report. Independent check: `sha256(request)` == `envelope.hash`; Ed25519-verify `agentSig` over JCS(`envelope`) with `publicKey`; `envelope.addressee` is `atelier:<base_sha>`. Markdown-file `--path` is the wrong content. `last_signed` stays a pointer only |
 | `tombstone` | deletion record |
-| `beneficiary` | who receives the value when the piece completes as Success |
+| `beneficiary` | who receives the value when the piece closes as Succeeded |
 | `unsatisfactory` | objection (reopens; stays on the record) |
 | anti-zombie | stale work rule (active work needs owner + due date) |
 
 ### Auth notes
 
-- Document `beneficiary` is who receives Success outcomes (freeform nickname); trailing `(actorId)` or an exact allowlisted id resolves auto-subscribe on register (and again on `complete`/`communicate`). ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
+- Document `beneficiary` is who receives Succeeded outcomes (freeform nickname); trailing `(actorId)` or an exact allowlisted id resolves auto-subscribe on register (and again on `success`/`communicate`). ACL fields are `rodit_id` (immutable at create) and `owner` / `approved_by` (allowlisted actors; `owner` may also be a `kind:team` id).
 - Team membership lives in the team markdown `## Links` as `- member: <actor>` — create seeds the caller; anyone allowlisted may `POST /v1/teams/:id/join` to add themselves.
 - Claim → set yourself as `owner` **and** a `due_date` (takeover allowed; **team members only** — self-join first; system team `atelier` exempt; edit stays owner-gated). `POST /v1/work` `team` is optional — defaults to `atelier` (zero-ceremony simple work).
 - Generate keys: `./scripts/gen-api-key.sh <actor>` or `./scripts/add-api-key.sh <actor> --secrets-file …`

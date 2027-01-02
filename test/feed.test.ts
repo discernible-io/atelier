@@ -833,7 +833,7 @@ test("prune_closed drops Closed pieces from watches pieces[]", async () => {
   assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
   const completed = await api(
     "POST",
-    `/v1/work/${closedId}/events/complete`,
+    `/v1/work/${closedId}/events/success`,
     { base_sha: await tip() },
     bobAuth,
   );
@@ -1153,7 +1153,7 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
   const t2 = await tip();
   const done = await api(
     "POST",
-    `/v1/work/${id}/events/complete`,
+    `/v1/work/${id}/events/success`,
     { base_sha: t2 },
     bobAuth,
   );
@@ -1167,10 +1167,10 @@ test("claim-vs-delete race: tombstone carries close_reason, awareness never trai
   const evs = f.json.events.filter((e: { piece: string }) => e.piece === id);
   assert.deepEqual(
     eventTypes(evs),
-    ["create", "claim", "complete", "deleted"],
+    ["create", "claim", "success", "deleted"],
     "full collision story in one walk",
   );
-  assert.equal(evs[3].close_reason, "Success");
+  assert.equal(evs[3].close_reason, "Succeeded");
 });
 
 test("restore after deletion surfaces as restored, not create", async () => {
@@ -1811,13 +1811,13 @@ test("batch (id): claim+patch+complete under ONE version check = ONE commit", as
       ops: [
         { op: "claim", due_date: "2099-12-31" },
         { op: "patch", fields: { notes: "did the work" } },
-        { op: "event", type: "complete" },
+        { op: "event", type: "success" },
       ],
     },
     bobAuth,
   );
   assert.equal(out.status, 200, JSON.stringify(out.json.error ?? {}));
-  assert.deepEqual(out.json.applied, ["claim", "patch", "event:complete"]);
+  assert.deepEqual(out.json.applied, ["claim", "patch", "event:success"]);
   assert.equal(out.json.piece.status, "Closed");
   assert.equal(out.json.piece.owner, "bob");
   assert.equal(out.json.piece.notes, "did the work");

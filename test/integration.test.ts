@@ -110,8 +110,8 @@ test("CAS required and error envelope", async () => {
     base_sha: tip.json.sha,
   });
   assert.equal(team.status, 201);
-  assert.equal(team.json.piece.status, "Closed");
-  assert.equal(team.json.piece.close_reason, "Authoritative");
+  assert.equal(team.json.piece.status, "Open");
+  assert.equal(team.json.piece.close_reason, null);
 
   const badTeam = await api("POST", "/v1/work", {
     beneficiary: "alice",
@@ -228,12 +228,12 @@ test("CAS required and error envelope", async () => {
 
   const done = await api(
     "POST",
-    `/v1/work/${work.json.piece.id}/events/complete`,
+    `/v1/work/${work.json.piece.id}/events/success`,
     { base_sha: claimed.json.tip },
   );
   assert.equal(done.status, 200);
   assert.equal(done.json.piece.status, "Closed");
-  assert.equal(done.json.piece.close_reason, "Success");
+  assert.equal(done.json.piece.close_reason, "Succeeded");
 
   const forged = await api("PATCH", `/v1/work/${work.json.piece.id}`, {
     approved_by: "bob",
@@ -264,7 +264,7 @@ test("CAS required and error envelope", async () => {
   );
   assert.equal(authoritative.status, 200);
   assert.equal(authoritative.json.piece.status, "Closed");
-  assert.equal(authoritative.json.piece.close_reason, "Authoritative");
+  assert.equal(authoritative.json.piece.close_reason, "Communicated");
   assert.equal(authoritative.json.piece.approved_by, "alice");
 
   const reopen = await api(
@@ -430,14 +430,14 @@ test("workflow repair seeds system team and clears drift", async () => {
   assert.equal(systemTeam.status, 200);
   assert.equal(systemTeam.json.piece.kind, "team");
   assert.equal(systemTeam.json.piece.id, "atelier");
-  assert.equal(systemTeam.json.piece.status, "Closed");
-  assert.equal(systemTeam.json.piece.close_reason, "Authoritative");
+  assert.equal(systemTeam.json.piece.status, "Open");
+  assert.equal(systemTeam.json.piece.close_reason, null);
 
   const workflow = await api("GET", "/v1/pieces/WORKFLOW");
   assert.equal(workflow.status, 200);
   assert.equal(workflow.json.piece.kind, "workflow");
   assert.equal(workflow.json.piece.status, "Closed");
-  assert.equal(workflow.json.piece.close_reason, "Authoritative");
+  assert.equal(workflow.json.piece.close_reason, "Communicated");
 
   const work = await api("POST", "/v1/work", {
     beneficiary: "alice",

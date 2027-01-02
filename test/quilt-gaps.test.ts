@@ -152,17 +152,10 @@ test("F5/F3/F4/F2/F1/F7 quilt gap contract", async () => {
   assert.equal(claimTeam.status, 400);
   assert.match(String(claimTeam.json.error.message), /only work pieces/);
 
-  const reopen = await call(
-    "POST",
-    `/v1/teams/${teamId}/events/unsatisfactory`,
-    { base_sha: join.json.tip },
-  );
-  assert.equal(reopen.status, 200, JSON.stringify(reopen.json));
-
   const memberPatchOwner = await call(
     "PATCH",
     `/v1/work/${teamId}`,
-    { owner: "bob", base_sha: reopen.json.tip },
+    { owner: "bob", base_sha: join.json.tip },
     "bob",
   );
   assert.equal(memberPatchOwner.status, 403);
@@ -170,7 +163,7 @@ test("F5/F3/F4/F2/F1/F7 quilt gap contract", async () => {
   const memberPatch = await call(
     "PATCH",
     `/v1/work/${teamId}`,
-    { notes: "member filled notes", base_sha: reopen.json.tip },
+    { notes: "member filled notes", base_sha: join.json.tip },
     "bob",
   );
   assert.equal(memberPatch.status, 200, JSON.stringify(memberPatch.json));
@@ -191,7 +184,7 @@ test("F5/F3/F4/F2/F1/F7 quilt gap contract", async () => {
 
   const memberCloseWork = await call(
     "POST",
-    `/v1/work/${workId}/events/complete`,
+    `/v1/work/${workId}/events/success`,
     { base_sha: work.json.tip },
     "bob",
   );
@@ -199,12 +192,12 @@ test("F5/F3/F4/F2/F1/F7 quilt gap contract", async () => {
 
   const reseal = await call(
     "POST",
-    `/v1/teams/${teamId}/events/complete`,
+    `/v1/teams/${teamId}/events/success`,
     { base_sha: work.json.tip },
     "bob",
   );
   assert.equal(reseal.status, 200, JSON.stringify(reseal.json));
-  assert.equal(reseal.json.piece.close_reason, "Success");
+  assert.equal(reseal.json.piece.close_reason, "Succeeded");
 
   const listed = await call("GET", "/v1/pieces?kind=work&owner=alice");
   assert.equal(listed.status, 200);

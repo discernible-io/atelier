@@ -163,6 +163,7 @@ test("claim/edit authz", () => {
 });
 
 test("fireable event types reject unknown names", () => {
+  assert.doesNotThrow(() => assertFireableEventType("success"));
   assert.doesNotThrow(() => assertFireableEventType("complete"));
   assert.throws(
     () => assertFireableEventType("bogus"),
@@ -202,6 +203,9 @@ test("workflow drift detects missing statuses", () => {
       "Backlog = Open + empty owner",
       "unsatisfactory may be fired by the owner, the beneficiary, or the actor resolved from beneficiary",
       "an event that changes the owner is recorded as handover",
+      "```mermaid",
+      "Subscriptions decide who is told",
+      "Push is a signed best-effort wake",
     ].join("\n"),
   );
   assert.equal(good.filter((f) => f.severity === "error").length, 0);

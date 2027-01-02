@@ -186,8 +186,8 @@ test("shore-ramp-awoke: challenge rights on a non-system team (4.0.1)", () => {
   // challenges a CLOSED record).
   service.claim("bob", bareId, "2099-01-01", service.tip());
   service.claim("bob", resolvableId, "2099-01-01", service.tip());
-  service.event("bob", bareId, "complete", service.tip());
-  service.event("bob", resolvableId, "complete", service.tip());
+  service.event("bob", bareId, "success", service.tip());
+  service.event("bob", resolvableId, "success", service.tip());
 
   // Bare nickname + alice is NOT a team member: not owner, resolves to no
   // actor, not on the roster → 403.
@@ -208,7 +208,7 @@ test("shore-ramp-awoke: challenge rights on a non-system team (4.0.1)", () => {
   // 4.0.1 member right: alice self-joins the fixture team → now even the
   // bare-beneficiary Closed piece challenges (membership = responsibility).
   const join = service.joinTeam("alice", teamId, service.tip());
-  assert.equal(join.doc.frontmatter.status, "Closed");
+  assert.equal(join.doc.frontmatter.status, "Open");
   const memberFired = service.event(
     "alice",
     bareId,

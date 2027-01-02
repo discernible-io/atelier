@@ -22,14 +22,26 @@ function isStatus(v: unknown): v is Status {
   return v === "Open" || v === "Closed";
 }
 
-function isCloseReason(v: unknown): v is CloseReason {
+function isCloseReason(v: unknown): boolean {
   return (
-    v === "Success" ||
-    v === "Completed" || // legacy pre-1.6.1 value — normalized to Success
-    v === "Authoritative" ||
+    v === "Succeeded" ||
+    v === "Success" || // legacy pre-5.0.0 — normalized to Succeeded
+    v === "Completed" || // legacy pre-1.6.1 — normalized to Succeeded
+    v === "Communicated" ||
+    v === "Authoritative" || // legacy pre-5.0.0 — normalized to Communicated
     v === "Abandoned" ||
     v === "Duplicated"
   );
+}
+
+function normalizeCloseReason(v: string): CloseReason {
+  if (v === "Success" || v === "Completed") return "Succeeded";
+  if (v === "Authoritative") return "Communicated";
+  return v as CloseReason;
+}
+
+function normalizeEventType(v: string): AtelierEvent["type"] {
+  return (v === "complete" ? "success" : v) as AtelierEvent["type"];
 }
 
 function isKind(v: unknown): v is PieceKind {
@@ -75,7 +87,7 @@ function parseEvents(raw: unknown): AtelierEvent[] {
     return {
       at: asString(row.at),
       by: asString(row.by),
-      type: asString(row.type) as AtelierEvent["type"],
+      type: normalizeEventType(asString(row.type)),
       ...(row.duplicate_of ? { duplicate_of: asString(row.duplicate_of) } : {}),
       ...(Array.isArray(row.changed_fields)
         ? { changed_fields: row.changed_fields.map(String) }
@@ -141,7 +153,7 @@ export function normalizeFrontmatter(
   ) {
     throw new GateError(
       "invalid_piece",
-      "close_reason must be Completed|Authoritative|Abandoned|Duplicated, or null on Open pieces",
+      "close_reason must be Succeeded|Communicated|Abandoned|Duplicated, or null on Open pieces",
     );
   }
 
@@ -162,9 +174,7 @@ export function normalizeFrontmatter(
     close_reason:
       close === null || close === undefined || close === ""
         ? null
-        : (close as string) === "Completed"
-          ? "Success" // legacy pre-1.6.1 value — normalized on read
-          : (close as CloseReason),
+        : normalizeCloseReason(close as string),
     rodit_id,
     owner,
     // 1.9.0: beneficiary replaces user; dual-read legacy YAML `user`.

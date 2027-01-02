@@ -34,7 +34,7 @@ test("teaching: communicate from Open is a peer close; from Closed it teaches fi
     () =>
       assertWorkEventTransition(
         "communicate",
-        fm({ status: "Closed", close_reason: "Success" }),
+        fm({ status: "Closed", close_reason: "Succeeded" }),
       ),
     (e: unknown) =>
       e instanceof GateError &&
@@ -55,29 +55,29 @@ test("teaching: unsatisfactory on Open names valid sources", () => {
   );
 });
 
-test("teaching: complete on Closed names Open requirement", () => {
+test("teaching: success on Closed names Open requirement", () => {
   assert.throws(
     () =>
       assertWorkEventTransition(
-        "complete",
-        fm({ status: "Closed", close_reason: "Success" }),
+        "success",
+        fm({ status: "Closed", close_reason: "Succeeded" }),
       ),
     (e: unknown) =>
       e instanceof GateError &&
       e.code === "invalid_event" &&
-      /complete requires Open/.test(e.message) &&
-      /Closed\/Success/.test(e.message),
+      /success requires Open/.test(e.message) &&
+      /Closed\/Succeeded/.test(e.message),
   );
 });
 
-test("teams may unsatisfactory from Authoritative; WORKFLOW may not", () => {
+test("teams may unsatisfactory from Communicated; WORKFLOW may not", () => {
   assert.doesNotThrow(() =>
     assertWorkEventTransition(
       "unsatisfactory",
       fm({
         kind: "team",
         status: "Closed",
-        close_reason: "Authoritative",
+        close_reason: "Communicated",
       }),
     ),
   );
@@ -88,7 +88,7 @@ test("teams may unsatisfactory from Authoritative; WORKFLOW may not", () => {
         fm({
           kind: "workflow",
           status: "Closed",
-          close_reason: "Authoritative",
+          close_reason: "Communicated",
         }),
       ),
     (e: unknown) =>

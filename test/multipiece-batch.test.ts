@@ -137,7 +137,7 @@ test("multi-piece without create: every op carries its target id (patch A + comp
     {
       ops: [
         { op: "patch", id: a, fields: { summary: "A patched" } as never },
-        { op: "event", id: b, type: "complete" },
+        { op: "event", id: b, type: "success" },
       ],
     },
     service.tip(),
@@ -147,11 +147,11 @@ test("multi-piece without create: every op carries its target id (patch A + comp
   assert.equal(service.get(b).frontmatter.status, "Closed");
   // The first op's target IS the primary (no suffix); later explicit
   // targets carry the @id suffix.
-  assert.deepEqual(out.applied, ["patch", `event:complete@${b}`]);
+  assert.deepEqual(out.applied, ["patch", `event:success@${b}`]);
   const commits = service.repo.logCommits({ maxCommits: 1 });
   assert.match(
     commits[0].message.split("\n")[0],
-    new RegExp(`transact patch\\+event:complete@${b}`),
+    new RegExp(`transact patch\\+event:success@${b}`),
   );
 });
 
@@ -176,12 +176,12 @@ test("T1: an op on piece B is gated by B's OWN state, not the primary's", () => 
           } as never,
         },
         { op: "claim", due_date: "2099-02-02" },
-        { op: "event", id: b, type: "complete" },
+        { op: "event", id: b, type: "success" },
       ],
     },
     service.tip(),
   );
-  assert.ok(out.applied.includes(`event:complete@${b}`));
+  assert.ok(out.applied.includes(`event:success@${b}`));
   assert.equal(service.get(b).frontmatter.status, "Closed");
   assert.equal(out.doc.frontmatter.owner, "alice");
   // A later bundle cannot claim the now-Closed B (S1, per-target).
@@ -210,7 +210,7 @@ test("T1/S1: claim after complete on the same target rejected; nothing lands", (
         "alice",
         {
           ops: [
-            { op: "event", id: b, type: "complete" },
+            { op: "event", id: b, type: "success" },
             { op: "claim", id: b, due_date: "2099-03-03" },
           ],
         },
@@ -460,7 +460,7 @@ test("T6: canonical transact request includes every op target id", () => {
         id: "fix-red-pond",
         fields: { summary: "s" },
       },
-      { op: "event", id: "close-blue-bay", type: "complete" },
+      { op: "event", id: "close-blue-bay", type: "success" },
     ],
     base_sha: "deadbeef",
   };

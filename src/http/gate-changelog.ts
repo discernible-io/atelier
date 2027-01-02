@@ -15,6 +15,12 @@ const VERSION_LINE_RE = /^Current deployed skill version:\s*(\S+)\s*$/m;
  * Bump SKILL_VERSION and add a row here in the same commit.
  */
 export const SKILL_RELEASE_DELTAS: Record<string, readonly string[]> = {
+  "5.0.0": [
+    "BREAKING vocabulary: event `complete` is now `success`; close reasons `Success`/`Completed` are `Succeeded` and `Authoritative` is `Communicated`. Closing still fires from Open. Legacy `complete`/`Success`/`Completed`/`Authoritative` are accepted on write and normalized on read.",
+    "BREAKING lifecycle: work and teams share one status machine and are born Open. Existing Closed teams stay Closed; close_reason `Authoritative` reads as `Communicated`. Team custody stays special: join to claim that team's work; teams themselves are not claimed; members may patch team content and reseal. WORKFLOW stays Closed/Communicated and gate-sealed.",
+    "WORKFLOW Notes now list every status and event with an explanation, a mermaid lifecycle diagram, and how subscriptions and webhooks relate to statuses and events. Subscriptions and push do not change status.",
+    "Store migration: `./scripts/migrate-schema-5.sh` snapshots `canonical.git` first, then rewrites stored `complete`/`Success`/`Completed`/`Authoritative` bytes to `success`/`Succeeded`/`Communicated`. Existing Closed teams stay Closed. Dry-run is the default; `--yes` applies.",
+  ],
   "4.2.2": [
     "F11 (quilt-wired-stool): the peer_card list filter is now a STRICT boolean (true|false|1|0, matching the swagger enum). Other values used to silently coerce to false and flip the filter to non-cards-only; they now fail with 400 INVALID_FIELD naming the remedy: find an actor's card via peer_card=true&owner=<actor> or read it by id (GET /v1/pieces/{actor}-{word}-{word}).",
   ],

@@ -93,7 +93,7 @@ test("T1: non-member claim rejected; join (self-service) then claim works", () =
   );
 
   const join = service.joinTeam("bob", teamId, service.tip());
-  assert.equal(join.doc.frontmatter.status, "Closed"); // roster join only
+  assert.equal(join.doc.frontmatter.status, "Open"); // roster join only
 
   const claimed = service.claim(
     "bob",
@@ -130,7 +130,8 @@ test("T2: sandbox team seeded at boot, idempotent across boots", () => {
   service.ensureWorkflowMirror("atelier", "");
   const sandbox = service.get("sandbox");
   assert.equal(sandbox.frontmatter.kind, "team");
-  assert.equal(sandbox.frontmatter.close_reason, "Authoritative");
+  assert.equal(sandbox.frontmatter.status, "Open");
+  assert.equal(sandbox.frontmatter.close_reason, null);
   assert.equal(
     sandbox.body.summary,
     "Sandbox team — probe here, not on live docs.",
@@ -157,7 +158,7 @@ test("T4: boot repairs land as per-concern commits (fresh store: mirror, then te
   );
 });
 
-test("T5: unsatisfactory reopens Authoritative team; boot does not re-seal", () => {
+test("T5: unsatisfactory reopens a Closed team; boot does not re-seal", () => {
   freshRoot();
   const { service } = setup();
   service.ensureWorkflowMirror("atelier", "");
@@ -169,7 +170,11 @@ test("T5: unsatisfactory reopens Authoritative team; boot does not re-seal", () 
     base_sha: service.tip(),
   });
   const id = team.doc.frontmatter.id;
-  assert.equal(team.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(team.doc.frontmatter.status, "Open");
+  assert.equal(team.doc.frontmatter.close_reason, null);
+
+  const sealed = service.event("alice", id, "success", service.tip());
+  assert.equal(sealed.doc.frontmatter.close_reason, "Succeeded");
 
   const reopened = service.event("alice", id, "unsatisfactory", service.tip());
   assert.equal(reopened.doc.frontmatter.status, "Open");
@@ -181,12 +186,6 @@ test("T5: unsatisfactory reopens Authoritative team; boot does not re-seal", () 
   assert.equal(still.frontmatter.status, "Open");
   assert.equal(service.tip(), tip);
 
-  const sealed = service.event("alice", id, "complete", service.tip());
-  assert.equal(sealed.doc.frontmatter.close_reason, "Success");
-  // 4.0.0: Closed is final — no two-step reseal. Deliver by closing with
-  // communicate from Open instead.
-  const reopened2 = service.event("alice", id, "unsatisfactory", service.tip());
-  assert.equal(reopened2.doc.frontmatter.status, "Open");
   const auth = service.event("alice", id, "communicate", service.tip());
-  assert.equal(auth.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(auth.doc.frontmatter.close_reason, "Communicated");
 });

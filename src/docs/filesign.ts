@@ -279,6 +279,7 @@ const MUTATION_CLAIM_SETS: Record<string, readonly string[]> = {
 };
 
 const EVENT_CLAIM_SETS: Record<string, readonly string[]> = {
+  success: ["declaration", "approval", "witness"],
   complete: ["declaration", "approval", "witness"],
   communicate: ["declaration", "approval", "witness"],
   abandon: ["declaration", "witness"],

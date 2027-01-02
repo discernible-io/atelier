@@ -63,7 +63,7 @@ test("B1: beneficiary may fire unsatisfactory without being the owner", () => {
 
   // bob claims (owner=bob), completes the work; alice — the beneficiary,
   // not the owner — objects via unsatisfactory (reopens).
-  service.event("bob", work.doc.frontmatter.id, "complete", service.tip());
+  service.event("bob", work.doc.frontmatter.id, "success", service.tip());
 
   // alice is not the owner and the beneficiary field is not her actor id — the
   // beneficiary resolution is what authorizes her unsatisfactory.
@@ -79,7 +79,7 @@ test("B1: beneficiary may fire unsatisfactory without being the owner", () => {
   // 4.0.1: on system-team pieces the challenge right is membership-exempt —
   // carol (no relation) may fire it too. The member/non-member distinction
   // is pinned on a non-system team fixture in beneficiary.test.ts.
-  service.event("bob", work.doc.frontmatter.id, "complete", service.tip());
+  service.event("bob", work.doc.frontmatter.id, "success", service.tip());
   const carolFired = service.event(
     "carol",
     work.doc.frontmatter.id,

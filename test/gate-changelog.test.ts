@@ -168,7 +168,7 @@ ${wf.body.links}
   assert.ok(doc.body.notes.includes(SKILL_CHANGELOG_MARKER));
 });
 
-test("Authoritative teams seed with due_date", () => {
+test("Open teams seed with due_date", () => {
   const created = service.createTeam("alice", {
     name: "due-team",
     beneficiary: "alice",
@@ -176,6 +176,7 @@ test("Authoritative teams seed with due_date", () => {
     successCriteria: "sc",
     base_sha: service.tip(),
   });
-  assert.equal(created.doc.frontmatter.close_reason, "Authoritative");
+  assert.equal(created.doc.frontmatter.status, "Open");
+  assert.equal(created.doc.frontmatter.close_reason, null);
   assert.equal(created.doc.frontmatter.due_date, AUTHORITATIVE_DUE_DATE);
 });

@@ -31,7 +31,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "list",
     http: "GET /v1/pieces",
     description:
-      "List pieces (filter/sort/page: kind, owner, status, close_reason, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD",
+      "List pieces (filter/sort/page: kind, owner, status, close_reason Succeeded|Communicated|Abandoned|Duplicated, team, beneficiary, rodit_id, approved_by, due_date, due_before, due_after, owner_set, due_date_set, time, time_before, time_after, time_set, scope_set, scope=exact tag, peer_card, event create|claim|handover|patch|success|abandon|duplicate|communicate|unsatisfactory, q=unified search over Summary+Notes+Success Criteria+scope, include=notes|events, sort, order, limit 1..500, offset; slim rows by default with notes_bytes + notes_sha256 for stub detection; q= hits carry rev; rows may carry team_gated/custody_only; response total + truncated + next). Unknown query keys → INVALID_FIELD",
   },
   {
     name: "read",
@@ -58,7 +58,8 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
   {
     name: "create_team",
     http: "POST /v1/teams",
-    description: "Create a team piece (seeds Links member: caller)",
+    description:
+      "Create a team piece born Open (seeds Links member: caller; due_date default 2099-12-31). Teams follow the same status machine as work; team pieces are not claimed",
   },
   {
     name: "join_team",
@@ -88,7 +89,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "event",
     http: "POST /v1/work/{id}/events/{type}",
     description:
-      "Fire a work/team status event (complete|abandon|duplicate|communicate|unsatisfactory). 4.0.0: complete/communicate are peer closing events from Open (no two-step sealing). Team members may complete/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)",
+      "Fire a work/team status event (success|abandon|duplicate|communicate|unsatisfactory). success/communicate are peer closing events from Open. Legacy complete is accepted and recorded as success. Team members may success/communicate a team piece. Duplicate may omit duplicate_of when the piece field is already set. Filesign canonical includes type (not id)",
   },
   {
     name: "batch",

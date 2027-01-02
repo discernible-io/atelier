@@ -30,7 +30,7 @@ type FeedEventType =
   | "claim"
   | "handover"
   | "patch"
-  | "complete"
+  | "success"
   | "abandon"
   | "duplicate"
   | "communicate"

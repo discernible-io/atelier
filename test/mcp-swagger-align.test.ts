@@ -116,6 +116,12 @@ test("README, swagger, catalog, and skill teach the same contract", () => {
   );
   assert.match(readme, /communicate` closes from \*\*Open\*\*/);
   assert.match(readme, /POST \/v1\/teams\/:id\/events\/:type/);
+  assert.match(readme, /Succeeded/);
+  assert.match(readme, /Communicated/);
+  assert.match(skill, /success/);
+  assert.match(skill, /Succeeded/);
+  assert.match(skill, /Communicated/);
+  assert.match(skill, /born `Open`/);
 
   assert.ok(pieces?.parameters?.some((p) => p.name === "scope"));
   assert.match(pieces?.description ?? "", /unified search/);
