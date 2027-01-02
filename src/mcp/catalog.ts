@@ -101,7 +101,7 @@ export const MCP_TOOL_CATALOG: readonly McpCatalogEntry[] = [
     name: "feed",
     http: "GET /v1/feed",
     description:
-      "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false",
+      "Change feed since cursor (typed events, oldest→newest; limit≤100). Includes pieces you own, touched, or watch, plus every newly Closed/Communicated piece regardless of watches. A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false",
   },
   {
     name: "feed_health",

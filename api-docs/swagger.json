@@ -83,7 +83,7 @@
       {
         "name": "feed",
         "http": "GET /v1/feed",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false"
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). Includes pieces you own, touched, or watch, plus every newly Closed/Communicated piece regardless of watches. A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 long-polls until commit. Scopes removed 1.6.0 — filter client-side. Events always carry attested: true|false"
       },
       {
         "name": "feed_health",
@@ -1593,7 +1593,7 @@
         ],
         "x-access-level": "authenticated",
         "summary": "Change feed: typed events since cursor (resumable, per-agent)",
-        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 holds until a commit (or timeout); overload → 503 + Retry-After. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields). Events always carry attested: true|false (verify signed commits via history or /attestations). Self-observation: GET /v1/feed/health asserts the projection is complete.",
+        "description": "Change feed since cursor (typed events, oldest→newest; limit≤100). Includes pieces you own, touched, or watch, plus every newly Closed/Communicated piece regardless of watches. A since-less read returns the NEWEST page (bootstrap = one call); resume from returned next; dedupe on seq. Optional wait=1..30 holds until a commit (or timeout); overload → 503 + Retry-After. Scopes removed 1.6.0 — filter client-side (events carry by/owner/changed_fields). Events always carry attested: true|false (verify signed commits via history or /attestations). Self-observation: GET /v1/feed/health asserts the projection is complete.",
         "parameters": [
           {
             "name": "since",

@@ -171,6 +171,19 @@ function docStateAt(
   return parseFm(store.showFile(commit.sha, path));
 }
 
+/** True when this commit newly closed the piece as Communicated. */
+function isNewCommunicatedClose(
+  prev: Frontmatter | null,
+  next: Frontmatter | null,
+  changeStatus: "A" | "M" | "D",
+): boolean {
+  if (changeStatus !== "M" || !next) return false;
+  if (next.status !== "Closed" || next.close_reason !== "Communicated") {
+    return false;
+  }
+  return !(prev?.status === "Closed" && prev.close_reason === "Communicated");
+}
+
 function newestAddedEventType(
   prev: Frontmatter | null,
   next: Frontmatter,
@@ -266,20 +279,8 @@ export function eventsFromWindow(
       if (seenSeqDoc.has(`${commit.sha}|${id}`)) continue;
 
       const commitActor = commit.actor ?? "unknown";
-      const actorWatched =
-        watches.actors.length > 0 && watches.actors.includes(commitActor);
-      // Cheap path-based pre-filter before any blob parse: for scope=mine
-      // without team/prefix/actor watches, relevance is decidable from path sets.
-      const needsParse =
-        scope === "all" ||
-        actorWatched ||
-        watches.teams.length > 0 ||
-        watches.prefixes.length > 0 ||
-        ctx.touched.has(change.path) ||
-        owned.has(id) ||
-        watches.pieces.includes(id);
-      if (!needsParse) continue;
-
+      // Every work/teams change is parsed: a newly Communicated close is
+      // workshop-wide, independent of ownership, touch history, and watches.
       const state = docStateAt(store, commit, change.path, change.status);
       // Parent state (parsed for M events — reused by the type derivation):
       // isRelevant needs it for DEPARTURE matching (piece left a watched team).
@@ -287,7 +288,13 @@ export function eventsFromWindow(
         state && change.status === "M"
           ? parseFm(store.showFile(`${commit.sha}^`, change.path))
           : null;
+      const communicatedClose = isNewCommunicatedClose(
+        parentFm?.fm ?? null,
+        state?.fm ?? null,
+        change.status,
+      );
       if (
+        !communicatedClose &&
         !isRelevant(
           state ? { fm: state.fm, summary: state.summary } : null,
           change.path,

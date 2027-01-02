@@ -229,6 +229,70 @@ test("feed projects create/claim/patch with types, changed_fields, tip; resumabl
   assert.deepEqual(eventTypes(f1again.json.events), eventTypes(events));
 });
 
+test("every actor sees a newly Communicated close regardless of watches", async () => {
+  await api(
+    "PUT",
+    "/v1/feed/watches",
+    { pieces: [], teams: [], prefixes: [], confirm_wipe: true },
+    bobAuth,
+  );
+  const t = await tip();
+  const created = await api(
+    "POST",
+    "/v1/work",
+    {
+      beneficiary: "alice",
+      team: "atelier",
+      summary: "workshop communicate broadcast",
+      success_criteria: "sc",
+      base_sha: t,
+    },
+    aliceAuth,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const id = created.json.piece.id as string;
+  const claimed = await api(
+    "POST",
+    `/v1/work/${id}/claim`,
+    { due_date: "2099-01-01", base_sha: await tip() },
+    aliceAuth,
+  );
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+  const beforeClose = await tip();
+  const closed = await api(
+    "POST",
+    `/v1/work/${id}/events/communicate`,
+    { base_sha: beforeClose },
+    aliceAuth,
+  );
+  assert.equal(closed.status, 200, JSON.stringify(closed.json));
+
+  const bobFeed = await feed(t, bobAuth);
+  assert.equal(bobFeed.status, 200);
+  const bobForPiece = bobFeed.json.events.filter(
+    (e: { piece: string }) => e.piece === id,
+  );
+  assert.deepEqual(
+    bobForPiece.map((e: { type: string }) => e.type),
+    ["communicate"],
+  );
+
+  const patched = await api(
+    "PATCH",
+    `/v1/work/${id}`,
+    { notes: "after communicate", base_sha: await tip() },
+    aliceAuth,
+  );
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  const bobAfter = await feed(beforeClose, bobAuth);
+  assert.deepEqual(
+    bobAfter.json.events
+      .filter((e: { piece: string }) => e.piece === id)
+      .map((e: { type: string }) => e.type),
+    ["communicate"],
+  );
+});
+
 test("feed is scoped per actor: bob sees alice's doc only after touching it", async () => {
   // Bob claimed + patched in test 1 → touched; a fresh unrelated doc is invisible.
   const t = await tip();
@@ -596,6 +660,94 @@ test("push tail delivers HMAC-signed envelopes; refuses unsigned delivery", asyn
     const sentReplay = replay.filter((o) => o.sent > 0);
     assert.equal(sentReplay.length, 0);
     assert.equal(received.length, 1);
+  } finally {
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});
+
+test("armed webhook receives communicate even with empty watches", async () => {
+  const received: { body: string }[] = [];
+  const http = await new Promise<Server>((resolve) => {
+    const h = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => {
+        raw += c;
+      });
+      req.on("end", () => {
+        received.push({ body: raw });
+        res.statusCode = 200;
+        res.end("ok");
+      });
+    });
+    h.listen(0, "127.0.0.1", () => resolve(h));
+  });
+  const port = (http.address() as AddressInfo).port;
+  const pushCfg = {
+    pieces: [],
+    teams: [],
+    prefixes: [],
+    confirm_wipe: true,
+    push: { webhook_url: `http://127.0.0.1:${port}/hook` },
+    rotate_push_secret: true,
+  };
+  try {
+    const rot = await api("PUT", "/v1/feed/watches", pushCfg, bobAuth);
+    assert.equal(rot.status, 200, JSON.stringify(rot.json));
+    const pusher = new FeedPusher({
+      store,
+      watches,
+      listPieces: () => service.listAll(),
+      stateDir: path.join(tmp, "feed-push-communicate"),
+      intervalMs: 15_000,
+    });
+    await pusher.tick();
+    const created = await api(
+      "POST",
+      "/v1/work",
+      {
+        beneficiary: "alice",
+        team: "atelier",
+        summary: "communicate webhook bait",
+        success_criteria: "sc",
+        base_sha: await tip(),
+      },
+      aliceAuth,
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const id = created.json.piece.id as string;
+    await pusher.tick();
+    assert.equal(
+      received.length,
+      0,
+      "create must stay invisible without watches",
+    );
+    const claimed = await api(
+      "POST",
+      `/v1/work/${id}/claim`,
+      { due_date: "2099-01-01", base_sha: await tip() },
+      aliceAuth,
+    );
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+    const closed = await api(
+      "POST",
+      `/v1/work/${id}/events/communicate`,
+      { base_sha: await tip() },
+      aliceAuth,
+    );
+    assert.equal(closed.status, 200, JSON.stringify(closed.json));
+    const outcomes = await pusher.tick();
+    const bobOutcome = outcomes.find((o) => o.actor === "bob");
+    assert.ok(bobOutcome, "bob expected in push outcomes");
+    assert.equal(bobOutcome.sent, 1, `send failed: ${bobOutcome.error}`);
+    assert.equal(received.length, 1);
+    const payload = JSON.parse(received[0].body) as {
+      actor: string;
+      events: { type: string; piece: string }[];
+    };
+    assert.equal(payload.actor, "bob");
+    assert.ok(
+      payload.events.some((e) => e.piece === id && e.type === "communicate"),
+    );
   } finally {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }

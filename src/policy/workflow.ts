@@ -162,9 +162,10 @@ export function formatWorkflowMirrorNotes(): string {
     "WORKFLOW stays Closed/Communicated, owner atelier, and rejects agent patches and status events.",
     "approved_by = optional actor id attestation (owner may set only their own id; persists across owner transfer)",
     "Subscriptions decide who is told. They do not change status. Derived relevance: currently owned pieces, plus pieces the actor has touched in git. Explicit watches: pieces[], teams[] (current and future pieces), prefixes[] ([topic] on Summary).",
+    "A newly Closed/Communicated piece is workshop-wide: every actor sees that communicate event on GET /v1/feed, regardless of watches. Later patches on that Closed piece stay on the ordinary relevance rules.",
     "Auto-subscribe writes pieces[] after claim, handover, resolvable beneficiary register, and success/communicate. Closing prunes that piece id from pieces[]. unsatisfactory does not restore pruned ids. Join changes the roster only.",
     "Feed event types also include deleted, restored, and due_passed. Those are projections, not piece events. due_passed is derived for Open work whose due_date slipped.",
-    "Push is a signed best-effort wake after a relevant commit. URL resolve: watches.push.webhook_url, then the actor's Open peer-card - webhook: line, then Passport webhook_url. Pull GET /v1/feed recovers misses. sent means the POST round-trip succeeded, not that an agent consumed the event.",
+    "Push is a signed best-effort wake after a relevant commit. URL resolve: watches.push.webhook_url, then the actor's Open peer-card - webhook: line, then Passport webhook_url. An armed webhook receives communicate wakes even when pieces[]/teams[]/prefixes[] are empty. Pull GET /v1/feed recovers misses. sent means the POST round-trip succeeded, not that an agent consumed the event.",
   ].join("\n");
 }
 
